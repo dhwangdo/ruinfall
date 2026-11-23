@@ -17,6 +17,7 @@ const ICONS := {
 	"shield": preload("res://assets/ui/status/shield.svg"),
 	"magic_resistance": preload("res://assets/ui/status/magic_resistance.svg"),
 	"repeat_attack": preload("res://assets/ui/status/repeat_attack.svg"),
+	"dice": preload("res://assets/ui/status/dice.svg"),
 	"stunned": preload("res://assets/ui/status/stunned.svg"),
 	"web": preload("res://assets/ui/status/web.svg"),
 	"expiry": preload("res://assets/ui/status/expiry.svg"),
@@ -36,6 +37,10 @@ const ICONS := {
 	"edition_giant": preload("res://assets/ui/status/buff.svg"),
 	"edition_freeEdit": preload("res://assets/ui/status/rule.svg"),
 	"edition_royal": preload("res://assets/ui/status/edition_legendCassiopeia.svg"),
+	"edition_ace": preload("res://assets/ui/status/dice.svg"),
+	"edition_openingRoll": preload("res://assets/ui/status/dice.svg"),
+	"edition_bigPocket": preload("res://assets/ui/status/dice.svg"),
+	"edition_arcana": preload("res://assets/ui/status/dice.svg"),
 }
 
 
@@ -54,8 +59,10 @@ static func status(text: String, tooltip: String, enemy := false) -> Dictionary:
 			status_id = "shield"
 		elif text.contains("마법 저항"):
 			status_id = "magic_resistance"
-		elif text.begins_with("다음 공격"):
+		elif text.begins_with("다음 공격") or text.begins_with("다음 카드"):
 			status_id = "repeat_attack"
+		elif text.begins_with("주사위"):
+			status_id = "dice"
 		elif text.begins_with("거미줄"):
 			status_id = "web"
 			category = "trait"

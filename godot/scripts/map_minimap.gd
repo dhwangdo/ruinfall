@@ -23,6 +23,7 @@ var debug_mode := false
 var player_position := Vector2i.ZERO
 var marker_id := "outline"
 var item_positions: Dictionary = {}
+var deck_positions: Dictionary = {}
 var view_offset := Vector2.ZERO
 var zoom := 1.0
 var panel_style: StyleBoxFlat
@@ -53,8 +54,11 @@ func configure(data: Dictionary, player: Vector2i, _region: int, marker: String,
 	zoom = clampf(display_zoom, MIN_ZOOM, MAX_ZOOM)
 	view_offset = display_offset
 	item_positions.clear()
-	for drop in floor_cards + floor_deck_drops + floor_consumable_drops:
+	deck_positions.clear()
+	for drop in floor_cards + floor_consumable_drops:
 		item_positions[Vector2i(int(drop.get("x", -1)), int(drop.get("y", -1)))] = true
+	for drop in floor_deck_drops:
+		deck_positions[Vector2i(int(drop.get("x", -1)), int(drop.get("y", -1)))] = true
 	_set_layout_size(display_size, false)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	queue_redraw()
@@ -98,8 +102,11 @@ func _draw() -> void:
 			var rect := Rect2(origin + Vector2(column, row) * tile_pixels, Vector2.ONE * tile_pixels)
 			var room_type := MapRules.room_type_at(map_data, position)
 			var tile_color := TileAppearance.minimap_color(room_type)
-			if room_type == "empty" and item_positions.has(position):
-				tile_color = TileAppearance.MINIMAP_ITEM
+			if room_type == "empty":
+				if deck_positions.has(position):
+					tile_color = TileAppearance.MINIMAP_VAULT
+				elif item_positions.has(position):
+					tile_color = TileAppearance.MINIMAP_ITEM
 			if enemies.has(position):
 				tile_color = TileAppearance.MINIMAP_ENEMY if bool(enemies[position]) else TileAppearance.MINIMAP_REMEMBERED_ENEMY
 			draw_rect(rect, tile_color)

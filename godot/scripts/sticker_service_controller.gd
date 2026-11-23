@@ -7,6 +7,7 @@ const StickerServices = preload("res://scripts/sticker_services.gd")
 const StickerArtScript = preload("res://scripts/sticker_art.gd")
 const TooltipBindings = preload("res://scripts/tooltip_bindings.gd")
 const CompactCardView = preload("res://scripts/compact_card_view.gd")
+const DeckVaultCardView = preload("res://scripts/deck_vault_card_view.gd")
 const StickerServiceSlotDropTarget = preload("res://scripts/sticker_service_slot_drop_target.gd")
 const ResultArrowScript = preload("res://scripts/result_arrow.gd")
 const ServiceCardRemovalDropAreaScript = preload("res://scripts/service_card_removal_drop_area.gd")
@@ -313,7 +314,8 @@ func _add_card_group(host: Node, parent: VBoxContainer, title: String, cards: Ar
 	card_flow.add_theme_constant_override("h_separation", 8)
 	card_flow.add_theme_constant_override("v_separation", 8)
 	parent.add_child(card_flow)
-	for card_value in cards:
+	var sorted_cards := DeckVaultCardView.sort_cards_by_rarity_desc(cards)
+	for card_value in sorted_cards:
 		var card: Dictionary = card_value
 		var card_slot := Control.new()
 		card_slot.custom_minimum_size = CompactCardView.CARD_SIZE

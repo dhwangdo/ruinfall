@@ -42,6 +42,8 @@ static func format(card: Dictionary, battle_state: Dictionary = {}, use_battle_c
 			description = description.replace("[모든 적을 공격합니다.]", "모든 적을 공격합니다.")
 		elif effect == "exchange":
 			description = description.replace("\n[밑패와 비용을 교환합니다.]", "").replace("[밑패와 비용을 교환합니다.]", "")
+		elif effect == "dice_treasure_pouch":
+			description = description.replace("1[2]개", "2개")
 		if card.has("upgraded_value"):
 			var base_value := int(card.get("value", 0))
 			var forged_value := int(card.get("upgraded_value", base_value))

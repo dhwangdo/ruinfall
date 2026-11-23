@@ -8,6 +8,8 @@ const ROCK_BARRIER_HEIGHT := 5
 const REGION_STRIDE := REGION_HEIGHT + ROCK_BARRIER_HEIGHT
 const HEIGHT := REGION_COUNT * REGION_HEIGHT + (REGION_COUNT - 1) * ROCK_BARRIER_HEIGHT
 const START := Vector2i(106, 23)
+const TIME_ROOM_ORIGIN := Vector2i(0, 0)
+const TIME_ROOM_LENGTH := 8
 const MAP_VERSION := 26
 const DECK_VAULTS_ENABLED := false
 const FUTURE_VAULTS_ENABLED := false
@@ -189,14 +191,8 @@ static func generate_region(map_data: Dictionary, region_index: int, map_seed: i
 			var right_pos := Vector2i(safe_center_x + dx, safe_center_y + dy)
 			_add_floor(map_data, right_pos)
 			map_data["room_types"][right_pos] = "empty"
-	var service_types := ["stickerAltar", "cardTransmuter", "tinkerer"]
-	var region_point := Vector2i(content_region, 0)
-	var first_service := floori(MapGenerationRules.seeded_roll(region_point, map_seed, 8301) * service_types.size())
-	var second_service := (first_service + 1 + floori(MapGenerationRules.seeded_roll(region_point, map_seed, 8302) * 2.0)) % service_types.size()
 	map_data["room_types"][Vector2i(safe_center_x - 11, safe_center_y)] = "partialHeal"
 	map_data["room_types"][Vector2i(safe_center_x - 1, safe_center_y)] = "heal"
-	map_data["room_types"][Vector2i(safe_center_x - 1, safe_center_y - 1)] = service_types[first_service]
-	map_data["room_types"][Vector2i(safe_center_x - 1, safe_center_y + 1)] = service_types[second_service]
 	if content_region < 3:
 		map_data["room_types"][Vector2i(safe_center_x - 7, safe_center_y)] = "boss"
 	var safe_portal := Vector2i(safe_center_x + 1, safe_center_y)
@@ -1017,33 +1013,71 @@ static func _place_post_enemy_features(
 
 	var locations: Dictionary = {} # Vector2i -> kind
 
-	# 2. Place 3 special services (altar / tinkerer / transmuter) in distinct well-spaced non-start zones.
-	var service_list: Array[String] = []
-	for kind in ["stickerAltar", "tinkerer", "cardTransmuter"]:
-		for _i in range(int(location_counts.get(kind, 0))):
-			service_list.append(kind)
+	# 2. Place special terrains: 1 wayfinder at graph distance 1..2 from start_comp, plus 2 more wayfinders and 6 distinct services anywhere in the region.
 	var service_comps: Dictionary = {}
 	var service_positions: Array[Vector2i] = []
+	var total_wayfinders := int(location_counts.get("wayfinder", 0))
+	var near_start_wayfinders := mini(1, total_wayfinders)
+	for _wf in range(near_start_wayfinders):
+		var wf_c := -1
+		var wf_score := -INF
+		for max_allowed_dist in [2, 999]:
+			for c in range(comp_count):
+				if c == start_comp or comp_dist[c] < 1 or comp_dist[c] > max_allowed_dist:
+					continue
+				if service_comps.has(c) or ( max_allowed_dist == 2 and portal_comps.has(c) ):
+					continue
+				if (comp_tiles[c] as Array).size() < 6:
+					continue
+				var score := (30.0 if comp_dist[c] == 1 else 20.0) + MapGenerationRules.next_random(rng) * 12.0
+				if score > wf_score:
+					wf_score = score
+					wf_c = c
+			if wf_c >= 0:
+				break
+		if wf_c >= 0:
+			var wf_tile := _pick_post_enemy_tile(comp_tiles[wf_c], comp_centroids[wf_c], start_y, used_tiles, locations, enemy_cells, 2, 3)
+			if wf_tile.x < 0:
+				wf_tile = _pick_post_enemy_tile(comp_tiles[wf_c], comp_centroids[wf_c], start_y, used_tiles, locations, enemy_cells, 1, 1)
+			if wf_tile.x >= 0:
+				used_tiles[wf_tile] = true
+				service_comps[wf_c] = true
+				service_positions.append(wf_tile)
+				locations[wf_tile] = "wayfinder"
+
+	var service_list: Array[String] = []
+	for _extra_wf in range(maxi(0, total_wayfinders - near_start_wayfinders)):
+		service_list.append("wayfinder")
+	for kind in ["stickerAltar", "tinkerer", "cardTransmuter", "healingSanctuary", "demolitionSite", "timeRoomGate"]:
+		for _i in range(int(location_counts.get(kind, 0))):
+			service_list.append(kind)
 	for kind in service_list:
 		var best_c := -1
 		var best_score := -INF
-		for c in range(comp_count):
-			if c == start_comp or comp_dist[c] < 1 or service_comps.has(c) or portal_comps.has(c):
-				continue
-			if (comp_tiles[c] as Array).size() < 8:
-				continue
-			var min_sep := 99999.0
-			for sp in service_positions:
-				var d := Vector2(comp_centroids[c].x - float(sp.x), comp_centroids[c].y - float(sp.y - start_y)).length()
-				min_sep = minf(min_sep, d)
-			var deg := (comp_adj[c] as Array).size()
-			var role_bonus := 14.0 if deg == 1 else (7.0 if deg >= 3 else 0.0)
-			var score := minf(min_sep, 75.0) * 1.2 + role_bonus + float(comp_dist[c]) * 2.5 + MapGenerationRules.next_random(rng) * 8.0
-			if score > best_score:
-				best_score = score
-				best_c = c
+		for pass_idx in range(2):
+			for c in range(comp_count):
+				if c == start_comp or comp_dist[c] < 1:
+					continue
+				if pass_idx == 0 and (service_comps.has(c) or portal_comps.has(c)):
+					continue
+				if (comp_tiles[c] as Array).size() < (8 if pass_idx == 0 else 5):
+					continue
+				var min_sep := 99999.0
+				for sp in service_positions:
+					var d := Vector2(comp_centroids[c].x - float(sp.x), comp_centroids[c].y - float(sp.y - start_y)).length()
+					min_sep = minf(min_sep, d)
+				var deg := (comp_adj[c] as Array).size()
+				var role_bonus := 14.0 if deg == 1 else (7.0 if deg >= 3 else 0.0)
+				var score := minf(min_sep, 75.0) * 1.2 + role_bonus + float(comp_dist[c]) * 2.5 + MapGenerationRules.next_random(rng) * 8.0
+				if score > best_score:
+					best_score = score
+					best_c = c
+			if best_c >= 0:
+				break
 		if best_c >= 0:
 			var tile := _pick_post_enemy_tile(comp_tiles[best_c], comp_centroids[best_c], start_y, used_tiles, locations, enemy_cells, 2, 3)
+			if tile.x < 0:
+				tile = _pick_post_enemy_tile(comp_tiles[best_c], comp_centroids[best_c], start_y, used_tiles, locations, enemy_cells, 1, 2)
 			if tile.x >= 0:
 				used_tiles[tile] = true
 				service_comps[best_c] = true
@@ -1475,9 +1509,91 @@ static func _add_floor(map_data: Dictionary, position: Vector2i, radius: int = 0
 			map_data["walkable"][point] = true
 
 
+static func is_time_room_map(map_data: Dictionary) -> bool:
+	return bool(map_data.get("is_time_room_map", false))
+
+
+static func is_time_room_tile(position: Vector2i) -> bool:
+	return position.x == TIME_ROOM_ORIGIN.x \
+		and position.y >= TIME_ROOM_ORIGIN.y \
+		and position.y < TIME_ROOM_ORIGIN.y + TIME_ROOM_LENGTH
+
+
+static func time_room_tile_at(index: int) -> Vector2i:
+	return Vector2i(TIME_ROOM_ORIGIN.x, TIME_ROOM_ORIGIN.y + clampi(index, 0, TIME_ROOM_LENGTH - 1))
+
+
+static func time_room_tile_index(position: Vector2i) -> int:
+	if not is_time_room_tile(position):
+		return -1
+	return position.y - TIME_ROOM_ORIGIN.y
+
+
+static func create_time_room_map(seed_value: int) -> Dictionary:
+	var time_map := {
+		"version": MAP_VERSION,
+		"seed": seed_value,
+		"is_time_room_map": true,
+		"walkable": {},
+		"room_types": {},
+		"seen": {},
+		"visible_now": {},
+		"enemy_positions": [],
+		"enemy_encounters": {},
+		"enemy_states": [],
+		"enemy_memory": {},
+		"enemy_memory_states": {},
+		"gold_piles": {},
+		"safe_areas": {},
+		"safe_portals": {},
+		"gateway_tiles": {},
+		"protected_cells": {},
+		"deck_vaults": {},
+		"opened_deck_vaults": {},
+		"known_deck_vaults": {},
+		"generated_regions": {0: true},
+	}
+	for i in range(TIME_ROOM_LENGTH):
+		var tile := time_room_tile_at(i)
+		time_map["walkable"][tile] = true
+		time_map["room_types"][tile] = "empty"
+		time_map["seen"][tile] = true
+		time_map["visible_now"][tile] = true
+	return time_map
+
+
+static func ensure_time_room(map_data: Dictionary, entry_region: int) -> Vector2i:
+	var walkable: Dictionary = map_data.get("walkable", {})
+	var room_types: Dictionary = map_data.get("room_types", {})
+	var seen: Dictionary = map_data.get("seen", {})
+	var visible_now: Dictionary = map_data.get("visible_now", {})
+	for i in range(TIME_ROOM_LENGTH):
+		var tile := time_room_tile_at(i)
+		walkable[tile] = true
+		room_types[tile] = "empty"
+		seen[tile] = true
+		visible_now[tile] = true
+	var portal_tile := time_room_tile_at(clampi(entry_region, 0, TIME_ROOM_LENGTH - 1))
+	room_types[portal_tile] = "timeReturnPortal"
+	map_data["is_time_room_map"] = true
+	map_data["walkable"] = walkable
+	map_data["room_types"] = room_types
+	map_data["seen"] = seen
+	map_data["visible_now"] = visible_now
+	return portal_tile
+
+
 static func _reveal_visible(map_data: Dictionary, position: Vector2i) -> void:
 	var visible_now: Dictionary = {}
 	var seen: Dictionary = map_data.get("seen", {})
+	if is_time_room_map(map_data):
+		for i in range(TIME_ROOM_LENGTH):
+			var cell := time_room_tile_at(i)
+			visible_now[cell] = true
+			seen[cell] = true
+		map_data["seen"] = seen
+		map_data["visible_now"] = visible_now
+		return
 	var traversed: Dictionary = {position: true}
 	var distance_by_position: Dictionary = {position: 0}
 	var queue: Array[Vector2i] = [position]
@@ -1515,9 +1631,15 @@ static func is_in_map_bounds(position: Vector2i) -> bool:
 	return position.x >= 0 and position.x < WIDTH and position.y >= -ROCK_BARRIER_HEIGHT and position.y < HEIGHT
 
 
+static func is_in_map_bounds_for(map_data: Dictionary, position: Vector2i) -> bool:
+	if is_time_room_map(map_data):
+		return is_time_room_tile(position)
+	return is_in_map_bounds(position)
+
+
 static func is_cell_seen_for_display(map_data: Dictionary, position: Vector2i, debug_mode: bool = false) -> bool:
 	if debug_mode:
-		return is_in_map_bounds(position)
+		return is_in_map_bounds_for(map_data, position)
 	return map_data.get("seen", {}).has(position)
 
 

@@ -5,7 +5,7 @@ const EMPHASIS_700_FONT := "res://assets/fonts/PretendardVariable700.tres"
 const Colors = preload("res://scripts/keyword_colors.gd")
 const EMPHASIZED_KEYWORDS := [
 	"사용 불가", "사용불가", "마법 저항", "강인함", "에너지", "버리기", "방어",
-	"취약", "약화", "부식", "마비", "혼란", "무적", "광채", "소멸", "보존", "토큰", "재련", "룰.", "피해", "힘",
+	"취약", "약화", "부식", "마비", "혼란", "무적", "광채", "주사위", "이점", "소멸", "보존", "토큰", "재련", "룰.", "피해", "힘",
 ]
 static var _tokens: RegEx
 

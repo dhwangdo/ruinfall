@@ -78,16 +78,18 @@ static func deduplicate_deck_ids(run_state: Dictionary) -> void:
 	for deck in run_state.get("owned_decks", []):
 		if typeof(deck) == TYPE_DICTIONARY:
 			_assign_unique_deck_id(deck, seen_ids)
-	for drop in run_state.get("floor_deck_drops", []):
-		if typeof(drop) == TYPE_DICTIONARY and typeof(drop.get("deck", null)) == TYPE_DICTIONARY:
-			_assign_unique_deck_id(drop["deck"], seen_ids)
-	var saved_map: Variant = run_state.get("map", null)
-	if typeof(saved_map) == TYPE_DICTIONARY:
-		var pregen: Variant = saved_map.get("pregenerated_floor_decks", null)
-		if typeof(pregen) == TYPE_DICTIONARY:
-			for deck in (pregen as Dictionary).values():
-				if typeof(deck) == TYPE_DICTIONARY:
-					_assign_unique_deck_id(deck, seen_ids)
+	for drop_key in ["floor_deck_drops", "overworld_floor_deck_drops", "time_room_floor_deck_drops"]:
+		for drop in run_state.get(drop_key, []):
+			if typeof(drop) == TYPE_DICTIONARY and typeof(drop.get("deck", null)) == TYPE_DICTIONARY:
+				_assign_unique_deck_id(drop["deck"], seen_ids)
+	for map_key in ["map", "overworld_map"]:
+		var saved_map: Variant = run_state.get(map_key, null)
+		if typeof(saved_map) == TYPE_DICTIONARY:
+			var pregen: Variant = saved_map.get("pregenerated_floor_decks", null)
+			if typeof(pregen) == TYPE_DICTIONARY:
+				for deck in (pregen as Dictionary).values():
+					if typeof(deck) == TYPE_DICTIONARY:
+						_assign_unique_deck_id(deck, seen_ids)
 
 
 static func _assign_unique_deck_id(deck: Dictionary, seen_ids: Dictionary) -> void:
@@ -112,13 +114,15 @@ static func highest_saved_card_id(saved: Dictionary) -> int:
 	for owned_deck in saved.get("owned_decks", []):
 		if typeof(owned_deck) == TYPE_DICTIONARY:
 			card_arrays.append(owned_deck.get("cards", []))
-	for drop in saved.get("floor_cards", []):
-		if typeof(drop) == TYPE_DICTIONARY:
-			card_arrays.append([drop.get("card", {})])
-	for drop in saved.get("floor_deck_drops", []):
-		if typeof(drop) == TYPE_DICTIONARY:
-			var dropped_deck: Dictionary = drop.get("deck", {})
-			card_arrays.append(dropped_deck.get("cards", []))
+	for card_key in ["floor_cards", "overworld_floor_cards", "time_room_floor_cards"]:
+		for drop in saved.get(card_key, []):
+			if typeof(drop) == TYPE_DICTIONARY:
+				card_arrays.append([drop.get("card", {})])
+	for deck_key in ["floor_deck_drops", "overworld_floor_deck_drops", "time_room_floor_deck_drops"]:
+		for drop in saved.get(deck_key, []):
+			if typeof(drop) == TYPE_DICTIONARY:
+				var dropped_deck: Dictionary = drop.get("deck", {})
+				card_arrays.append(dropped_deck.get("cards", []))
 	var saved_map: Dictionary = saved.get("map", {})
 	var vaults: Dictionary = saved_map.get("deck_vaults", {})
 	for vault in vaults.values():

@@ -314,6 +314,87 @@ static func can_transfer_deck_card(host: Node, card: Dictionary, safe_area: bool
 	return not is_rare_slot_card(card) and origin_deck_id_for_card(host, int(card.get("id", -1))) == ""
 
 
+static func can_card_move_to_target_by_safe_rules(target: Dictionary, data: Dictionary, host: Node) -> bool:
+	if typeof(data) != TYPE_DICTIONARY or str(data.get("kind", "")) != "run-card":
+		return true
+	var source_area := str(data.get("source_area", ""))
+	var source_deck_id := str(data.get("source_deck_id", ""))
+	var target_area := str(target.get("area", ""))
+	var target_deck_id := str(target.get("deck_id", ""))
+	# 1. Keep the source row itself unfiltered.
+	if source_area == "inventory" and target_area == "inventory":
+		return true
+	if source_area in ["floor", "pendingRemoval"] and target_area == "floor":
+		return true
+	if source_area == "deck" and target_area == "deck" and source_deck_id == target_deck_id:
+		return true
+	# 2. Pending removal cards on the floor can only return to their original deck.
+	if source_area == "pendingRemoval":
+		return target_area == "deck" and target_deck_id == source_deck_id
+	# 3. Cards from inventory or floor are not restricted by safe-area rules.
+	if source_area in ["inventory", "floor"]:
+		return true
+	# 4. Cards dragged from an owned deck: evaluate safe-area / free-edit rules only.
+	if source_area == "deck":
+		var run_state: Dictionary = host.run_state
+		var card_id := int(data.get("card_id", -1))
+		var source_deck := _find_owned_deck(run_state, source_deck_id)
+		var source_cards := _deck_cards(run_state, source_deck, source_deck_id) if not source_deck.is_empty() else []
+		var card: Dictionary = {}
+		for c in source_cards:
+			if int(c.get("id", -1)) == card_id:
+				card = c
+				break
+		if card.is_empty() or DeckEditorRules.is_bound(card):
+			return false
+		var safe_area := _is_safe_area_for_deck(run_state, source_deck_id)
+		if safe_area:
+			return true
+		var original_deck_id := origin_deck_id_for_card(host, card_id)
+		var rare_card := is_rare_slot_card(card)
+		var return_area := str(host.deck_editor_high_rarity_return_area_by_card_id.get(card_id, ""))
+		if target_area == "deck":
+			return can_transfer_deck_card(host, card, false, source_deck_id)
+		if target_area == "inventory":
+			if not can_remove_deck_card(host, card, false, source_deck_id):
+				return false
+			if rare_card:
+				return return_area == "inventory"
+			return original_deck_id == ""
+		if target_area == "floor":
+			if rare_card:
+				if return_area == "inventory":
+					return false
+				return return_area == "floor" or original_deck_id == source_deck_id
+			return original_deck_id == "" or original_deck_id == source_deck_id
+	return true
+
+
+static func will_schedule_removal_on_floor_drop(target: Dictionary, data: Dictionary, host: Node) -> bool:
+	if typeof(data) != TYPE_DICTIONARY or str(data.get("kind", "")) != "run-card":
+		return false
+	if str(target.get("area", "")) != "floor" or str(data.get("source_area", "")) != "deck":
+		return false
+	var source_deck_id := str(data.get("source_deck_id", ""))
+	var run_state: Dictionary = host.run_state
+	if _is_safe_area_for_deck(run_state, source_deck_id):
+		return false
+	var card_id := int(data.get("card_id", -1))
+	var source_deck := _find_owned_deck(run_state, source_deck_id)
+	var source_cards := _deck_cards(run_state, source_deck, source_deck_id) if not source_deck.is_empty() else []
+	var card: Dictionary = {}
+	for c in source_cards:
+		if int(c.get("id", -1)) == card_id:
+			card = c
+			break
+	if card.is_empty() or DeckEditorRules.is_bound(card):
+		return false
+	var return_area := str(host.deck_editor_high_rarity_return_area_by_card_id.get(card_id, ""))
+	if is_rare_slot_card(card) and return_area != "":
+		return false
+	return origin_deck_id_for_card(host, card_id) == source_deck_id
+
+
 static func deck_card_remove_label(host: Node, card: Dictionary, safe_area: bool, deck_id: String = "") -> String:
 	var source_deck_id := deck_id if deck_id != "" else str(host.run_state.get("active_deck_id", "starter"))
 	safe_area = safe_area or deck_allows_free_edit(host.run_state, source_deck_id)

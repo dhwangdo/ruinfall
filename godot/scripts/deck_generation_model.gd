@@ -5,7 +5,7 @@ const VALUES := [12, 8, 6, 15, 5]
 const TABLE_PATH := "res://assets/data/deck_maxent.json"
 static var _fits: Dictionary = {}
 static var _prepared := false
-static var _packs: Dictionary = {}
+static var _patterns: Dictionary = {}
 
 
 static func _prepare() -> void:
@@ -23,17 +23,36 @@ static func _prepare() -> void:
 	for row in data.regions:
 		_fits[int(row.region)] = row
 	_prepared = true
-	for mask in range(1 << Editions.IDS.size()):
-		var ids: Array[String] = []
-		var points := 0
-		for i in range(Editions.IDS.size()):
-			if mask & (1 << i):
-				var id: String = Editions.IDS[i]
-				ids.append(id)
-				points += int(Editions.SCORES[id])
-		if not _packs.has(points):
-			_packs[points] = []
-		_packs[points].append(ids)
+	# Track reachable (gambit, fantastic, bound_count) tuples per score via DP instead of 2^N bitmask enumeration.
+	var reachable: Dictionary = {0: {0: true}}
+	for id in Editions.IDS:
+		var pts := int(Editions.SCORES[id])
+		var add_gambit := 1 if id == "gambit" else 0
+		var add_fantastic := 1 if id == "fantastic" else 0
+		var add_bound := 1 if id in ["legendCassiopeia", "legendLeo", "legendHorologium"] else 0
+		var next_reachable: Dictionary = {}
+		for score_key in reachable:
+			next_reachable[score_key] = reachable[score_key].duplicate()
+		for score_key in reachable:
+			var next_score := int(score_key) + pts
+			if not next_reachable.has(next_score):
+				next_reachable[next_score] = {}
+			var dest: Dictionary = next_reachable[next_score]
+			for packed in reachable[score_key]:
+				var p := int(packed)
+				var g := (p >> 4) & 1
+				var f := (p >> 3) & 1
+				var b := p & 7
+				var np := ((g | add_gambit) << 4) | ((f | add_fantastic) << 3) | (b + add_bound)
+				dest[np] = true
+		reachable = next_reachable
+	_patterns.clear()
+	for score_key in reachable:
+		var list: Array = []
+		for packed in reachable[score_key]:
+			var p := int(packed)
+			list.append([(p >> 4) & 1, (p >> 3) & 1, p & 7])
+		_patterns[int(score_key)] = list
 
 
 static func score(v: Array) -> int:
@@ -55,12 +74,21 @@ static func compatible(v: Array, editions: Array) -> bool:
 		and int(v[4]) <= capacity - int(v[2])
 
 
+static func _pattern_compatible(v: Array, pattern: Array) -> bool:
+	var capacity := 20 + 5 * int(v[0]) - 20 * int(pattern[0])
+	if int(pattern[1]) > 0:
+		capacity = floori(capacity * 0.8)
+	var bound_count := int(pattern[2])
+	return capacity > 0 and int(v[1]) + int(v[2]) + bound_count <= capacity \
+		and int(v[4]) <= capacity - int(v[2])
+
+
 static func valid(v: Array) -> bool:
 	for n in v:
 		if n < 0:
 			return false
-	for ids in _packs.get(int(v[3]), []):
-		if compatible(v, ids):
+	for pattern in _patterns.get(int(v[3]), []):
+		if _pattern_compatible(v, pattern):
 			return true
 	return false
 
@@ -149,9 +177,31 @@ static func editions_for(shape: Dictionary, random: RandomNumberGenerator) -> Ar
 			points += int(Editions.SCORES[id])
 		if points == int(shape.z) and compatible(v, ids):
 			return ids
-	var candidates := []
-	for ids in _packs.get(int(shape.z), []):
-		if compatible(v, ids):
-			candidates.append(ids)
-	var chosen: Array[String] = candidates[random.randi_range(0, candidates.size() - 1)].duplicate()
-	return chosen
+	var shuffled: Array[String] = Editions.IDS.duplicate()
+	for i in range(shuffled.size() - 1, 0, -1):
+		var j := random.randi_range(0, i)
+		var tmp := shuffled[i]
+		shuffled[i] = shuffled[j]
+		shuffled[j] = tmp
+	var found: Array[String] = []
+	if _find_compatible_pack(shuffled, 0, int(shape.z), v, [], found):
+		return found
+	return []
+
+
+static func _find_compatible_pack(ids: Array[String], index: int, remaining: int, v: Array, current: Array[String], result: Array[String]) -> bool:
+	if remaining == 0:
+		if compatible(v, current):
+			result.assign(current)
+			return true
+		return false
+	if remaining < 0 or index >= ids.size():
+		return false
+	var id := ids[index]
+	var pts := int(Editions.SCORES[id])
+	if pts <= remaining:
+		current.append(id)
+		if _find_compatible_pack(ids, index + 1, remaining - pts, v, current, result):
+			return true
+		current.pop_back()
+	return _find_compatible_pack(ids, index + 1, remaining, v, current, result)

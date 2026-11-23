@@ -29,7 +29,7 @@ static func mode(card: Dictionary) -> String:
 	var resolved := UNTARGETED
 	if not bool(card.get("playable", true)) or LEGACY_UNPLAYABLE_EFFECTS.has(effect):
 		resolved = UNPLAYABLE
-	elif effect in ["scale_armor", "sand_toss", "spinning_slash"]:
+	elif effect in ["scale_armor", "sand_toss", "spinning_slash", "dice_break_spirit"]:
 		resolved = TARGETED
 	elif is_attack(card):
 		resolved = UNTARGETED if UNTARGETED_ATTACK_EFFECTS.has(effect) else TARGETED

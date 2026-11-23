@@ -4,6 +4,8 @@ const FONT: FontFile = preload("res://assets/fonts/PretendardVariable.woff2")
 const BUILD_INFO_PATH := "res://build_info.json"
 const KST_OFFSET_SECONDS := 9 * 60 * 60
 
+var _stamp: Label
+
 
 func _ready() -> void:
 	layer = 120
@@ -19,13 +21,13 @@ func _ready() -> void:
 	var stamp := Label.new()
 	stamp.name = "CommitVersionStamp"
 	stamp.anchor_left = 0.0
-	stamp.anchor_top = 0.0
+	stamp.anchor_top = 1.0
 	stamp.anchor_right = 0.0
-	stamp.anchor_bottom = 0.0
+	stamp.anchor_bottom = 1.0
 	stamp.offset_left = 12.0
-	stamp.offset_top = 8.0
+	stamp.offset_top = -28.0
 	stamp.offset_right = 430.0
-	stamp.offset_bottom = 28.0
+	stamp.offset_bottom = -8.0
 	stamp.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	stamp.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	stamp.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -33,7 +35,13 @@ func _ready() -> void:
 	stamp.add_theme_font_size_override("font_size", 12)
 	stamp.add_theme_color_override("font_color", Color("#a7aa9f", 0.78))
 	stamp.text = "%s · %s KST" % [commit_hash, _format_kst(epoch)]
+	_stamp = stamp
 	add_child(stamp)
+
+
+func set_stamp_visible(is_visible: bool) -> void:
+	if is_instance_valid(_stamp):
+		_stamp.visible = is_visible
 
 
 func _read_build_info() -> Dictionary:

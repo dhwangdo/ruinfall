@@ -94,6 +94,19 @@ static func _group_key(card: Dictionary) -> String:
 	])
 
 
+static func sort_cards_by_rarity_desc(cards: Array) -> Array:
+	var wrapped: Array[Dictionary] = []
+	for index in range(cards.size()):
+		var card_val = cards[index]
+		if card_val is Dictionary:
+			wrapped.append({"card": card_val, "source_index": index})
+	wrapped.sort_custom(_card_group_less)
+	var sorted: Array = []
+	for item in wrapped:
+		sorted.append(item["card"])
+	return sorted
+
+
 static func _card_group_less(left: Dictionary, right: Dictionary) -> bool:
 	var left_card: Dictionary = left["card"]
 	var right_card: Dictionary = right["card"]

@@ -7,11 +7,13 @@ var accepts_service_removal := false
 var run_drag_payload: Dictionary = {}
 var run_drop_target: Dictionary = {}
 var run_drop_callback: Callable
+var run_can_drop_callback: Callable
 var ticket_drop_target: Dictionary = {}
 var ticket_drop_callback: Callable
 var ticket_can_drop_callback: Callable
 var drag_hover_valid := false
 var active_drag_preview: Control
+var _is_active_drag_source := false
 
 signal service_card_removed(card_id: int)
 
@@ -19,12 +21,15 @@ func _get_drag_data(_at_position: Vector2) -> Variant:
 	var payload := run_drag_payload if not run_drag_payload.is_empty() else drag_payload
 	if payload.is_empty():
 		return null
+	_is_active_drag_source = true
 	set_drag_preview(_make_drag_preview(payload))
+	_apply_drag_begin_source_state()
 	return payload.duplicate(true)
 
 
 func begin_keyboard_drag() -> void:
 	if not drag_payload.is_empty():
+		_is_active_drag_source = true
 		var preview := _make_drag_preview(drag_payload)
 		# Start from the hand pose instead of appearing at the cursor.
 		preview.get_child(0).position = get_global_transform_with_canvas().origin - get_global_mouse_position()
@@ -33,6 +38,17 @@ func begin_keyboard_drag() -> void:
 
 func _make_drag_preview(payload: Dictionary) -> Control:
 	var preview := duplicate() as Control
+	for extra_path in [
+		"CompactCardStackBacks",
+		"PendingRemovalCanvasGroup/CompactCardStackBacks",
+		"CompactCardWrapper/InventoryCardCount",
+		"PendingRemovalCanvasGroup/CompactCardWrapper/InventoryCardCount",
+		"TicketContent/TicketCountBadge",
+	]:
+		var extra_node := preview.get_node_or_null(extra_path)
+		if extra_node != null:
+			extra_node.get_parent().remove_child(extra_node)
+			extra_node.free()
 	preview.size = size
 	if str(payload.get("kind", "")) == "battle-card":
 		preview.scale = Vector2.ONE
@@ -83,14 +99,39 @@ func _drop_data(_at_position: Vector2, data: Variant) -> void:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_DRAG_BEGIN and not drag_payload.is_empty():
-		var payload: Variant = get_viewport().gui_get_drag_data()
-		if typeof(payload) == TYPE_DICTIONARY and str(payload.get("source", "")) == "hand" \
-				and int(payload.get("card_id", -1)) == int(drag_payload.get("card_id", -2)):
-			modulate.a = 0.16
+	if what == NOTIFICATION_DRAG_BEGIN:
+		if not drag_payload.is_empty() and str(drag_payload.get("kind", "")) == "battle-card":
+			var payload: Variant = get_viewport().gui_get_drag_data()
+			if typeof(payload) == TYPE_DICTIONARY and str(payload.get("source", "")) == "hand" \
+					and int(payload.get("card_id", -1)) == int(drag_payload.get("card_id", -2)):
+				modulate.a = 0.16
+		elif _is_active_drag_source:
+			_apply_drag_begin_source_state()
 	if what == NOTIFICATION_DRAG_END:
+		if _is_active_drag_source:
+			_is_active_drag_source = false
+			var stack_count := int(get_meta("stack_count", 1))
+			if stack_count > 1:
+				_apply_visual_stack_count(stack_count)
 		modulate.a = 0.0 if bool(get_meta("card_use_queued", false)) else 1.0
 		_reset_drag_highlight()
+
+
+func _apply_drag_begin_source_state() -> void:
+	if not drag_payload.is_empty() and str(drag_payload.get("kind", "")) == "battle-card":
+		return
+	var stack_count := int(get_meta("stack_count", 1))
+	if stack_count <= 1:
+		modulate.a = 0.0
+	else:
+		_apply_visual_stack_count(stack_count - 1)
+
+
+func _apply_visual_stack_count(display_count: int) -> void:
+	if get_node_or_null("TicketContent") != null:
+		preload("res://scripts/consumable_ticket_visual.gd").set_display_count(self, display_count)
+	else:
+		preload("res://scripts/compact_card_view.gd").set_display_count(self, display_count)
 
 
 func _set_drag_highlight(enabled: bool) -> void:
@@ -112,6 +153,8 @@ func _can_drop_run_card(data: Variant) -> bool:
 		return (source_area == "floor" and target_area == "inventory") \
 			or (source_area == "inventory" and target_area == "floor")
 	if str(data.get("kind", "")) != "run-card":
+		return false
+	if run_can_drop_callback.is_valid() and not bool(run_can_drop_callback.call(run_drop_target, data)):
 		return false
 	if source_area == "pendingRemoval" and target_area == "deck":
 		return str(data.get("source_deck_id", "")) == str(run_drop_target.get("deck_id", ""))

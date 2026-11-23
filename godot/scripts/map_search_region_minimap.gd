@@ -10,16 +10,20 @@ var target := Vector2i.ZERO
 var player := Vector2i.ZERO
 var marker_id := "outline"
 var pulse_time := 0.0
+var deck_positions: Dictionary = {}
 
 
 func configure(data: Dictionary, region_number: int, target_position: Vector2i,
-	player_position: Vector2i, player_marker: String) -> void:
+	player_position: Vector2i, player_marker: String, floor_deck_drops: Array = []) -> void:
 	clip_contents = true
 	map_data = data
 	region = region_number
 	target = target_position
 	player = player_position
 	marker_id = player_marker
+	deck_positions.clear()
+	for drop in floor_deck_drops:
+		deck_positions[Vector2i(int(drop.get("x", -1)), int(drop.get("y", -1)))] = true
 	custom_minimum_size = Vector2(380, 240)
 	set_process(true)
 	queue_redraw()
@@ -76,7 +80,8 @@ func _draw() -> void:
 			continue
 		var room_type := MapRules.room_type_at(map_data, position)
 		var cell := Rect2(origin + Vector2(position.x - min_x, position.y - min_y) * tile_size, Vector2.ONE * tile_size)
-		draw_rect(cell, TileAppearance.minimap_color(room_type))
+		var tile_color := TileAppearance.MINIMAP_VAULT if (room_type == "empty" and deck_positions.has(position)) else TileAppearance.minimap_color(room_type)
+		draw_rect(cell, tile_color)
 	_draw_player_marker(origin, min_x, min_y, max_x, max_y, tile_size)
 	_draw_target(origin, min_x, min_y, tile_size)
 

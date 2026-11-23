@@ -51,7 +51,8 @@ static func configure_compact(target: Control, item_front: Control, item: Dictio
 	target.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var palette := _palette(str(item.get("type", "")))
 	for layer in range(layers):
-		_add_backing(target, palette, Vector2(float(layer * 7), 0.0), Vector2(82.0, 82.0))
+		_add_backing(target, palette, Vector2(float(layer * 7), 0.0), Vector2(82.0, 82.0), layer)
+	item_front.set_meta("stack_count", count)
 	item_front.position = Vector2(float(layers * 7), 0.0)
 	item_front.custom_minimum_size = Vector2(82.0, 82.0)
 	item_front.size = item_front.custom_minimum_size
@@ -59,6 +60,7 @@ static func configure_compact(target: Control, item_front: Control, item: Dictio
 	item_front.add_theme_stylebox_override("panel", _frame_style(palette, int(palette["tier"]), selected))
 	target.add_child(item_front)
 	var content := Control.new()
+	content.name = "TicketContent"
 	content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	item_front.add_child(content)
@@ -86,8 +88,9 @@ static func create_full(item: Dictionary) -> Control:
 	return preview
 
 
-static func _add_backing(parent: Control, palette: Dictionary, position: Vector2, frame_size: Vector2) -> void:
+static func _add_backing(parent: Control, palette: Dictionary, position: Vector2, frame_size: Vector2, layer_index: int = 0) -> void:
 	var frame := Panel.new()
+	frame.name = "TicketStackBacking_%d" % layer_index
 	frame.position = position
 	frame.size = frame_size
 	frame.custom_minimum_size = frame_size
@@ -176,6 +179,7 @@ static func _add_content(content: Control, item: Dictionary, palette: Dictionary
 		var text_width := _count_font.get_string_size(badge_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 		var badge_size := Vector2(ceilf(text_width) + 6.0, 16.0)
 		var badge := Panel.new()
+		badge.name = "TicketCountBadge"
 		badge.position = frame_size - badge_size - Vector2(3.0, 3.0)
 		badge.size = badge_size
 		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -189,6 +193,7 @@ static func _add_content(content: Control, item: Dictionary, palette: Dictionary
 		badge_style.content_margin_bottom = 1
 		badge.add_theme_stylebox_override("panel", badge_style)
 		var count_label := TicketCountText.new()
+		count_label.name = "TicketCountText"
 		count_label.display_text = badge_text
 		count_label.display_font = _count_font
 		count_label.display_font_size = 14
@@ -198,6 +203,37 @@ static func _add_content(content: Control, item: Dictionary, palette: Dictionary
 		badge.add_child(count_label)
 		content.add_child(badge)
 		count_label.queue_redraw()
+
+
+static func set_display_count(item_front: Control, display_count: int) -> void:
+	if not is_instance_valid(item_front):
+		return
+	_ensure_fonts()
+	var total_count := int(item_front.get_meta("stack_count", 1))
+	var total_layers := mini(5, maxi(0, total_count - 1))
+	var new_layers := mini(5, maxi(0, display_count - 1))
+	item_front.position = Vector2(float(new_layers * 7), 0.0)
+	var parent := item_front.get_parent()
+	if parent != null:
+		for layer in range(total_layers):
+			var backing := parent.get_node_or_null("TicketStackBacking_%d" % layer) as Control
+			if backing != null:
+				backing.visible = layer < new_layers
+	var badge := item_front.get_node_or_null("TicketContent/TicketCountBadge") as Control
+	if badge != null:
+		if display_count <= 1:
+			badge.visible = false
+		else:
+			badge.visible = true
+			var badge_text := "x%d" % display_count
+			var text_width := _count_font.get_string_size(badge_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+			var badge_size := Vector2(ceilf(text_width) + 6.0, 16.0)
+			badge.position = Vector2(82.0, 82.0) - badge_size - Vector2(3.0, 3.0)
+			badge.size = badge_size
+			var count_label := badge.get_node_or_null("TicketCountText") as TicketCountText
+			if count_label != null:
+				count_label.display_text = badge_text
+				count_label.text = badge_text
 
 
 static func draw_compact(canvas: CanvasItem, item: Dictionary, front_rect: Rect2, count := 1) -> void:

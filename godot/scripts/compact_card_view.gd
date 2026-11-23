@@ -39,13 +39,13 @@ static func draw_map_preview(canvas: CanvasItem, card: Dictionary, rect: Rect2) 
 			str(CardStickers.card_energy_cost(card)), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE)
 	var display_name := _compact_display_name(card)
 	var trimmed := false
-	while not display_name.is_empty() and _name_font.get_string_size(display_name + ("…" if trimmed else ""), HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > 62.0:
+	while not display_name.is_empty() and _name_font.get_string_size(display_name + ("…" if trimmed else ""), HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > 68.0:
 		display_name = display_name.substr(0, display_name.length() - 1)
 		trimmed = true
 	if trimmed:
 		display_name += "…"
 	var baseline := 41.0 + (_name_font.get_ascent(13) - _name_font.get_descent(13)) * 0.5
-	canvas.draw_string(_name_font, Vector2(10.0, baseline), display_name, HORIZONTAL_ALIGNMENT_CENTER, 62.0, 13, CARD_TEXT)
+	canvas.draw_string(_name_font, Vector2(7.0, baseline), display_name, HORIZONTAL_ALIGNMENT_CENTER, 68.0, 13, CARD_TEXT)
 	var sticker_ids := CardStickers.card_sticker_ids(card)
 	for index in range(sticker_ids.size()):
 		var sticker_id: String = sticker_ids[index]
@@ -102,6 +102,7 @@ static func create(
 	var card_copy := card.duplicate(true)
 
 	var source: Control = BattleCardDragSourceScript.new()
+	source.set_meta("stack_count", count)
 	source.oversampling_with_scale = CanvasItem.OVERSAMPLING_WITH_SCALE_ENABLED
 	source.custom_minimum_size = card_size
 	source.size = card_size
@@ -176,8 +177,8 @@ static func create(
 	name_label.name = "CompactCardName"
 	# A Godot Label retains its native 23px minimum line box at this font size;
 	# offset it so the rendered line center stays at CSS y=50% for either size.
-	name_label.position = Vector2(6, card_size.y * 0.5 - CARD_INSET - 11.5)
-	name_label.size = Vector2(maxf(0.0, card_size.x - 20.0), 15.84)
+	name_label.position = Vector2(3, card_size.y * 0.5 - CARD_INSET - 11.5)
+	name_label.size = Vector2(maxf(0.0, card_size.x - CARD_INSET * 2.0 - 6.0), 15.84)
 	name_label.custom_minimum_size = Vector2.ZERO
 	name_label.text = _compact_display_name(card)
 	name_label.add_theme_font_override("font", _name_font)
@@ -204,7 +205,7 @@ static func _ensure_fonts() -> void:
 	_name_font = FontVariation.new()
 	_name_font.base_font = PretendardCardFont
 	_name_font.variation_opentype = {weight_axis: 600.0}
-	_name_font.spacing_glyph = -1
+	_name_font.spacing_glyph = 0
 	_cost_font = preload("res://scripts/game_fonts.gd").make(800)
 	_count_font = preload("res://scripts/game_fonts.gd").make(800)
 
@@ -313,3 +314,42 @@ static func _add_count_badge(wrapper: Control, count: int, interactive: bool, ca
 	label.mouse_filter = Control.MOUSE_FILTER_PASS if interactive else Control.MOUSE_FILTER_IGNORE
 	badge.add_child(label)
 	wrapper.add_child(badge)
+
+
+static func set_display_count(card_widget: Control, display_count: int) -> void:
+	if not is_instance_valid(card_widget):
+		return
+	_ensure_fonts()
+	var total_count := int(card_widget.get_meta("stack_count", 1))
+	var total_layers := mini(5, maxi(0, total_count - 1))
+	var new_layers := mini(5, maxi(0, display_count - 1))
+	var shift_left := maxi(0, total_layers - new_layers) * 7
+	var parent_margin := card_widget.get_parent() as MarginContainer
+	if parent_margin != null:
+		parent_margin.add_theme_constant_override("margin_left", new_layers * 7)
+		parent_margin.add_theme_constant_override("margin_right", shift_left)
+	var stack_backs := card_widget.get_node_or_null("CompactCardStackBacks") as Control
+	if stack_backs == null:
+		stack_backs = card_widget.get_node_or_null("PendingRemovalCanvasGroup/CompactCardStackBacks") as Control
+	if stack_backs != null:
+		stack_backs.set("layers", new_layers)
+		stack_backs.visible = new_layers > 0
+		stack_backs.queue_redraw()
+	var badge := card_widget.get_node_or_null("CompactCardWrapper/InventoryCardCount") as Control
+	if badge == null:
+		badge = card_widget.get_node_or_null("PendingRemovalCanvasGroup/CompactCardWrapper/InventoryCardCount") as Control
+	if badge != null:
+		if display_count <= 1:
+			badge.visible = false
+		else:
+			badge.visible = true
+			var text := "x%d" % display_count
+			var text_width := _count_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+			var badge_size := Vector2(ceilf(text_width) + 6.0, 16.3)
+			badge.position = Vector2(CARD_SIZE.x - 7.0 - badge_size.x, CARD_SIZE.y - 7.0 - badge_size.y)
+			badge.size = badge_size
+			var label := badge.get_node_or_null("InventoryCardCountText") as Control
+			if label != null:
+				label.size = Vector2(badge_size.x - 6.0, 14.3)
+				label.set("display_text", text)
+				label.queue_redraw()

@@ -4,8 +4,7 @@ const PHASE_USEC := 525_000
 const TRANSITION_USEC := 180_000
 const DIM_ALPHA := 0.3
 const DIM_SATURATION := 0.25
-const BADGE_SIZE := 18.0
-const BADGE_INSET := 3.0
+const BADGE_SIZE := 38.0
 const BADGE_COLOR := Color("#a83c35")
 const BADGE_SVG := """<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><path fill=\"#ffffff\" d=\"M9 3h6l1 2h4v2H4V5h4l1-2Zm-2 6h10l-1 12H8L7 9Zm3 2v8h2v-8h-2Zm4 0v8h-2v-8h2Z\"/></svg>"""
 const GROUP_NAME := "PendingRemovalCanvasGroup"
@@ -102,6 +101,13 @@ func update_for_elapsed_usec(elapsed_usec: int) -> void:
 	view.modulate = Color.WHITE
 	group.self_modulate = next_modulate
 	_material.set_shader_parameter("saturation", saturation)
+	if _badge != null and is_instance_valid(_badge):
+		var dim_ratio := clampf((1.0 - alpha) / (1.0 - DIM_ALPHA), 0.0, 1.0)
+		var badge_alpha := pow(dim_ratio, 3.0)
+		var c := BADGE_COLOR
+		c.a *= badge_alpha
+		_badge.self_modulate = c
+		_badge.visible = badge_alpha > 0.01
 
 
 func is_effect_active() -> bool:
@@ -134,7 +140,7 @@ func disable_for_drag_preview() -> void:
 		if frame != null:
 			frame.hide()
 	if _badge != null and is_instance_valid(_badge):
-		_badge.self_modulate = BADGE_COLOR
+		_badge.visible = false
 	_configured = false
 
 
@@ -172,8 +178,17 @@ func _ensure_content_group(view: Control) -> CanvasGroup:
 	var group := CanvasGroup.new()
 	group.name = GROUP_NAME
 	group.position = Vector2.ZERO
+	group.fit_margin = 48.0
 	view.add_child(group)
 	view.move_child(group, mini(child_index, view.get_child_count() - 1))
+	var stack_backs := view.get_node_or_null("CompactCardStackBacks") as Control
+	if stack_backs != null:
+		view.remove_child(stack_backs)
+		stack_backs.show_behind_parent = false
+		stack_backs.position = Vector2.ZERO
+		stack_backs.size = view.size
+		group.add_child(stack_backs)
+		stack_backs.queue_redraw()
 	var base_style := view.get_theme_stylebox("panel")
 	if base_style != null:
 		view.set_meta("pending_removal_base_panel_style", base_style.duplicate() as StyleBox)
@@ -195,26 +210,26 @@ func _add_badge(badge_texture: Texture2D) -> void:
 	var badge := TextureRect.new()
 	badge.name = "PendingRemovalBadge"
 	var view := _valid_view()
-	var group := _valid_group()
-	if view == null or group == null:
+	if view == null:
 		badge.free()
 		return
-	badge.position = view.size - Vector2.ONE * (BADGE_SIZE + BADGE_INSET)
+	badge.position = (view.size - Vector2.ONE * BADGE_SIZE) * 0.5
 	badge.size = Vector2.ONE * BADGE_SIZE
 	badge.custom_minimum_size = Vector2.ONE * BADGE_SIZE
 	badge.texture = badge_texture
-	badge.self_modulate = BADGE_COLOR
+	badge.self_modulate = Color(BADGE_COLOR.r, BADGE_COLOR.g, BADGE_COLOR.b, 0.0)
+	badge.visible = false
 	badge.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	badge.stretch_mode = TextureRect.STRETCH_SCALE
 	badge.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	badge.z_index = 4
-	group.add_child(badge)
+	badge.z_index = 6
+	add_child(badge)
 	_badge = badge
 	badge.material = null
 
 
-func _make_badge_texture() -> Texture2D:
+static func create_badge_texture() -> Texture2D:
 	var svg := FileAccess.get_file_as_string("res://assets/pending_removal_badge.svg")
 	if svg.is_empty():
 		svg = BADGE_SVG
@@ -222,6 +237,10 @@ func _make_badge_texture() -> Texture2D:
 	if image.load_svg_from_string(svg, 3.0) != OK:
 		return null
 	return ImageTexture.create_from_image(image)
+
+
+func _make_badge_texture() -> Texture2D:
+	return create_badge_texture()
 
 
 func _valid_view() -> Control:

@@ -6,11 +6,13 @@ const PREVIEW_SIZE := Vector2(190, 100)
 
 var deck_drag_payload: Dictionary = {}
 var deck_preview_data: Dictionary = {}
+var _is_active_drag_source := false
 
 
 func _get_drag_data(_at_position: Vector2) -> Variant:
 	if deck_drag_payload.is_empty():
 		return null
+	_is_active_drag_source = true
 	var preview := Panel.new()
 	preview.size = PREVIEW_SIZE
 	var style := StyleBoxFlat.new()
@@ -25,4 +27,13 @@ func _get_drag_data(_at_position: Vector2) -> Variant:
 		bool(deck_preview_data.get("show_icon", false)))
 	preview.add_child(heading)
 	set_drag_preview(CardDragPreviewLayer.create(preview, PREVIEW_SIZE, "DeckCaseDragPreview"))
+	modulate.a = 0.0
 	return deck_drag_payload.duplicate(true)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_DRAG_BEGIN and _is_active_drag_source:
+		modulate.a = 0.0
+	elif what == NOTIFICATION_DRAG_END and _is_active_drag_source:
+		_is_active_drag_source = false
+		modulate.a = 1.0

@@ -375,7 +375,9 @@ func _result_row(entry: Dictionary) -> Control:
 		var icon := TextureRect.new()
 		icon.name = "SearchDeckIcon"
 		icon.texture = DeckIconArt.RARE
-		icon.material = DeckIconArt.palette_material()
+		var entry_deck: Dictionary = entry.get("deck", {})
+		if not entry_deck.get("editions", []).has("giftFromFuture"):
+			icon.material = DeckIconArt.palette_material()
 		icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -495,7 +497,7 @@ func _render_detail(entry: Dictionary) -> void:
 		selection.add_child(item_holder)
 	var region_minimap := SearchRegionMinimap.new()
 	var player: Vector2i = run_state.get("position", Vector2i.ZERO)
-	region_minimap.configure(run_state.get("map", {}), int(entry["region"]), position, player, player_marker)
+	region_minimap.configure(run_state.get("map", {}), int(entry["region"]), position, player, player_marker, run_state.get("floor_deck_drops", []))
 	region_minimap.custom_minimum_size = Vector2(420, 260)
 	summary.add_child(region_minimap)
 

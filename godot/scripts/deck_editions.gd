@@ -3,14 +3,17 @@ class_name PortDeckEditions
 
 const IDS: Array[String] = [
 	"roomy", "firstSolitaire", "quickHammer", "sharpLight", "cycle", "metallurgy",
-	"gambit", "sunkenLegend", "prism", "giant",
-	"fantastic", "legendCassiopeia", "legendLeo", "legendHorologium", "freeEdit", "royal",
+	"ace", "openingRoll",
+	"gambit", "sunkenLegend", "prism", "giant", "bigPocket",
+	"fantastic", "legendCassiopeia", "legendLeo", "legendHorologium", "freeEdit", "royal", "arcana",
 ]
 const SCORES := {
 	"roomy": 1, "firstSolitaire": 1, "quickHammer": 1, "sharpLight": 1, "cycle": 1,
-	"gambit": 2, "sunkenLegend": 2, "prism": 2,
+	"ace": 1, "openingRoll": 1,
+	"gambit": 2, "sunkenLegend": 2, "prism": 2, "bigPocket": 2,
 	"fantastic": 3, "legendCassiopeia": 3, "legendLeo": 3, "legendHorologium": 3,
-	"metallurgy": 1, "giant": 2, "freeEdit": 3, "royal": 3,
+	"metallurgy": 1, "giant": 2, "freeEdit": 3, "royal": 3, "arcana": 3,
+	"giftFromFuture": 0,
 }
 const NAMES := {
 	"roomy": "추가 파일", "firstSolitaire": "추가 솔리테어 행동", "quickHammer": "자동망치",
@@ -18,6 +21,8 @@ const NAMES := {
 	"sunkenLegend": "가라앉은 전설", "prism": "프리즘",
 	"fantastic": "압축", "legendCassiopeia": "카시오페이아", "legendLeo": "레오", "legendHorologium": "호롤로지움",
 	"metallurgy": "금속학", "giant": "거인", "freeEdit": "자유 편집", "royal": "로열",
+	"ace": "에이스", "openingRoll": "오프닝 롤", "bigPocket": "큰 주머니", "arcana": "아르카나",
+	"giftFromFuture": "미래에서 온 선물",
 }
 const DESCRIPTIONS := {
 	"roomy": "전투 시작 시 빈 추가 파일 1개를 얻습니다.",
@@ -36,9 +41,14 @@ const DESCRIPTIONS := {
 	"giant": "비용이 3 이상인 카드를 사용할 때마다 에너지를 1 얻습니다.",
 	"freeEdit": "안전 구역 밖에서도 이 덱을 자유롭게 편집할 수 있습니다.",
 	"royal": "모든 슬롯이 희귀 슬롯으로 바뀝니다.",
+	"ace": "주사위 눈 1을 20으로 취급합니다.",
+	"openingRoll": "전투 시작 시 주사위를 3개 얻습니다.",
+	"bigPocket": "주사위 용량이 2개 늘어납니다.",
+	"arcana": "주사위가 가득 찬 상태에서 주사위를 얻으면, 가장 낮은 주사위를 버립니다.",
+	"giftFromFuture": "정말 괜찮은 걸까요?",
 }
 const TIER_COLORS := {1: "#00c8ff", 2: "#e040fb", 3: "#ffc400"}
-const PERSISTENT_BATTLE_IDS := ["firstSolitaire", "sharpLight", "cycle", "metallurgy", "prism", "giant"]
+const PERSISTENT_BATTLE_IDS := ["firstSolitaire", "sharpLight", "cycle", "metallurgy", "prism", "giant", "ace", "bigPocket", "arcana"]
 const COLORS := {
 	"roomy": TIER_COLORS[1], "firstSolitaire": TIER_COLORS[1], "quickHammer": TIER_COLORS[1],
 	"sharpLight": TIER_COLORS[1], "cycle": TIER_COLORS[1], "gambit": TIER_COLORS[2],
@@ -46,7 +56,13 @@ const COLORS := {
 	"fantastic": TIER_COLORS[3], "legendCassiopeia": TIER_COLORS[3], "legendLeo": TIER_COLORS[3], "legendHorologium": TIER_COLORS[3],
 	"metallurgy": TIER_COLORS[1], "giant": TIER_COLORS[2],
 	"freeEdit": TIER_COLORS[3], "royal": TIER_COLORS[3],
+	"ace": TIER_COLORS[1], "openingRoll": TIER_COLORS[1], "bigPocket": TIER_COLORS[2], "arcana": TIER_COLORS[3],
+	"giftFromFuture": "#4d6fd6",
 }
+
+
+static func is_future_gift(deck: Dictionary) -> bool:
+	return deck.get("editions", []).has("giftFromFuture") or bool(deck.get("is_future_gift", false))
 
 
 static func rare_slot_capacity(deck: Dictionary) -> int:
@@ -94,4 +110,7 @@ static func description(edition: String) -> String:
 
 
 static func tooltip_title(edition: String) -> String:
-	return "%s(%s)" % [label(edition), "★".repeat(int(SCORES.get(edition, 0)))]
+	var score := int(SCORES.get(edition, 0))
+	if score <= 0:
+		return label(edition)
+	return "%s(%s)" % [label(edition), "★".repeat(score)]

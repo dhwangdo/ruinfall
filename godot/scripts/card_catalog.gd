@@ -160,6 +160,31 @@ const SPECIAL_CARDS: Array[Dictionary] = [
 	{"name": "혈투", "kind": "strike", "effect": "blood_struggle", "use_mode": "targeted", "rarity": "special", "cost": 0, "value": 15, "playable": true, "description": "체력을 3 잃습니다.\n피해를 15 줍니다."},
 	{"name": "축전지", "kind": "skill", "effect": "battery", "use_mode": "untargeted", "rarity": "special", "cost": 1, "value": 3, "playable": true, "description": "다음 턴 시작 시 에너지를 3 얻습니다."},
 	{"name": "빈틈 찌르기", "kind": "strike", "effect": "exploit_opening", "use_mode": "targeted", "rarity": "special", "cost": 1, "value": 11, "playable": true, "description": "피해를 11 줍니다.\n적이 공격할 예정이 아니라면 피해를 22 줍니다."},
+	{"name": "던지기", "kind": "strike", "effect": "dice_throw", "use_mode": "targeted", "rarity": "special", "cost": 1, "value": 9, "playable": true, "description": "피해를 9 줍니다.\n주사위를 1개 얻습니다."},
+	{"name": "보물 주머니", "kind": "skill", "effect": "dice_treasure_pouch", "use_mode": "untargeted", "rarity": "special", "cost": 1, "value": 6, "upgraded_value": 10, "grants_block": true, "forge_cost": 2, "playable": true, "description": "방어를 6[10] 얻습니다.\n주사위를 1[2]개 얻습니다.\n재련: [2코스트]"},
+	{"name": "운 시험", "kind": "skill", "effect": "dice_luck_test", "use_mode": "untargeted", "rarity": "special", "cost": 1, "draw": 1, "playable": true, "description": "주사위를 2개 얻습니다.\n카드를 1장 뽑습니다."},
+	{"name": "주사위 폭포", "kind": "skill", "effect": "dice_cascade", "use_mode": "untargeted", "rarity": "special", "cost": 1, "playable": true, "description": "주사위를 3개 얻습니다.\n가장 낮은 주사위를 버립니다."},
+	{"name": "대담한 일격", "kind": "strike", "effect": "dice_bold_strike", "use_mode": "targeted", "rarity": "special", "cost": 2, "value": 18, "playable": true, "description": "피해를 18 줍니다.\n주사위를 2개 얻습니다."},
+	{"name": "과감한 투척", "kind": "skill", "effect": "dice_daring_toss", "use_mode": "untargeted", "rarity": "special", "cost": 0, "discard_cost": 1, "playable": true, "description": "버리기 1.\n주사위를 2개 얻습니다."},
+	{"name": "허점 간파", "kind": "strike", "effect": "dice_spot_weakness", "use_mode": "targeted", "rarity": "special", "cost": 1, "value": 9, "playable": true, "description": "피해를 9 줍니다.\n적이 공격할 예정이라면\n주사위를 2개 얻습니다."},
+	{"name": "되치기", "kind": "strike", "effect": "dice_counter_roll", "use_mode": "targeted", "rarity": "special", "cost": 1, "value": 7, "playable": true, "description": "피해를 7 줍니다.\n5+ 주사위를 소모해\n주사위를 1개 얻습니다."},
+	{"name": "안전책", "kind": "skill", "effect": "dice_safety_net", "use_mode": "untargeted", "rarity": "special", "cost": 1, "value": 7, "grants_block": true, "playable": true, "description": "방어를 7 얻습니다.\n8+ 주사위를 소모해\n방어를 7 더 얻습니다."},
+	{"name": "승부수", "kind": "strike", "effect": "dice_gamble_strike", "use_mode": "targeted", "rarity": "special", "cost": 1, "value": 10, "playable": true, "description": "피해를 10 줍니다.\n10+ 주사위를 소모해\n피해를 15 더 줍니다."},
+	{"name": "럭키펀치", "kind": "strike", "effect": "dice_lucky_punch", "use_mode": "targeted", "rarity": "special", "cost": 2, "value": 14, "playable": true, "description": "피해를 14 줍니다.\n12+ 주사위를 소모해\n약화와 취약을 2 부여합니다."},
+	{"name": "손금 보기", "kind": "skill", "effect": "dice_palm_reading", "use_mode": "untargeted", "rarity": "special", "cost": 1, "playable": true, "description": "13+ 주사위를 소모해\n카드를 3장 뽑습니다."},
+	{"name": "굴절 광선", "kind": "skill", "effect": "dice_refracted_ray", "use_mode": "untargeted", "rarity": "special", "cost": 1, "playable": true, "description": "광채 1장을 얻습니다.\n15+ 주사위를 소모해\n광채 2장을 더 얻습니다."},
+	{"name": "천운", "kind": "skill", "effect": "dice_godsend", "use_mode": "untargeted", "rarity": "special", "cost": 1, "playable": true, "description": "16+ 주사위를 소모해\n에너지를 2 얻고 카드를 2장 뽑습니다."},
+	{"name": "기세 꺾기", "kind": "skill", "effect": "dice_break_spirit", "use_mode": "targeted", "rarity": "special", "cost": 1, "playable": true, "description": "약화를 1 부여합니다.\n16+ 주사위를 소모해\n대상의 힘을 4 감소시킵니다."},
+	{"name": "파국", "kind": "skill", "effect": "dice_catastrophe", "use_mode": "untargeted", "rarity": "special", "cost": 1, "playable": true, "description": "17+ 주사위를 소모해\n모든 적에게 약화와 취약을 2 부여합니다."},
+	{"name": "크리티컬", "kind": "skill", "effect": "dice_critical", "use_mode": "untargeted", "rarity": "special", "cost": 0, "playable": true, "description": "18+ 주사위를 소모해\n다음 공격 카드의 피해가 2배가 됩니다."},
+	{"name": "버림수", "kind": "skill", "effect": "dice_discard_lowest", "use_mode": "untargeted", "rarity": "special", "cost": 0, "playable": true, "description": "가장 낮은 주사위를 버립니다."},
+	{"name": "융합", "kind": "skill", "effect": "dice_fusion", "use_mode": "untargeted", "rarity": "special", "cost": 0, "playable": true, "description": "모든 주사위 눈의 합이 20 이하라면, 모두 합쳐 주사위 1개로 만듭니다."},
+	{"name": "양극화", "kind": "skill", "effect": "dice_polarize", "use_mode": "untargeted", "rarity": "special", "cost": 1, "playable": true, "description": "가장 낮은 주사위 눈을 2 낮추고, 가장 높은 주사위 눈을 2 높입니다."},
+	{"name": "황금 주사위", "kind": "skill", "effect": "dice_golden_die", "use_mode": "untargeted", "rarity": "special", "cost": 1, "value": 2, "upgraded_value": 4, "forge_cost": 3, "playable": true, "description": "가장 높은 주사위의 눈을 2[4] 높입니다.\n재련: [3코스트]"},
+	{"name": "갬블링", "kind": "skill", "effect": "dice_gambling", "use_mode": "untargeted", "rarity": "special", "cost": 1, "playable": true, "description": "보유한 주사위를 모두 다시 굴립니다."},
+	{"name": "운명 뒤집기", "kind": "skill", "effect": "dice_flip_fate", "use_mode": "untargeted", "rarity": "special", "cost": 1, "exhaust": true, "playable": true, "description": "가장 낮은 주사위를 뒤집습니다. (21에서 그 눈을 뺍니다.)\n소멸."},
+	{"name": "수레바퀴", "kind": "skill", "effect": "dice_wheel", "use_mode": "untargeted", "rarity": "special", "cost": 1, "value": 1, "exhaust": true, "rule": true, "playable": true, "description": "룰. 턴 시작 시 주사위를 1개 얻습니다."},
+	{"name": "운명 조작", "kind": "skill", "effect": "dice_rig_fate", "use_mode": "untargeted", "rarity": "special", "cost": 2, "exhaust": true, "rule": true, "playable": true, "description": "룰. 내가 얻는 모든 주사위는 이점으로 굴립니다."},
 ]
 
 const RARE_CARDS: Array[Dictionary] = [
@@ -186,6 +211,10 @@ const RARE_CARDS: Array[Dictionary] = [
 	{"name": "법학 연구", "kind": "skill", "effect": "law_research", "use_mode": "untargeted", "rarity": "rare", "cost": 0, "value": 1, "exhaust": true, "rule": true, "playable": true, "description": "룰. 내 룰 카드의 비용이 1 감소합니다."},
 	{"name": "경제학 연구", "kind": "skill", "effect": "economics_research", "use_mode": "untargeted", "rarity": "rare", "cost": 2, "value": 3, "exhaust": true, "rule": true, "playable": true, "description": "룰. 에너지가 -3이 될 때까지 카드를 사용할 수 있습니다."},
 	{"name": "저항력", "kind": "skill", "effect": "resilience", "use_mode": "untargeted", "rarity": "rare", "cost": 1, "magic_resistance": 1, "exhaust": true, "description": "마법 저항을 1 얻습니다.\n소멸."},
+	{"name": "금과 은", "kind": "skill", "effect": "dice_gold_and_silver", "use_mode": "untargeted", "rarity": "rare", "cost": 0, "exhaust": true, "playable": true, "description": "1과 20 주사위를 얻습니다.\n소멸."},
+	{"name": "올인", "kind": "strike", "effect": "dice_all_in", "use_mode": "targeted", "rarity": "rare", "cost": 2, "value": 0, "playable": true, "description": "주사위를 모두 소모해\n각 주사위의 눈만큼 피해를 줍니다."},
+	{"name": "기연", "kind": "skill", "effect": "dice_serendipity", "use_mode": "untargeted", "rarity": "rare", "cost": 1, "playable": true, "description": "19+ 주사위를 소모해\n무작위 전설 카드 1장을 토큰으로 얻습니다."},
+	{"name": "메아리", "kind": "skill", "effect": "dice_echo", "use_mode": "untargeted", "rarity": "rare", "cost": 1, "playable": true, "description": "20 주사위를 소모해\n이번 턴에 사용하는 다음 카드가 3번 발동합니다."},
 ]
 
 const LEGENDARY_CARDS: Array[Dictionary] = [
@@ -476,6 +505,14 @@ static func create_radiance_card(card_id: int) -> Dictionary:
 
 static func create_random_rare_token(card_id: int, random: RandomNumberGenerator) -> Dictionary:
 	var card: Dictionary = RARE_CARDS[random.randi_range(0, RARE_CARDS.size() - 1)].duplicate(true)
+	card["id"] = card_id
+	card["revealed"] = true
+	card["token"] = true
+	return card
+
+
+static func create_random_legendary_token(card_id: int, random: RandomNumberGenerator) -> Dictionary:
+	var card: Dictionary = LEGENDARY_CARDS[random.randi_range(0, LEGENDARY_CARDS.size() - 1)].duplicate(true)
 	card["id"] = card_id
 	card["revealed"] = true
 	card["token"] = true

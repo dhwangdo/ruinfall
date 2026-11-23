@@ -3,11 +3,19 @@ extends PanelContainer
 class_name PortCardMechanicPreview
 
 const CardUse = preload("res://scripts/card_use.gd")
-
 const CardCatalog = preload("res://scripts/card_catalog.gd")
 const CardKeywords = preload("res://scripts/card_keywords.gd")
 const CardStickers = preload("res://scripts/stickers.gd")
-const CARD_STACK_OFFSET := 24.0
+const CardVisualScale = preload("res://scripts/card_visual_scale.gd")
+const CardBackTexture = preload("res://assets/card-back-basic.png")
+const BattleEnergyOrbScript = preload("res://scripts/battle_energy_orb.gd")
+const ForgeBurstScript = preload("res://scripts/battle_forge_burst.gd")
+
+const CARD_STACK_OFFSET := 22.0
+const PILE_CARD_WIDTH := 122.4
+const PILE_CARD_HEIGHT := 171.9
+const PILE_CARD_SCALE := PILE_CARD_WIDTH / 149.6
+const HAND_ANGLE_STEP := 4.2
 
 class DemoCursor extends Control:
 	func _init() -> void:
@@ -34,11 +42,12 @@ var stage: Control
 var moving_card: Control
 var drag_cursor: Control
 var resource_label: Label
-var pile_positions: Array[Vector2] = [Vector2(33.5, 178), Vector2(252.5, 178), Vector2(471.5, 178)]
+var stars_container: Control
+var pile_positions: Array[Vector2] = [Vector2(124.4, 24.0), Vector2(258.8, 24.0), Vector2(393.2, 24.0)]
 var legal_drop_highlights: Array[PanelContainer] = []
 var drop_highlights: Array[PanelContainer] = []
 var pile_face_widgets: Array[Control] = []
-var hand_position := Vector2(252, 412)
+var hand_position := Vector2(245.2, 412.0)
 
 
 static func supports(card: Dictionary) -> bool:
@@ -83,90 +92,165 @@ func _ready() -> void:
 	add_theme_stylebox_override("panel", panel_style)
 
 	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 18)
-	margin.add_theme_constant_override("margin_right", 18)
+	margin.add_theme_constant_override("margin_left", 14)
+	margin.add_theme_constant_override("margin_right", 14)
 	margin.add_theme_constant_override("margin_top", 14)
-	margin.add_theme_constant_override("margin_bottom", 12)
+	margin.add_theme_constant_override("margin_bottom", 14)
 	add_child(margin)
-	var content := VBoxContainer.new()
-	margin.add_child(content)
+	var board_frame := PanelContainer.new()
+	var board_style := StyleBoxFlat.new()
+	board_style.bg_color = Color("#263d35")
+	board_style.border_color = Color("#676a5a")
+	board_style.set_border_width_all(2)
+	board_style.set_corner_radius_all(6)
+	board_frame.add_theme_stylebox_override("panel", board_style)
+	margin.add_child(board_frame)
 	stage = Control.new()
-	stage.custom_minimum_size = Vector2(640, 640)
+	stage.custom_minimum_size = Vector2(648, 648)
 	stage.clip_contents = true
-	content.add_child(stage)
+	board_frame.add_child(stage)
 	_build_stage()
 	call_deferred("_cycle_examples")
 
 
+func _make_card_back() -> PanelContainer:
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(PILE_CARD_WIDTH, PILE_CARD_HEIGHT)
+	panel.size = Vector2(PILE_CARD_WIDTH, PILE_CARD_HEIGHT)
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color("#fbfaf5")
+	style.border_color = Color("#454545")
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(5)
+	style.content_margin_left = 4
+	style.content_margin_top = 4
+	style.content_margin_right = 4
+	style.content_margin_bottom = 4
+	panel.add_theme_stylebox_override("panel", style)
+	panel.clip_contents = true
+	var pattern := TextureRect.new()
+	pattern.texture = CardBackTexture
+	pattern.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pattern.stretch_mode = TextureRect.STRETCH_SCALE
+	pattern.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(pattern)
+	return panel
+
+
 func _build_stage() -> void:
+	var face_size := Vector2(PILE_CARD_WIDTH, PILE_CARD_HEIGHT)
+	var top_card_y := 2.0 * CARD_STACK_OFFSET
 	for index in range(3):
 		var pile := Control.new()
 		pile.position = pile_positions[index]
-		pile.custom_minimum_size = Vector2(138, 250)
+		pile.custom_minimum_size = Vector2(PILE_CARD_WIDTH, top_card_y + PILE_CARD_HEIGHT + CARD_STACK_OFFSET)
 		pile.size = pile.custom_minimum_size
 		pile.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		stage.add_child(pile)
-		var face := _demo_card(_sample_pile_card(index, modes[mode_index] if not modes.is_empty() else ""))
-		face.position = Vector2(0, 48)
-		var face_size := face.size
 		for depth in range(2):
-			var back := PanelContainer.new()
+			var back := _make_card_back()
 			back.position = Vector2(0, depth * CARD_STACK_OFFSET)
-			back.size = face_size
-			back.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			var back_style := StyleBoxFlat.new()
-			back_style.bg_color = Color("#353b38")
-			back_style.border_color = Color("#74776f")
-			back_style.set_border_width_all(2)
-			back_style.set_corner_radius_all(4)
-			back.add_theme_stylebox_override("panel", back_style)
 			pile.add_child(back)
+		var face := _demo_pile_card(_sample_pile_card(index, modes[mode_index] if not modes.is_empty() else ""))
+		face.position = Vector2(0, top_card_y)
 		var legal_highlight := PanelContainer.new()
-		legal_highlight.position = Vector2(0, 48)
+		legal_highlight.position = Vector2(0, top_card_y)
 		legal_highlight.size = face_size
 		legal_highlight.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		legal_highlight.visible = false
 		var legal_style := StyleBoxFlat.new()
-		legal_style.bg_color = Color(1.0, 0.68, 0.16, 0.025)
-		legal_style.border_color = Color("#9d7838")
+		legal_style.bg_color = Color(1.0, 0.68, 0.16, 0.03)
+		legal_style.border_color = Color("#ef8129")
 		legal_style.set_border_width_all(2)
-		legal_style.set_corner_radius_all(4)
+		legal_style.set_corner_radius_all(5)
 		legal_highlight.add_theme_stylebox_override("panel", legal_style)
 		legal_drop_highlights.append(legal_highlight)
 		pile.add_child(face)
 		pile_face_widgets.append(face)
 		pile.add_child(legal_highlight)
 		var highlight := PanelContainer.new()
-		highlight.position = Vector2(0, 48)
+		highlight.position = Vector2(0, top_card_y)
 		highlight.size = face_size
 		highlight.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		highlight.visible = false
 		var highlight_style := StyleBoxFlat.new()
-		highlight_style.bg_color = Color(1.0, 0.72, 0.20, 0.08)
-		highlight_style.border_color = Color("#ffc13a")
+		highlight_style.bg_color = Color(1.0, 0.72, 0.20, 0.10)
+		highlight_style.border_color = Color("#f0c646")
 		highlight_style.set_border_width_all(3)
-		highlight_style.set_corner_radius_all(4)
+		highlight_style.set_corner_radius_all(5)
 		highlight.add_theme_stylebox_override("panel", highlight_style)
 		pile.add_child(highlight)
 		drop_highlights.append(highlight)
+
 	var hand_left := _demo_card(CardCatalog.STARTER_CARDS[0].duplicate(true))
-	hand_left.position = Vector2(126, 412)
+	hand_left.position = Vector2(124.0, 419.0)
+	hand_left.pivot_offset = Vector2(149.6 * 0.5, 210.1)
+	hand_left.rotation = deg_to_rad(-HAND_ANGLE_STEP)
+	hand_left.z_index = 1
 	stage.add_child(hand_left)
+
 	var hand_right := _demo_card(CardCatalog.STARTER_CARDS[1].duplicate(true))
-	hand_right.position = Vector2(380, 412)
+	hand_right.position = Vector2(366.0, 419.0)
+	hand_right.pivot_offset = Vector2(149.6 * 0.5, 210.1)
+	hand_right.rotation = deg_to_rad(HAND_ANGLE_STEP)
+	hand_right.z_index = 3
 	stage.add_child(hand_right)
-	resource_label = _stage_label("★ 2", Vector2(254, 28), Vector2(150, 34))
-	resource_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	resource_label.add_theme_color_override("font_color", Color("#ffd34f"))
-	resource_label.add_theme_font_size_override("font_size", 24)
+
+	var resource_cluster := Control.new()
+	resource_cluster.position = Vector2(520.0, 444.0)
+	resource_cluster.size = Vector2(116.0, 118.0)
+	resource_cluster.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stage.add_child(resource_cluster)
+	var energy_orb := BattleEnergyOrbScript.new()
+	energy_orb.configure(3, 3)
+	energy_orb.position = Vector2(14.0, 0.0)
+	energy_orb.custom_minimum_size = Vector2(88.0, 88.0)
+	energy_orb.size = Vector2(88.0, 88.0)
+	energy_orb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	resource_cluster.add_child(energy_orb)
+	stars_container = Control.new()
+	stars_container.position = Vector2(-4.0, 92.0)
+	stars_container.size = Vector2(124.0, 24.0)
+	stars_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	resource_cluster.add_child(stars_container)
+	resource_label = _stage_label("★ 2", Vector2(-999, -999), Vector2(1, 1))
+	resource_label.visible = false
 	stage.add_child(resource_label)
+	_set_demo_stars(2)
+
 	moving_card = _demo_card(source_card)
 	moving_card.position = hand_position
+	moving_card.z_index = 5
 	stage.add_child(moving_card)
 	drag_cursor = DemoCursor.new()
 	drag_cursor.position = hand_position + Vector2(90, 20)
 	drag_cursor.visible = false
+	drag_cursor.z_index = 10
 	stage.add_child(drag_cursor)
+
+
+func _set_demo_stars(count: int) -> void:
+	if is_instance_valid(resource_label):
+		resource_label.text = "★ %d" % count
+	if not is_instance_valid(stars_container):
+		return
+	for child in stars_container.get_children():
+		stars_container.remove_child(child)
+		child.queue_free()
+	for i in range(maxi(0, count)):
+		var star := Label.new()
+		star.text = "★"
+		star.size = Vector2(20, 24)
+		star.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		star.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		star.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		star.add_theme_font_size_override("font_size", 18)
+		# First star consumed is the temporary turn-start pink star, matching real combat.
+		var is_temp := (count == 2 and i == 0)
+		star.add_theme_color_override("font_color", Color("#ff70bd") if is_temp else Color("#f0c646"))
+		star.position = Vector2(62.0 - float(count) * 8.0 + float(i) * 16.0, 0.0)
+		stars_container.add_child(star)
 
 
 func _cycle_examples() -> void:
@@ -177,39 +261,40 @@ func _cycle_examples() -> void:
 		var mode := modes[mode_index]
 		for index in range(pile_face_widgets.size()):
 			_replace_pile_face(index, _sample_pile_card(index, mode))
-		_replace_moving_card(_example_card_for_mode(mode))
+		_replace_moving_card(_example_card_for_mode(mode), false)
 		_set_drop_targets_hidden()
 		moving_card.visible = true
 		moving_card.position = hand_position
-		drag_cursor.position = hand_position + Vector2(90, 20)
+		drag_cursor.position = hand_position + Vector2(76, 20)
 		drag_cursor.visible = false
-		resource_label.text = "★ 2"
+		_set_demo_stars(2)
 		await get_tree().create_timer(0.45).timeout
 		if not is_inside_tree():
 			return
 		if mode == "forge":
-			await _move_card_to(_pile_flight_position(2), 2, mode)
+			await _move_card_to(_pile_flight_position(2), 2, mode, -1, true)
 			if not is_inside_tree():
 				return
-			resource_label.text = "★ 1"
-			_replace_moving_card(_forged_card())
+			_set_demo_stars(1)
+			_replace_moving_card(_forged_card(), true)
 			if str(source_card.get("effect", "")) == "exchange":
 				_replace_pile_face(2, _exchanged_target_card())
+			_play_demo_forge_burst(moving_card)
 			drag_cursor.visible = false
 			await get_tree().create_timer(1.55).timeout
 		else:
 			var first_file_position: Vector2 = _pile_flight_position(0)
-			await _move_card_to(first_file_position, 0, mode)
+			await _move_card_to(first_file_position, 0, mode, -1, true)
 			if not is_inside_tree():
 				return
-			resource_label.text = "★ 1"
+			_set_demo_stars(1)
 			await get_tree().create_timer(0.35).timeout
 			if not is_inside_tree():
 				return
-			await _move_card_to(_pile_flight_position(2), 2, mode, 0)
+			await _move_card_to(_pile_flight_position(2), 2, mode, 0, true)
 			if not is_inside_tree():
 				return
-			resource_label.text = "★ 0"
+			_set_demo_stars(0)
 			drag_cursor.visible = false
 			await get_tree().create_timer(1.25).timeout
 		if not is_inside_tree():
@@ -225,20 +310,36 @@ func _cycle_examples() -> void:
 		await get_tree().create_timer(maxf(0.0, 5.6 - elapsed)).timeout
 
 
-func _move_card_to(destination: Vector2, target_pile: int, mode: String, source_pile := -1) -> void:
+func _move_card_to(destination: Vector2, target_pile: int, mode: String, source_pile := -1, to_pile_scale := true) -> void:
 	for index in range(legal_drop_highlights.size()):
 		legal_drop_highlights[index].visible = index != source_pile and _can_demo_drop(mode, index)
 	for index in range(drop_highlights.size()):
 		drop_highlights[index].visible = index == target_pile
 	drag_cursor.visible = true
+	var target_scale := Vector2.ONE * (PILE_CARD_SCALE if to_pile_scale else 1.0)
 	var move := create_tween()
 	move.set_parallel(true)
-	move.tween_property(moving_card, "position", destination, 0.8) \
+	move.tween_property(moving_card, "position", destination, 0.72) \
 		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
-	move.tween_property(drag_cursor, "position", destination + Vector2(90, 20), 0.8) \
+	move.tween_property(moving_card, "scale", target_scale, 0.72) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	move.tween_property(drag_cursor, "position", destination + Vector2(76, 18), 0.72) \
 		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
 	await move.finished
 	_set_drop_targets_hidden()
+
+
+func _play_demo_forge_burst(target: Control) -> void:
+	if not is_instance_valid(target) or not is_inside_tree():
+		return
+	var burst := ForgeBurstScript.new()
+	add_child(burst)
+	burst.configure(target, false)
+	burst.finished.connect(func(_cancelled: bool) -> void:
+		if is_instance_valid(burst):
+			burst.queue_free()
+	, CONNECT_ONE_SHOT)
+	burst.play()
 
 
 func _pile_flight_position(index: int) -> Vector2:
@@ -288,13 +389,16 @@ func _can_demo_drop(mode: String, index: int) -> bool:
 		or bool(moving.get("forge_any", false)) or forge_target_matches
 
 
-func _replace_moving_card(card: Dictionary) -> void:
+func _replace_moving_card(card: Dictionary, at_pile_scale := false) -> void:
 	var old_position := moving_card.position if is_instance_valid(moving_card) else hand_position
 	if is_instance_valid(moving_card):
 		moving_card.queue_free()
-	moving_card = _demo_card(card)
+	moving_card = _demo_pile_card(card) if at_pile_scale else _demo_card(card)
 	moving_card.position = old_position
+	moving_card.z_index = 5
 	stage.add_child(moving_card)
+	if is_instance_valid(drag_cursor):
+		stage.move_child(drag_cursor, stage.get_child_count() - 1)
 
 
 func _replace_pile_face(index: int, card: Dictionary) -> void:
@@ -303,11 +407,25 @@ func _replace_pile_face(index: int, card: Dictionary) -> void:
 	if is_instance_valid(pile):
 		pile.remove_child(old_widget)
 	old_widget.queue_free()
-	var new_widget := _demo_card(card)
-	new_widget.position = Vector2(0, 48)
+	var new_widget := _demo_pile_card(card)
+	new_widget.position = Vector2(0, 2.0 * CARD_STACK_OFFSET)
 	if is_instance_valid(pile):
 		pile.add_child(new_widget)
+		if index < legal_drop_highlights.size() and is_instance_valid(legal_drop_highlights[index]):
+			pile.move_child(legal_drop_highlights[index], pile.get_child_count() - 1)
+		if index < drop_highlights.size() and is_instance_valid(drop_highlights[index]):
+			pile.move_child(drop_highlights[index], pile.get_child_count() - 1)
 	pile_face_widgets[index] = new_widget
+
+
+func _demo_pile_card(card: Dictionary) -> Control:
+	var widget := _demo_card(card)
+	widget.custom_minimum_size = Vector2(PILE_CARD_WIDTH, PILE_CARD_HEIGHT)
+	widget.size = Vector2(PILE_CARD_WIDTH, PILE_CARD_HEIGHT)
+	CardVisualScale.apply(widget, PILE_CARD_SCALE)
+	widget.pivot_offset = Vector2.ZERO
+	widget.set_deferred("size", CardVisualScale.BASE_SIZE)
+	return widget
 
 
 func _sample_pile_card(index: int, mode: String = "") -> Dictionary:

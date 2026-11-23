@@ -26,6 +26,8 @@ const DESCRIPTIONS := {
 	"혼란": "카드 효과 처리 후 손패의 카드 1장을 무작위로 버립니다.",
 	"무적": "피해를 받지 않습니다.",
 	"광채": "피해를 4 줍니다. 이번 턴 동안 광채의 피해량이 4 증가합니다. 토큰.",
+	"주사위": "1~20 사이의 눈을 가진 d20 주사위입니다. 턴이 끝나도 유지되며 기본적으로 5개까지 보유할 수 있습니다. 가득 찬 상태에서 얻은 주사위는 버려집니다. 조건 소모 시 조건에 맞는 가장 낮은 주사위부터 소모됩니다.",
+	"이점": "주사위를 2번 굴려 더 높은 눈을 얻습니다.",
 }
 const PREVIEWS := {"광채": "radiance"}
 
@@ -39,7 +41,7 @@ static func tooltip_sections(card: Dictionary) -> Array[Dictionary]:
 	if (bool(card.get("exhaust", false)) or effect == "obsidian_dagger") \
 			and not bool(card.get("rule", false)):
 		_add_keyword(keywords, "소멸")
-	if bool(card.get("token", false)) or effect in ["soil", "wish"]:
+	if bool(card.get("token", false)) or effect in ["soil", "wish", "dice_serendipity"]:
 		_add_keyword(keywords, "토큰")
 	if bool(card.get("retain", false)) or CardStickers.has_sticker(card, "bookmark"):
 		_add_keyword(keywords, "보존")
@@ -70,6 +72,10 @@ static func tooltip_sections(card: Dictionary) -> Array[Dictionary]:
 		_add_keyword(keywords, "무적")
 	if description.contains("광채"):
 		_add_keyword(keywords, "광채")
+	if description.contains("주사위"):
+		_add_keyword(keywords, "주사위")
+	if description.contains("이점"):
+		_add_keyword(keywords, "이점")
 
 	var sections: Array[Dictionary] = []
 	for keyword in keywords:

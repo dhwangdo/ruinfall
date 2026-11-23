@@ -1,0 +1,664 @@
+class_name PortSpecialTerrainController
+extends RefCounted
+
+const CardCatalog = preload("res://scripts/card_catalog.gd")
+const CompactCardView = preload("res://scripts/compact_card_view.gd")
+const DeckEditions = preload("res://scripts/deck_editions.gd")
+const DeckEditorRules = preload("res://scripts/deck_editor_rules.gd")
+const DeckStorageService = preload("res://scripts/deck_storage_service.gd")
+const DeckVaultCardView = preload("res://scripts/deck_vault_card_view.gd")
+const EnemyCatalog = preload("res://scripts/enemy_catalog.gd")
+const MapRules = preload("res://scripts/map_rules.gd")
+const StickerServices = preload("res://scripts/sticker_services.gd")
+const UI_FONT: FontFile = preload("res://assets/fonts/PretendardVariable.woff2")
+
+var active_kind := ""
+var active_position := Vector2i(-1, -1)
+var overlay: Control
+var feedback := ""
+var demolition_selected_deck_id := ""
+var demolition_selected_card_ids: Array[int] = []
+
+
+func on_view_cleared() -> void:
+	overlay = null
+
+
+static func healing_sanctuary_price(uses: int) -> int:
+	if uses <= 0:
+		return 0
+	return StickerServices.service_price("healingSanctuary", uses - 1)
+
+
+static func is_time_paradox_active(run_state: Dictionary) -> bool:
+	if not bool(run_state.get("time_room_generated", false)):
+		return false
+	var target_name := str(run_state.get("time_room_deck_name", "")).strip_edges()
+	if target_name.is_empty():
+		return false
+	var in_time_room := bool(run_state.get("in_time_room", false))
+	var tr_drops: Array = run_state.get("floor_deck_drops", []) if in_time_room \
+		else run_state.get("time_room_floor_deck_drops", [])
+	for drop in tr_drops:
+		var pos := Vector2i(int(drop.get("x", -1)), int(drop.get("y", -1)))
+		if not MapRules.is_time_room_tile(pos):
+			continue
+		var deck: Dictionary = drop.get("deck", {})
+		if str(deck.get("name", "")).strip_edges() == target_name:
+			return false
+	return true
+
+
+static func is_time_paradox_upgraded_enemy(run_state: Dictionary, enemy_position: Vector2i) -> bool:
+	var upgraded_map: Dictionary = run_state.get("time_paradox_upgraded_enemies", {})
+	return bool(upgraded_map.get("%d,%d" % [enemy_position.x, enemy_position.y], false))
+
+
+static func advance_time_paradox_track(run_state: Dictionary, enemy_position: Vector2i, is_boss: bool) -> void:
+	if is_boss or not is_time_paradox_active(run_state):
+		return
+	if MapRules.region_index_at(enemy_position) <= 0:
+		return
+	run_state["time_paradox_track_index"] = int(run_state.get("time_paradox_track_index", 0)) + 1
+
+
+static func apply_time_paradox_encounter(host: Node, enemy_position: Vector2i) -> void:
+	var run_state: Dictionary = host.run_state
+	if not is_time_paradox_active(run_state):
+		return
+	var rolled: Dictionary = run_state.get("time_paradox_rolled_enemies", {})
+	var pos_key := "%d,%d" % [enemy_position.x, enemy_position.y]
+	if bool(rolled.get(pos_key, false)):
+		return
+	rolled[pos_key] = true
+	run_state["time_paradox_rolled_enemies"] = rolled
+	var map_data: Dictionary = run_state.get("map", {})
+	var encounters: Dictionary = map_data.get("enemy_encounters", {})
+	var encounter_index := int(encounters.get(enemy_position, 0))
+	if [14, 15, 16, 91].has(encounter_index) or MapRules.room_type_at(map_data, enemy_position) == "boss":
+		return
+	var region_index := MapRules.region_index_at(enemy_position)
+	if region_index <= 0:
+		return
+	var track_index := int(run_state.get("time_paradox_track_index", 0))
+	var rng := RandomNumberGenerator.new()
+	var map_seed := int(run_state.get("map_seed", map_data.get("seed", 0)))
+	rng.seed = (map_seed ^ ((track_index + 1) * 2654435761) ^ 0x6a09e667) & 0x7fffffffffffffff
+	if rng.randf() >= 0.25:
+		return
+	var content_region := maxi(0, region_index - 1)
+	var target_content_region := mini(2, content_region + 1)
+	var upgraded := EnemyCatalog.pick_region_encounter_from_roll(target_content_region, rng.randf())
+	encounters[enemy_position] = upgraded
+	map_data["enemy_encounters"] = encounters
+	var enemy_positions: Array = map_data.get("enemy_positions", [])
+	var enemy_states: Array = map_data.get("enemy_states", [])
+	for i in range(mini(enemy_positions.size(), enemy_states.size())):
+		if enemy_positions[i] == enemy_position and not bool(enemy_states[i].get("defeated", false)):
+			enemy_states[i]["encounter_index"] = upgraded
+			break
+	var upgraded_map: Dictionary = run_state.get("time_paradox_upgraded_enemies", {})
+	upgraded_map[pos_key] = true
+	run_state["time_paradox_upgraded_enemies"] = upgraded_map
+	host.notice = "타임 패러독스로 인해 미래 지역의 적이 나타났습니다!"
+
+
+func enter_time_room(host: Node, gate_position: Vector2i) -> void:
+	var run_state: Dictionary = host.run_state
+	var overworld_map: Dictionary = run_state["map"]
+	var entry_region := maxi(1, MapRules.region_index_at(gate_position))
+	run_state["overworld_map"] = overworld_map
+	run_state["overworld_floor_cards"] = run_state.get("floor_cards", [])
+	run_state["overworld_floor_deck_drops"] = run_state.get("floor_deck_drops", [])
+	run_state["overworld_floor_consumable_drops"] = run_state.get("floor_consumable_drops", [])
+	run_state["time_room_return_position"] = gate_position
+	run_state["time_room_entry_region"] = entry_region
+	var map_seed := int(run_state.get("map_seed", overworld_map.get("seed", 0)))
+	var time_map: Dictionary = {}
+	if run_state.get("time_room_map", null) is Dictionary and not (run_state["time_room_map"] as Dictionary).is_empty():
+		time_map = run_state["time_room_map"]
+	else:
+		time_map = MapRules.create_time_room_map(map_seed)
+	var portal_tile := MapRules.ensure_time_room(time_map, entry_region)
+	run_state["in_time_room"] = true
+	run_state["time_room_map"] = time_map
+	run_state["map"] = time_map
+	run_state["floor_cards"] = run_state.get("time_room_floor_cards", [])
+	run_state["floor_deck_drops"] = run_state.get("time_room_floor_deck_drops", [])
+	run_state["floor_consumable_drops"] = run_state.get("time_room_floor_consumable_drops", [])
+	if not bool(run_state.get("time_room_generated", false)):
+		run_state["time_room_generated"] = true
+		run_state["time_room_first_region"] = entry_region
+		var future_region := entry_region + 2
+		var rng := RandomNumberGenerator.new()
+		rng.seed = (map_seed ^ 0x47f89c31 ^ (entry_region * 9973)) & 0x7fffffffffffffff
+		var next_id := int(run_state.get("next_card_id", 1))
+		var generated := CardCatalog.create_region_deck(future_region, next_id, rng)
+		run_state["next_card_id"] = int(generated.get("next_card_id", next_id))
+		var future_deck: Dictionary = generated.get("deck", {}).duplicate(true)
+		future_deck["id"] = "time-room-future-deck"
+		future_deck["is_future_gift"] = true
+		var editions: Array = future_deck.get("editions", []).duplicate()
+		if not editions.has("giftFromFuture"):
+			editions.append("giftFromFuture")
+		future_deck["editions"] = editions
+		var deck_name := _ensure_unique_future_deck_name(run_state, str(future_deck.get("name", "미래 덱")))
+		future_deck["name"] = deck_name
+		run_state["time_room_deck_name"] = deck_name
+		var deck_tile := MapRules.time_room_tile_at(entry_region + 2)
+		var floor_drops: Array = run_state.get("floor_deck_drops", [])
+		floor_drops.append({"x": deck_tile.x, "y": deck_tile.y, "deck": future_deck})
+		run_state["floor_deck_drops"] = floor_drops
+		run_state["time_room_floor_deck_drops"] = floor_drops
+	host.safe_area_unlock_pending_animation = false
+	run_state["position"] = portal_tile
+	host.notice = "시간의 방에 들어왔습니다."
+
+
+func leave_time_room(host: Node) -> void:
+	var run_state: Dictionary = host.run_state
+	run_state["time_room_map"] = run_state["map"]
+	run_state["time_room_floor_cards"] = run_state.get("floor_cards", [])
+	run_state["time_room_floor_deck_drops"] = run_state.get("floor_deck_drops", [])
+	run_state["time_room_floor_consumable_drops"] = run_state.get("floor_consumable_drops", [])
+	run_state["in_time_room"] = false
+	if run_state.get("overworld_map", null) is Dictionary and not (run_state["overworld_map"] as Dictionary).is_empty():
+		run_state["map"] = run_state["overworld_map"]
+	run_state["floor_cards"] = run_state.get("overworld_floor_cards", [])
+	run_state["floor_deck_drops"] = run_state.get("overworld_floor_deck_drops", [])
+	run_state["floor_consumable_drops"] = run_state.get("overworld_floor_consumable_drops", [])
+	var return_pos: Vector2i = run_state.get("time_room_return_position", MapRules.START)
+	host.safe_area_unlock_pending_animation = false
+	run_state["position"] = return_pos
+	if host.has_method("_materialize_pending_floor_decks"):
+		host.call("_materialize_pending_floor_decks")
+	host.notice = "시간의 방에서 원래 세계로 돌아왔습니다."
+
+
+func _ensure_unique_future_deck_name(run_state: Dictionary, base_name: String) -> String:
+	var existing: Dictionary = {}
+	for d in run_state.get("owned_decks", []):
+		if d is Dictionary:
+			existing[str(d.get("name", "")).strip_edges()] = true
+	for drop_key in ["floor_deck_drops", "overworld_floor_deck_drops", "time_room_floor_deck_drops"]:
+		for drop in run_state.get(drop_key, []):
+			if drop is Dictionary and drop.get("deck", null) is Dictionary:
+				existing[str(drop["deck"].get("name", "")).strip_edges()] = true
+	for map_key in ["map", "overworld_map"]:
+		var pregen: Variant = run_state.get(map_key, {}).get("pregenerated_floor_decks", {})
+		if pregen is Dictionary:
+			for d in (pregen as Dictionary).values():
+				if d is Dictionary:
+					existing[str(d.get("name", "")).strip_edges()] = true
+	var trimmed := base_name.strip_edges()
+	if trimmed.is_empty():
+		trimmed = "시공의 유산"
+	if not existing.has(trimmed):
+		return trimmed
+	return "%s · 미래" % trimmed
+
+
+func use_wayfinder(host: Node, position: Vector2i) -> void:
+	if host.has_method("_materialize_pending_floor_decks"):
+		host.call("_materialize_pending_floor_decks")
+	var run_state: Dictionary = host.run_state
+	var map_data: Dictionary = run_state["map"]
+	var seen: Dictionary = map_data.get("seen", {})
+	var region_index := MapRules.region_index_at(position)
+	var deck_set: Dictionary = {}
+	var deck_candidates: Array[Vector2i] = []
+	for drop in run_state.get("floor_deck_drops", []):
+		var pos := Vector2i(int(drop.get("x", -1)), int(drop.get("y", -1)))
+		if MapRules.region_index_at(pos) == region_index and not seen.has(pos) and not deck_set.has(pos):
+			deck_set[pos] = true
+			deck_candidates.append(pos)
+	for raw_pos in map_data.get("floor_deck_spawn_positions", []):
+		if raw_pos is Vector2i:
+			var pos: Vector2i = raw_pos
+			if MapRules.region_index_at(pos) == region_index and not seen.has(pos) and not deck_set.has(pos):
+				deck_set[pos] = true
+				deck_candidates.append(pos)
+	var portal_candidates: Array[Vector2i] = []
+	var special_candidates: Array[Vector2i] = []
+	var special_kinds := ["stickerAltar", "tinkerer", "cardTransmuter", "healingSanctuary", "demolitionSite", "timeRoomGate", "wayfinder"]
+	var room_types: Dictionary = map_data.get("room_types", {})
+	for raw_pos in room_types.keys():
+		if not (raw_pos is Vector2i):
+			continue
+		var pos: Vector2i = raw_pos
+		if pos == position or MapRules.region_index_at(pos) != region_index or seen.has(pos):
+			continue
+		var rt := MapRules.room_type_at(map_data, pos)
+		if rt == "deckVault" and not deck_set.has(pos):
+			deck_set[pos] = true
+			deck_candidates.append(pos)
+		elif rt == "portal":
+			portal_candidates.append(pos)
+		elif special_kinds.has(rt):
+			special_candidates.append(pos)
+	var rng := RandomNumberGenerator.new()
+	var map_seed := int(run_state.get("map_seed", map_data.get("seed", 0)))
+	rng.seed = (map_seed ^ (position.x * 73856093) ^ (position.y * 19349663) ^ 0x51ed270b) & 0x7fffffffffffffff
+	var deck_quota := mini(deck_candidates.size(), rng.randi_range(4, 6))
+	var portal_quota := mini(portal_candidates.size(), 1)
+	var special_quota := mini(special_candidates.size(), rng.randi_range(2, 3))
+	var picked_decks := _pick_weighted_by_inverse_distance(deck_candidates, position, deck_quota, rng)
+	var picked_portals := _pick_weighted_by_inverse_distance(portal_candidates, position, portal_quota, rng)
+	var picked_specials := _pick_weighted_by_inverse_distance(special_candidates, position, special_quota, rng)
+	var targets: Array[Vector2i] = []
+	targets.append_array(picked_decks)
+	targets.append_array(picked_portals)
+	targets.append_array(picked_specials)
+	var known_vaults: Dictionary = map_data.get("known_deck_vaults", {})
+	for target_pos in targets:
+		if MapRules.is_in_map_bounds(target_pos):
+			seen[target_pos] = true
+		if MapRules.room_type_at(map_data, target_pos) == "deckVault":
+			known_vaults[target_pos] = true
+	map_data["known_deck_vaults"] = known_vaults
+	map_data["seen"] = seen
+	map_data["room_types"][position] = "empty"
+	host.notice = "길잡이가 덱 %d개, 포탈 %d개, 특수 지형 %d개의 위치를 밝혔습니다." % [picked_decks.size(), picked_portals.size(), picked_specials.size()]
+
+
+static func _pick_weighted_by_inverse_distance(candidates: Array[Vector2i], origin: Vector2i,
+	quota: int, rng: RandomNumberGenerator) -> Array[Vector2i]:
+	var pool: Array[Vector2i] = candidates.duplicate()
+	var picked: Array[Vector2i] = []
+	var count := mini(quota, pool.size())
+	for _step in range(count):
+		var total_weight := 0.0
+		var weights: Array[float] = []
+		weights.resize(pool.size())
+		for i in range(pool.size()):
+			var dist := Vector2(pool[i] - origin).length()
+			var w := 1.0 / maxf(dist, 0.001)
+			weights[i] = w
+			total_weight += w
+		var roll := rng.randf() * total_weight
+		var chosen_idx := pool.size() - 1
+		var acc := 0.0
+		for i in range(pool.size()):
+			acc += weights[i]
+			if roll <= acc:
+				chosen_idx = i
+				break
+		picked.append(pool[chosen_idx])
+		pool.remove_at(chosen_idx)
+	return picked
+
+
+func open_healing_sanctuary(host: Node, position: Vector2i) -> void:
+	active_kind = "healingSanctuary"
+	active_position = position
+	feedback = ""
+	_show_healing_sanctuary(host)
+
+
+func _show_healing_sanctuary(host: Node) -> void:
+	host._clear_map_vault_preview()
+	host.screen_name = "specialTerrain"
+	var run_state: Dictionary = host.run_state
+	var uses := _tile_uses(run_state, active_position)
+	var price := healing_sanctuary_price(uses)
+	var cur_hp := int(run_state.get("player_hp", 0))
+	var max_hp := int(run_state.get("max_hp", 70))
+	var gold := int(run_state.get("gold", 0))
+	var modal := _create_overlay(host, 640.0, 380.0)
+	var page := VBoxContainer.new()
+	page.add_theme_constant_override("separation", 12)
+	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	page.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	modal.add_child(page)
+
+	var heading := HBoxContainer.new()
+	heading.add_theme_constant_override("separation", 12)
+	heading.add_child(_label(host, "치유소", 30, host.COLOR_TEXT, 800))
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	heading.add_child(spacer)
+	heading.add_child(_label(host, "$%d 보유" % gold, 20, host.COLOR_GOLD, 700))
+	var close_btn: Button = host._button("나가기", Callable(host, "_show_map"), Vector2(92, 40))
+	_style_button(close_btn, 14, 600)
+	heading.add_child(close_btn)
+	page.add_child(heading)
+	page.add_child(HSeparator.new())
+
+	var desc := _label(host, "엘리빌론의 성소에서 상처를 치유합니다. 첫 회복은 무료이며, 이후 사용할 때마다 비용이 증가합니다.", 15, host.COLOR_TEXT)
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	page.add_child(desc)
+	page.add_child(_label(host, "현재 체력: %d / %d" % [cur_hp, max_hp], 20, Color("#72c882") if cur_hp >= max_hp else host.COLOR_TEXT, 700))
+
+	if not feedback.is_empty():
+		page.add_child(_label(host, feedback, 15, host.COLOR_GOLD, 600))
+
+	var body_spacer := Control.new()
+	body_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	page.add_child(body_spacer)
+
+	var cost_text := "무료" if price == 0 else "$%d" % price
+	var heal_btn: Button = host._button("체력 10 회복 (%s)" % cost_text, Callable(self, "_apply_healing_sanctuary").bind(host), Vector2(260, 50))
+	_style_button(heal_btn, 17, 800)
+	heal_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	heal_btn.disabled = cur_hp >= max_hp or gold < price
+	page.add_child(heal_btn)
+
+
+func _apply_healing_sanctuary(host: Node) -> void:
+	var run_state: Dictionary = host.run_state
+	var uses := _tile_uses(run_state, active_position)
+	var price := healing_sanctuary_price(uses)
+	var cur_hp := int(run_state.get("player_hp", 0))
+	var max_hp := int(run_state.get("max_hp", 70))
+	var gold := int(run_state.get("gold", 0))
+	if cur_hp >= max_hp:
+		feedback = "이미 체력이 최대입니다."
+		_show_healing_sanctuary(host)
+		return
+	if gold < price:
+		feedback = "골드가 부족합니다."
+		_show_healing_sanctuary(host)
+		return
+	run_state["gold"] = gold - price
+	var next_hp := mini(max_hp, cur_hp + 10)
+	var healed := next_hp - cur_hp
+	run_state["player_hp"] = next_hp
+	var use_counts: Dictionary = run_state.get("sticker_service_uses", {})
+	var use_key := "%d,%d" % [active_position.x, active_position.y]
+	use_counts[use_key] = uses + 1
+	run_state["sticker_service_uses"] = use_counts
+	feedback = "체력을 %d 회복했습니다." % healed
+	host.notice = feedback
+	host._save_run()
+	_show_healing_sanctuary(host)
+
+
+func open_demolition_site(host: Node, position: Vector2i) -> void:
+	active_kind = "demolitionSite"
+	active_position = position
+	feedback = ""
+	demolition_selected_card_ids.clear()
+	var owned_decks: Array = host.run_state.get("owned_decks", [])
+	var active_id := str(host.run_state.get("active_deck_id", ""))
+	demolition_selected_deck_id = ""
+	for d in owned_decks:
+		if str(d.get("id", "")) == active_id:
+			demolition_selected_deck_id = active_id
+			break
+	if demolition_selected_deck_id.is_empty() and not owned_decks.is_empty():
+		demolition_selected_deck_id = str(owned_decks[0].get("id", ""))
+	_show_demolition_site(host)
+
+
+func _show_demolition_site(host: Node) -> void:
+	host._clear_map_vault_preview()
+	host.screen_name = "specialTerrain"
+	var run_state: Dictionary = host.run_state
+	var viewport_size: Vector2 = host.get_viewport_rect().size
+	var modal := _create_overlay(host, 1080.0, viewport_size.y * 0.88)
+	var page := VBoxContainer.new()
+	page.add_theme_constant_override("separation", 10)
+	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	page.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	modal.add_child(page)
+
+	var heading := HBoxContainer.new()
+	heading.add_theme_constant_override("separation", 12)
+	heading.add_child(_label(host, "파괴소", 30, host.COLOR_TEXT, 800))
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	heading.add_child(spacer)
+	var close_btn: Button = host._button("나가기", Callable(host, "_show_map"), Vector2(92, 40))
+	_style_button(close_btn, 14, 600)
+	heading.add_child(close_btn)
+	page.add_child(heading)
+	page.add_child(HSeparator.new())
+	var demo_desc := _label(host, "보유한 덱 하나를 선택하여 카드를 최대 2장까지 바닥으로 추출하고 그 덱을 파괴합니다. (무료 · 1회용 · 에디션 귀속 카드 제외)", 15, host.COLOR_TEXT)
+	demo_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	page.add_child(demo_desc)
+
+	var owned_decks: Array = run_state.get("owned_decks", [])
+	var active_id := str(run_state.get("active_deck_id", ""))
+	if owned_decks.is_empty():
+		page.add_child(_label(host, "파괴할 수 있는 보유 덱이 없습니다.", 16, host.COLOR_MUTED))
+		return
+
+	var deck_tabs := HFlowContainer.new()
+	deck_tabs.add_theme_constant_override("h_separation", 10)
+	deck_tabs.add_theme_constant_override("v_separation", 8)
+	page.add_child(deck_tabs)
+
+	var selected_deck: Dictionary = {}
+	for d in owned_decks:
+		var deck_id := str(d.get("id", ""))
+		var cards: Array = run_state.get("deck", []) if deck_id == active_id else d.get("cards", [])
+		var title := "덱 「%s」 (%d/%d장)%s" % [
+			str(d.get("name", "덱")),
+			cards.size(),
+			int(d.get("capacity", 25)),
+			" · 사용 중" if deck_id == active_id else "",
+		]
+		var tab_btn: Button = host._button(title, Callable(self, "_select_demolition_deck").bind(host, deck_id), Vector2(220, 42))
+		_style_button(tab_btn, 14, 700)
+		if deck_id == demolition_selected_deck_id:
+			selected_deck = d
+			var highlight: StyleBoxFlat = host._button_style(Color("#3a2818"), host.COLOR_ORANGE)
+			tab_btn.add_theme_stylebox_override("normal", highlight)
+			tab_btn.add_theme_stylebox_override("hover", highlight)
+			tab_btn.add_theme_stylebox_override("pressed", highlight)
+		deck_tabs.add_child(tab_btn)
+
+	if selected_deck.is_empty() and not owned_decks.is_empty():
+		selected_deck = owned_decks[0]
+		demolition_selected_deck_id = str(selected_deck.get("id", ""))
+
+	var selected_deck_id := str(selected_deck.get("id", ""))
+	var deck_cards: Array = run_state.get("deck", []) if selected_deck_id == active_id else selected_deck.get("cards", [])
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	page.add_child(scroll)
+
+	var card_flow := HFlowContainer.new()
+	card_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card_flow.add_theme_constant_override("h_separation", 8)
+	card_flow.add_theme_constant_override("v_separation", 8)
+	scroll.add_child(card_flow)
+
+	if deck_cards.is_empty():
+		card_flow.add_child(_label(host, "이 덱에는 카드가 없습니다. 카드 추출 없이 덱만 파괴할 수 있습니다.", 15, host.COLOR_MUTED))
+	else:
+		var sorted_deck_cards := DeckVaultCardView.sort_cards_by_rarity_desc(deck_cards)
+		for card_val in sorted_deck_cards:
+			var card: Dictionary = card_val
+			var card_id := int(card.get("id", -1))
+			var slot := Control.new()
+			slot.custom_minimum_size = CompactCardView.CARD_SIZE
+			slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			var card_panel := CompactCardView.create(card, 1,
+				Callable(host, "_show_card_hover_preview"), Callable(host, "_hide_card_hover_preview"),
+				Callable(host, "_hide_card_hover_preview"), host.blue_tooltip_theme, true)
+			card_panel.pivot_offset = Vector2.ZERO
+			if demolition_selected_card_ids.has(card_id):
+				var selected_style := card_panel.get_theme_stylebox("panel").duplicate() as StyleBoxFlat
+				selected_style.border_color = host.COLOR_ORANGE
+				selected_style.set_border_width_all(3)
+				card_panel.add_theme_stylebox_override("panel", selected_style)
+			elif DeckEditorRules.is_bound(card):
+				card_panel.modulate = Color(0.65, 0.65, 0.65, 0.85)
+			card_panel.gui_input.connect(Callable(self, "_on_demolition_card_input").bind(host, card))
+			host._set_child_controls_mouse_ignored(card_panel)
+			card_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+			slot.add_child(card_panel)
+			card_flow.add_child(slot)
+
+	if not feedback.is_empty():
+		page.add_child(_label(host, feedback, 14, host.COLOR_RED, 600))
+
+	var footer := HBoxContainer.new()
+	footer.add_theme_constant_override("separation", 14)
+	footer.add_child(_label(host, "선택한 추출 카드: %d / 2장" % demolition_selected_card_ids.size(), 16, host.COLOR_GOLD, 700))
+	var f_spacer := Control.new()
+	f_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	footer.add_child(f_spacer)
+	var apply_btn: Button = host._button(
+		"덱 파괴 및 %d장 추출 (무료)" % demolition_selected_card_ids.size(),
+		Callable(self, "_apply_demolition_site").bind(host),
+		Vector2(250, 48)
+	)
+	_style_button(apply_btn, 16, 800)
+	footer.add_child(apply_btn)
+	page.add_child(footer)
+
+
+func _select_demolition_deck(host: Node, deck_id: String) -> void:
+	if demolition_selected_deck_id == deck_id:
+		return
+	demolition_selected_deck_id = deck_id
+	demolition_selected_card_ids.clear()
+	feedback = ""
+	_show_demolition_site(host)
+
+
+func _on_demolition_card_input(event: InputEvent, host: Node, card: Dictionary) -> void:
+	var mouse_event := event as InputEventMouseButton
+	if mouse_event == null or not mouse_event.pressed:
+		return
+	var card_id := int(card.get("id", -1))
+	if mouse_event.button_index == MOUSE_BUTTON_RIGHT:
+		if demolition_selected_card_ids.has(card_id):
+			demolition_selected_card_ids.erase(card_id)
+			feedback = ""
+			_show_demolition_site(host)
+		host.get_viewport().set_input_as_handled()
+		return
+	if mouse_event.button_index != MOUSE_BUTTON_LEFT:
+		return
+	if demolition_selected_card_ids.has(card_id):
+		demolition_selected_card_ids.erase(card_id)
+		feedback = ""
+		_show_demolition_site(host)
+		host.get_viewport().set_input_as_handled()
+		return
+	if DeckEditorRules.is_bound(card):
+		feedback = "에디션에 귀속된 카드는 추출할 수 없습니다."
+		_show_demolition_site(host)
+		host.get_viewport().set_input_as_handled()
+		return
+	if demolition_selected_card_ids.size() >= 2:
+		feedback = "카드는 최대 2장까지만 추출할 수 있습니다."
+		_show_demolition_site(host)
+		host.get_viewport().set_input_as_handled()
+		return
+	demolition_selected_card_ids.append(card_id)
+	feedback = ""
+	_show_demolition_site(host)
+	host.get_viewport().set_input_as_handled()
+
+
+func _apply_demolition_site(host: Node) -> void:
+	var run_state: Dictionary = host.run_state
+	var owned_decks: Array = run_state.get("owned_decks", []).duplicate(true)
+	var active_id := str(run_state.get("active_deck_id", ""))
+	var target_index := -1
+	for i in range(owned_decks.size()):
+		if str(owned_decks[i].get("id", "")) == demolition_selected_deck_id:
+			target_index = i
+			break
+	if target_index < 0:
+		return
+	var target_deck: Dictionary = owned_decks[target_index]
+	var deck_name := str(target_deck.get("name", "덱"))
+	var deck_cards: Array = run_state.get("deck", []) if demolition_selected_deck_id == active_id else target_deck.get("cards", [])
+	var extracted_count := 0
+	for card_val in deck_cards:
+		var card: Dictionary = card_val
+		var card_id := int(card.get("id", -1))
+		if demolition_selected_card_ids.has(card_id) and not DeckEditorRules.is_bound(card):
+			DeckStorageService.put_card_on_current_tile(run_state, card)
+			extracted_count += 1
+	owned_decks.remove_at(target_index)
+	run_state["owned_decks"] = owned_decks
+	if demolition_selected_deck_id == active_id:
+		if owned_decks.is_empty():
+			run_state["active_deck_id"] = ""
+			run_state["deck"] = []
+		else:
+			run_state["active_deck_id"] = str(owned_decks[0].get("id", ""))
+			run_state["deck"] = owned_decks[0].get("cards", []).duplicate(true)
+	else:
+		host._sync_active_deck()
+	run_state["map"]["room_types"][active_position] = "empty"
+	host.notice = "덱 「%s」을(를) 파괴하고 카드 %d장을 바닥에 추출했습니다." % [deck_name, extracted_count]
+	host._save_run()
+	host._show_map()
+
+
+func _tile_uses(run_state: Dictionary, position: Vector2i) -> int:
+	var use_counts: Dictionary = run_state.get("sticker_service_uses", {})
+	var use_key := "%d,%d" % [position.x, position.y]
+	return int(use_counts.get(use_key, 0))
+
+
+func _create_overlay(host: Node, max_width: float, max_height: float) -> PanelContainer:
+	if overlay != null and is_instance_valid(overlay):
+		host.remove_child(overlay)
+		overlay.queue_free()
+	overlay = Control.new()
+	overlay.z_index = 100
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	host.add_child(overlay)
+	var backdrop := ColorRect.new()
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	backdrop.color = Color(0.0, 0.0, 0.0, 0.76)
+	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	backdrop.gui_input.connect(Callable(self, "_on_backdrop_input").bind(host))
+	overlay.add_child(backdrop)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.add_child(center)
+	var viewport_size: Vector2 = host.get_viewport_rect().size
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(
+		minf(max_width, maxf(280.0, viewport_size.x - 28.0)),
+		minf(max_height, maxf(240.0, viewport_size.y - 28.0))
+	)
+	panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var panel_style: StyleBoxFlat = host._button_style(Color("#0c0e0d"), Color("#c18435"))
+	panel_style.content_margin_left = 18
+	panel_style.content_margin_top = 15
+	panel_style.content_margin_right = 18
+	panel_style.content_margin_bottom = 15
+	panel.add_theme_stylebox_override("panel", panel_style)
+	center.add_child(panel)
+	return panel
+
+
+func _on_backdrop_input(event: InputEvent, host: Node) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		host._show_map()
+
+
+func _label(host: Node, text: String, size: int, color: Color, weight := 400) -> Label:
+	var label: Label = host._label(text, size, color)
+	label.add_theme_font_override("font", _font(weight))
+	return label
+
+
+func _style_button(button: Button, size: int, weight: int) -> void:
+	button.add_theme_font_size_override("font_size", size)
+	button.add_theme_font_override("font", _font(weight))
+
+
+func _font(weight: int) -> FontVariation:
+	var font := FontVariation.new()
+	font.base_font = UI_FONT
+	var weight_axis := TextServerManager.get_primary_interface().name_to_tag("wght")
+	font.variation_opentype = {weight_axis: float(weight)}
+	return font

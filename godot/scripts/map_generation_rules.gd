@@ -71,24 +71,20 @@ static func roll_region_location_counts(seed_value: int, region_index: int) -> D
 	next_random(rng)
 	next_random(rng)
 	next_random(rng)
-	var sticker_altar := 0
-	var tinkerer := 0
-	var card_transmuter := 0
-	var service_kinds: Array[String] = ["stickerAltar", "tinkerer", "cardTransmuter"]
 	for _index in range(3):
-		var selected := floori(next_random(rng) * service_kinds.size())
-		match service_kinds[selected]:
-			"stickerAltar": sticker_altar += 1
-			"tinkerer": tinkerer += 1
-			"cardTransmuter": card_transmuter += 1
+		next_random(rng)
 	return {
 		"deckVault": deck_vault,
 		"shop": 0,
 		"bloodShop": 0,
 		"portal": portal,
-		"stickerAltar": sticker_altar,
-		"tinkerer": tinkerer,
-		"cardTransmuter": card_transmuter,
+		"stickerAltar": 1,
+		"tinkerer": 1,
+		"cardTransmuter": 1,
+		"healingSanctuary": 1,
+		"wayfinder": 3,
+		"demolitionSite": 1,
+		"timeRoomGate": 1 if region_index < 5 else 0,
 	}
 
 
@@ -329,7 +325,7 @@ static func place_region_locations(map_data: Dictionary, counts: Dictionary, see
 				and index != floori(float(width) / 2.0):
 				available.append(index)
 	var result: Dictionary = {}
-	var kinds: Array[String] = ["shop", "bloodShop", "deckVault", "stickerAltar", "tinkerer", "cardTransmuter"]
+	var kinds: Array[String] = ["shop", "bloodShop", "deckVault", "wayfinder", "stickerAltar", "tinkerer", "cardTransmuter", "healingSanctuary", "demolitionSite", "timeRoomGate"]
 	for kind in kinds:
 		var count := int(counts.get(kind, 0))
 		if count == 0:

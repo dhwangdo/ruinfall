@@ -11,13 +11,22 @@ const TRANSMUTER_TEXTURE = preload("res://assets/terrain/dcss/ru.png")
 const PORTAL_TEXTURE = preload("res://assets/terrain/dcss/zig_portal.png")
 const PARTIAL_HEAL_TEXTURE = preload("res://assets/terrain/dcss/blue_fountain.png")
 const HEAL_TEXTURE = preload("res://assets/terrain/dcss/sparkling_fountain2.png")
+const HEALING_SANCTUARY_TEXTURE = preload("res://assets/terrain/dcss/elyvilon.png")
+const WAYFINDER_TEXTURE = preload("res://assets/terrain/dcss/hepliaklqana.png")
+const DEMOLITION_SITE_TEXTURE = preload("res://assets/terrain/dcss/kikubaaqudgha.png")
+const TIME_ROOM_GATE_TEXTURE = preload("res://assets/terrain/dcss/cheibriados.png")
 const ROOM_TEXTURES := {
 	"stickerAltar": ALTAR_TEXTURE,
 	"cardTransmuter": TRANSMUTER_TEXTURE,
 	"portal": PORTAL_TEXTURE,
 	"safePortal": PORTAL_TEXTURE,
+	"timeReturnPortal": PORTAL_TEXTURE,
 	"partialHeal": PARTIAL_HEAL_TEXTURE,
 	"heal": HEAL_TEXTURE,
+	"healingSanctuary": HEALING_SANCTUARY_TEXTURE,
+	"wayfinder": WAYFINDER_TEXTURE,
+	"demolitionSite": DEMOLITION_SITE_TEXTURE,
+	"timeRoomGate": TIME_ROOM_GATE_TEXTURE,
 }
 
 const ROOM_BADGES := {
@@ -32,10 +41,15 @@ const ROOM_BADGES := {
 	"stickerAltar": "제단",
 	"tinkerer": "땜장이",
 	"cardTransmuter": "변환기",
+	"healingSanctuary": "치유소",
+	"wayfinder": "길잡이",
+	"demolitionSite": "파괴소",
+	"timeRoomGate": "시간의 방 관문",
 	"boss": "보스",
 	"blessing": "축복",
 	"portal": "포탈",
 	"safePortal": "포탈",
+	"timeReturnPortal": "포탈",
 	"heal": "회복",
 	"partialHeal": "회복 30%",
 }
@@ -46,6 +60,9 @@ const REGION_FLOOR_COLORS := [
 	Color("#818f96"),
 	Color("#dec58b"),
 	Color("#abd8e6"),
+	Color("#cf8c54"),
+	Color("#8f71a8"),
+	Color("#000000"),
 ]
 
 const MINIMAP_BACKGROUND := Color("#111516")
@@ -79,8 +96,14 @@ static func full_map_fill(position: Vector2i, room_type: String, region_index: i
 			return Color("#a44c58")
 		"extractionShrine":
 			return Color("#78cbea")
-		"recoveryShrine", "heal", "partialHeal":
+		"recoveryShrine", "heal", "partialHeal", "healingSanctuary":
 			return Color("#658a6e")
+		"wayfinder":
+			return Color("#638b96")
+		"demolitionSite":
+			return Color("#6e536b")
+		"timeRoomGate":
+			return Color("#5c6b9c")
 		"vitalityShrine":
 			return Color("#ee9651")
 		"mindEyeShrine":
@@ -91,7 +114,7 @@ static func full_map_fill(position: Vector2i, room_type: String, region_index: i
 			return Color("#a87539")
 		"deckVault":
 			return Color("#403411")
-		"portal", "safePortal":
+		"portal", "safePortal", "timeReturnPortal":
 			return Color("#775b98")
 		"stickerAltar":
 			return Color("#b54b4b")
@@ -122,8 +145,14 @@ static func full_map_edge(room_type: String) -> Color:
 			return Color("#7b333c")
 		"extractionShrine":
 			return Color("#377f9c")
-		"recoveryShrine", "heal", "partialHeal":
+		"recoveryShrine", "heal", "partialHeal", "healingSanctuary":
 			return Color("#356044")
+		"wayfinder":
+			return Color("#2e4d57")
+		"demolitionSite":
+			return Color("#3f2b3d")
+		"timeRoomGate":
+			return Color("#303b60")
 		"vitalityShrine":
 			return Color("#a44724")
 		"mindEyeShrine":
@@ -134,7 +163,7 @@ static func full_map_edge(room_type: String) -> Color:
 			return Color("#6b4721")
 		"deckVault":
 			return Color("#ef8129")
-		"portal", "safePortal":
+		"portal", "safePortal", "timeReturnPortal":
 			return Color("#48335f")
 		"stickerAltar":
 			return Color("#622c2f")
@@ -414,14 +443,15 @@ static func _draw_rounded_panel(canvas: CanvasItem, rect: Rect2, radius: float,
 
 
 static func draw_tinkerer_sticker(canvas: CanvasItem, rect: Rect2, tile_size: float,
-	position: Vector2i, map_seed: int) -> void:
-	var scale := tile_size / 136.0
-	var inset := tile_size * 0.08
-	var backing_rect := rect.grow(-inset)
-	_draw_rounded_panel(canvas, backing_rect, 3.0 * scale,
-		Color("#292522"), Color("#252a2c"), 2.0 * scale)
+	position: Vector2i, map_seed: int, draw_backing: bool = true, min_icon_size: float = 0.0) -> void:
+	if draw_backing:
+		var scale := tile_size / 136.0
+		var inset := tile_size * 0.08
+		var backing_rect := rect.grow(-inset)
+		_draw_rounded_panel(canvas, backing_rect, 3.0 * scale,
+			Color("#292522"), Color("#252a2c"), 2.0 * scale)
 	var sticker_id := StickerServices.tinkerer_sticker_at(position, map_seed)
-	var icon_size := tile_size * (75.0 / 136.0)
+	var icon_size := maxf(tile_size * (75.0 / 136.0), min_icon_size)
 	StickerArtDraw.draw_map_sticker(canvas, sticker_id,
 		Rect2(rect.get_center() - Vector2.ONE * icon_size * 0.5, Vector2.ONE * icon_size))
 
@@ -440,9 +470,9 @@ static func minimap_color(room_type: String) -> Color:
 			return MINIMAP_WALL
 		"deckVault":
 			return MINIMAP_VAULT
-		"portal", "safePortal":
+		"portal", "safePortal", "timeReturnPortal", "timeRoomGate":
 			return MINIMAP_PORTAL
-		"heal", "partialHeal", "recoveryShrine", "vitalityShrine":
+		"heal", "partialHeal", "healingSanctuary", "recoveryShrine", "vitalityShrine":
 			return MINIMAP_RECOVERY
 		"blessing":
 			return MINIMAP_BLESSING

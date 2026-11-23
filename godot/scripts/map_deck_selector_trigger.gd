@@ -15,6 +15,7 @@ var _deck_count := 0
 var _deck_capacity := 0
 var _name_label: Label
 var _count_label: Label
+var _icon_control: Control
 var _menu: Control
 var _owned_decks: Array = []
 var _max_owned_decks := 0
@@ -191,6 +192,7 @@ func _build_content() -> void:
 	var icon := DeckStackIcon.new()
 	icon.custom_minimum_size = Vector2(40.8, 40.8)
 	icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_icon_control = icon
 	content.add_child(icon)
 
 	_name_label = Label.new()
@@ -223,6 +225,13 @@ func _update_content() -> void:
 		return
 	_name_label.text = _deck_name
 	_count_label.text = "(%d/%d)" % [_deck_count, _deck_capacity]
+	if is_instance_valid(_icon_control):
+		var is_future := false
+		for d in _owned_decks:
+			if str(d.get("id", "")) == _active_deck_id:
+				is_future = d.get("editions", []).has("giftFromFuture")
+				break
+		_icon_control.material = null if is_future else DeckIconArt.palette_material()
 
 
 func _font_with_weight(weight: int) -> FontVariation:

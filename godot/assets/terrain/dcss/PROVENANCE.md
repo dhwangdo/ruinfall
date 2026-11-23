@@ -16,4 +16,8 @@ Both are unmodified CC0 PNGs from the same pinned repository revision above.
 
 blue_fountain.png (30% healing): releases/Nov-2015/dngn/blue_fountain.png
 sparkling_fountain2.png (100% healing): releases/Nov-2015/dngn/sparkling_fountain2.png
-Both are unmodified CC0 PNGs from the same pinned revision.
+elyvilon.png (healing sanctuary): releases/Nov-2015/dngn/altars/elyvilon.png
+kikubaaqudgha.png (demolition site): releases/Nov-2015/dngn/altars/kikubaaqudgha.png
+cheibriados.png (time room gate): releases/Nov-2015/dngn/altars/cheibriados.png
+hepliaklqana.png (wayfinder): crawl-ref/source/rltiles/dngn/altars/hep0.png
+All are unmodified CC0 PNGs from the official DCSS tiles repository.

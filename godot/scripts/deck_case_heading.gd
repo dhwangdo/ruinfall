@@ -50,7 +50,8 @@ func configure(deck_name: String, editions: Array, card_count: int, capacity: in
 		var icon := TextureRect.new()
 		icon.name = "DeckCaseIcon"
 		icon.texture = DeckIconArt.RARE
-		icon.material = DeckIconArt.palette_material()
+		if not editions.has("giftFromFuture"):
+			icon.material = DeckIconArt.palette_material()
 		icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -78,12 +79,12 @@ func configure(deck_name: String, editions: Array, card_count: int, capacity: in
 	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	content.add_child(name_label)
 
-	var editions_row := HBoxContainer.new()
+	var editions_row := HFlowContainer.new()
 	editions_row.name = "DeckCaseEditions"
-	editions_row.alignment = BoxContainer.ALIGNMENT_CENTER if centered else BoxContainer.ALIGNMENT_BEGIN
-	editions_row.add_theme_constant_override("separation", 0)
+	editions_row.alignment = FlowContainer.ALIGNMENT_CENTER if centered else FlowContainer.ALIGNMENT_BEGIN
+	editions_row.add_theme_constant_override("h_separation", 0)
+	editions_row.add_theme_constant_override("v_separation", 1)
 	editions_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	editions_row.clip_contents = true
 	editions_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var sorted_editions: Array = editions.duplicate()
 	sorted_editions.sort_custom(func(left: Variant, right: Variant) -> bool:
@@ -102,6 +103,7 @@ func configure(deck_name: String, editions: Array, card_count: int, capacity: in
 		label.mouse_filter = Control.MOUSE_FILTER_PASS
 		TooltipBindings.bind_edition(label, edition)
 		editions_row.add_child(label)
+	editions_row.visible = editions_row.get_child_count() > 0
 	content.add_child(editions_row)
 	var count_label := Label.new()
 	count_label.name = "DeckCaseCountLabel"

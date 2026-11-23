@@ -13,8 +13,35 @@ const DeckEditorHeadingFont = preload("res://assets/fonts/PretendardVariable700.
 const DeckEditorRules = preload("res://scripts/deck_editor_rules.gd")
 const DeckStorageService = preload("res://scripts/deck_storage_service.gd")
 const MapRules = preload("res://scripts/map_rules.gd")
+const PadlockGlyphArt = preload("res://scripts/padlock_glyph_art.gd")
 const PendingRemovalEffectScript = preload("res://scripts/pending_removal_effect.gd")
 const RunCardDropAreaScript = preload("res://scripts/run_card_drop_area.gd")
+
+
+class RowUnavailableFilter extends Control:
+	func _ready() -> void:
+		resized.connect(queue_redraw)
+
+	func _draw() -> void:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.08, 0.09, 0.09, 0.62))
+		var lock_side := minf(56.0, minf(size.x, size.y) * 0.58)
+		var lock_rect := Rect2(size * 0.5 - Vector2.ONE * lock_side * 0.5, Vector2.ONE * lock_side)
+		PadlockGlyphArt.draw(self, lock_rect, Color("#c5c3ba", 0.90), 0.0)
+
+
+class RowRemovalOverlay extends Control:
+	var _trash_texture: Texture2D
+
+	func _ready() -> void:
+		resized.connect(queue_redraw)
+		_trash_texture = PendingRemovalEffectScript.create_badge_texture()
+
+	func _draw() -> void:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.14, 0.06, 0.06, 0.42))
+		if _trash_texture != null:
+			var icon_side := minf(52.0, minf(size.x, size.y) * 0.54)
+			var icon_rect := Rect2(size * 0.5 - Vector2.ONE * icon_side * 0.5, Vector2.ONE * icon_side)
+			draw_texture_rect(_trash_texture, icon_rect, false, PendingRemovalEffectScript.BADGE_COLOR)
 
 
 static func show(host: Node) -> void:
@@ -27,7 +54,9 @@ static func show(host: Node) -> void:
 	host._sync_active_deck()
 	DeckStorageService.begin_session(host)
 	host.screen_name = "deck"
+	var saved_scrolls: Dictionary = {}
 	if host.deck_editor_overlay != null and is_instance_valid(host.deck_editor_overlay):
+		_collect_scroll_positions(host.deck_editor_overlay, saved_scrolls)
 		host.remove_child(host.deck_editor_overlay)
 		host.deck_editor_overlay.queue_free()
 	var overlay := Control.new()
@@ -84,6 +113,42 @@ static func show(host: Node) -> void:
 	_build_owned_deck_rows(host, editor_board, can_change_deck, animate_safe_area_unlock)
 	_add_gap(editor_board, 32.0)
 	_build_floor_row(host, editor_board)
+	if not saved_scrolls.is_empty():
+		_restore_scroll_positions(overlay, saved_scrolls)
+		Callable(PortDeckEditorView, "_restore_scroll_positions").bind(overlay, saved_scrolls).call_deferred()
+
+
+static func _collect_scroll_positions(node: Node, out: Dictionary) -> void:
+	if node is ScrollContainer and node.has_meta("deck_editor_scroll_key"):
+		var key := str(node.get_meta("deck_editor_scroll_key"))
+		var sc := node as ScrollContainer
+		out[key] = Vector2i(sc.scroll_horizontal, sc.scroll_vertical)
+	for child in node.get_children():
+		_collect_scroll_positions(child, out)
+
+
+static func _restore_scroll_positions(node: Node, saved: Dictionary) -> void:
+	if not is_instance_valid(node):
+		return
+	if node is ScrollContainer and node.has_meta("deck_editor_scroll_key"):
+		var key := str(node.get_meta("deck_editor_scroll_key"))
+		if saved.has(key):
+			var pos: Vector2i = saved[key]
+			var sc := node as ScrollContainer
+			if pos.x > 0:
+				var h_bar := sc.get_h_scroll_bar()
+				if h_bar != null:
+					h_bar.max_value = maxf(h_bar.max_value, float(pos.x) + 4096.0)
+				sc.scroll_horizontal = pos.x
+				sc.set_deferred("scroll_horizontal", pos.x)
+			if pos.y > 0:
+				var v_bar := sc.get_v_scroll_bar()
+				if v_bar != null:
+					v_bar.max_value = maxf(v_bar.max_value, float(pos.y) + 4096.0)
+				sc.scroll_vertical = pos.y
+				sc.set_deferred("scroll_vertical", pos.y)
+	for child in node.get_children():
+		_restore_scroll_positions(child, saved)
 
 
 static func _add_gap(parent: Control, height: float) -> void:
@@ -107,7 +172,7 @@ static func _build_inventory_row(host: Node, editor_board: VBoxContainer) -> voi
 	var inventory_consumables: Array = run_state.get("inventory_consumables", [])
 	var inventory_row := _new_row(104.0,
 		Color("#3a3025", 0.80), Color("#3a3025", 0.40), Color("#a08d6c", 0.60), 5,
-		Color("#a08d6c", 0.60))
+		Color("#a08d6c", 0.60), "inventory")
 	var inventory_header: VBoxContainer = inventory_row["header"]
 	inventory_header.add_child(_editor_label(host, "인벤토리", 15, host.COLOR_TEXT))
 	inventory_header.add_child(_editor_label(host, "%d / %d" % [
@@ -116,6 +181,8 @@ static func _build_inventory_row(host: Node, editor_board: VBoxContainer) -> voi
 	inventory_card_list.set_script(RunCardDropAreaScript)
 	inventory_card_list.set("run_drop_target", {"area": "inventory"})
 	inventory_card_list.set("run_drop_callback", Callable(DeckStorageService, "on_run_card_dropped").bind(host))
+	inventory_card_list.set("run_can_drop_callback", Callable(DeckStorageService, "can_card_move_to_target_by_safe_rules").bind(host))
+	inventory_card_list.set("row_panel", inventory_row["panel"])
 	inventory_card_list.add_child(_leading_spacer())
 	for group in DeckStorageService.group_cards(inventory_cards):
 		var card := DeckStorageService.group_representative(group)
@@ -146,6 +213,7 @@ static func _build_owned_deck_rows(host: Node, editor_board: VBoxContainer,
 	if display_decks.size() > int(host.MAX_OWNED_DECKS) or (deck_limit > int(host.MAX_OWNED_DECKS) and display_decks.size() >= int(host.MAX_OWNED_DECKS)):
 		var deck_scroll := ScrollContainer.new()
 		deck_scroll.name = "ExtraDecksScroll"
+		deck_scroll.set_meta("deck_editor_scroll_key", "extra_decks_vertical")
 		deck_scroll.custom_minimum_size.y = 330.0
 		deck_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		deck_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -168,7 +236,7 @@ static func _build_owned_deck_rows(host: Node, editor_board: VBoxContainer,
 		var deck_capacity := int(deck.get("capacity", 25))
 		var rare_slot_capacity := maxi(DeckEditions.rare_slot_capacity(deck), deck_rare_count)
 		var deck_row := _new_row(104.0, Color("#0c0d0c", 0.85),
-			Color("#0c0d0c", 0.80), Color("#db8a3d"), 5, Color("#db8a3d"))
+			Color("#0c0d0c", 0.80), Color("#db8a3d"), 5, Color("#db8a3d"), "deck:%s" % deck_id)
 		var deck_drop_area: Control = deck_row["panel"]
 		deck_drop_area.set_script(DeckCaseDropAreaScript)
 		deck_drop_area.set("deck_drop_target", {"area": "owned", "deck_id": deck_id})
@@ -222,6 +290,8 @@ static func _build_owned_deck_rows(host: Node, editor_board: VBoxContainer,
 		deck_card_list.set_script(RunCardDropAreaScript)
 		deck_card_list.set("run_drop_target", {"area": "deck", "deck_id": deck_id})
 		deck_card_list.set("run_drop_callback", Callable(DeckStorageService, "on_run_card_dropped").bind(host))
+		deck_card_list.set("run_can_drop_callback", Callable(DeckStorageService, "can_card_move_to_target_by_safe_rules").bind(host))
+		deck_card_list.set("row_panel", deck_row["panel"])
 		deck_card_list.add_child(_leading_spacer())
 
 		var rare_card_groups: Array[Dictionary] = []
@@ -296,30 +366,46 @@ static func _build_floor_row(host: Node, editor_board: VBoxContainer) -> void:
 			decks_on_tile.append(drop)
 	var floor_row := _new_row(104.0,
 		Color("#26333e", 0.80), Color("#26333e", 0.40), Color("#6f879a", 0.60), 5,
-		Color("#6f879a", 0.60))
+		Color("#6f879a", 0.60), "floor")
 	var floor_header: VBoxContainer = floor_row["header"]
 	floor_header.add_child(_editor_label(host, "바닥", 15, host.COLOR_TEXT))
 	var floor_card_list: HBoxContainer = floor_row["cards"]
 	floor_card_list.set_script(RunCardDropAreaScript)
 	floor_card_list.set("run_drop_target", {"area": "floor"})
 	floor_card_list.set("run_drop_callback", Callable(DeckStorageService, "on_run_card_dropped").bind(host))
+	floor_card_list.set("run_can_drop_callback", Callable(DeckStorageService, "can_card_move_to_target_by_safe_rules").bind(host))
+	floor_card_list.set("run_will_remove_callback", Callable(DeckStorageService, "will_schedule_removal_on_floor_drop").bind(host))
+	floor_card_list.set("row_panel", floor_row["panel"])
 	var floor_drop_area: Control = floor_row["panel"]
 	floor_drop_area.set_script(DeckCaseDropAreaScript)
 	floor_drop_area.set("deck_drop_target", {"area": "floor"})
 	floor_drop_area.set("deck_drop_callback", Callable(DeckStorageService, "on_deck_case_dropped").bind(host))
 	floor_card_list.add_child(_leading_spacer())
 
-	# Web displays removal candidates in the existing floor row.
+	# Web displays removal candidates in the existing floor row, grouped per deck + card.
+	var pending_by_deck: Dictionary = {}
+	var pending_deck_order: Array[String] = []
 	for pending in host.deck_editor_pending_removals:
-		var pending_card: Dictionary = pending.get("card", {})
-		var pending_view := card_widget(host, pending_card)
-		var removal_effect = PendingRemovalEffectScript.new()
-		pending_view.add_child(removal_effect)
-		removal_effect.configure(pending_view, host.deck_editor_effect_started_usec,
-			DisplayServer.accessibility_should_reduce_animation() == 1)
-		configure_run_card_drag(host, pending_view, pending_card, "pendingRemoval", str(pending.get("deck_id", "")))
-		pending_view.gui_input.connect(Callable(PortDeckEditorView, "_on_pending_deck_card_gui_input").bind(host, pending_card.duplicate(true)))
-		add_card_to_row(floor_card_list, pending_view)
+		var deck_key := str(pending.get("deck_id", ""))
+		var p_card: Variant = pending.get("card", {})
+		if not (p_card is Dictionary) or (p_card as Dictionary).is_empty():
+			continue
+		if not pending_by_deck.has(deck_key):
+			pending_by_deck[deck_key] = []
+			pending_deck_order.append(deck_key)
+		(pending_by_deck[deck_key] as Array).append(p_card)
+	for deck_key in pending_deck_order:
+		for group in DeckStorageService.group_cards(pending_by_deck[deck_key]):
+			var pending_card := DeckStorageService.group_representative(group)
+			var pending_ids: Array = group["ids"]
+			var pending_view := card_widget(host, pending_card, pending_ids.size())
+			var removal_effect = PendingRemovalEffectScript.new()
+			pending_view.add_child(removal_effect)
+			removal_effect.configure(pending_view, host.deck_editor_effect_started_usec,
+				DisplayServer.accessibility_should_reduce_animation() == 1)
+			configure_run_card_drag(host, pending_view, pending_card, "pendingRemoval", deck_key)
+			pending_view.gui_input.connect(Callable(PortDeckEditorView, "_on_pending_deck_card_gui_input").bind(host, pending_card.duplicate(true)))
+			add_card_to_row(floor_card_list, pending_view, pending_ids.size())
 
 	var floor_cards: Array = []
 	for drop in cards_on_tile:
@@ -372,7 +458,8 @@ static func _build_floor_row(host: Node, editor_board: VBoxContainer) -> void:
 
 static func _new_row(row_height: float, header_color: Color,
 		row_color: Color = Color("#171b18"), border_color: Color = Color("#676a5a"),
-		corner_radius: int = 4, header_border_color: Color = Color("#676a5a")) -> Dictionary:
+		corner_radius: int = 4, header_border_color: Color = Color("#676a5a"),
+		scroll_key: String = "") -> Dictionary:
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size.y = row_height
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -388,8 +475,21 @@ static func _new_row(row_height: float, header_color: Color,
 	row_style.content_margin_bottom = 2
 	panel.add_theme_stylebox_override("panel", row_style)
 	var row := HBoxContainer.new()
+	row.name = "RowContent"
 	row.add_theme_constant_override("separation", 0)
 	panel.add_child(row)
+	var unavailable_filter := RowUnavailableFilter.new()
+	unavailable_filter.name = "RowUnavailableFilter"
+	unavailable_filter.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	unavailable_filter.z_index = 30
+	unavailable_filter.visible = false
+	panel.add_child(unavailable_filter)
+	var removal_overlay := RowRemovalOverlay.new()
+	removal_overlay.name = "RowRemovalOverlay"
+	removal_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	removal_overlay.z_index = 30
+	removal_overlay.visible = false
+	panel.add_child(removal_overlay)
 	var heading_panel := PanelContainer.new()
 	heading_panel.custom_minimum_size = Vector2(190, row_height)
 	var heading_style := StyleBoxFlat.new()
@@ -410,6 +510,8 @@ static func _new_row(row_height: float, header_color: Color,
 	heading_panel.add_child(header)
 	row.add_child(heading_panel)
 	var scroll := ScrollContainer.new()
+	if not scroll_key.is_empty():
+		scroll.set_meta("deck_editor_scroll_key", scroll_key)
 	scroll.custom_minimum_size.y = row_height
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	# Match the browser's hidden scrollbar while retaining horizontal scrolling.
@@ -458,6 +560,7 @@ static func configure_run_card_drag(host: Node, widget: Control, card: Dictionar
 		return
 	widget.set("run_drop_target", {"area": target_area, "deck_id": target_deck_id})
 	widget.set("run_drop_callback", Callable(DeckStorageService, "on_run_card_dropped").bind(host))
+	widget.set("run_can_drop_callback", Callable(DeckStorageService, "can_card_move_to_target_by_safe_rules").bind(host))
 
 
 static func _configure_deck_card_ticket_drop(host: Node, widget: Control, deck_id: String, card: Dictionary) -> void:

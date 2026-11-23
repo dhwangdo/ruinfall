@@ -157,4 +157,10 @@ static func battle_status_tooltip(status_text: String) -> String:
 		return "공격의 각 타격에 피해를 %s 직접 카드를 낼 때만 적용됩니다." % strength_effect
 	if status_text.begins_with("무적 "):
 		return "피해를 받지 않습니다."
+	if status_text == "다음 공격 ×2":
+		return "다음 공격 카드가 2번 발동합니다."
+	if status_text == "다음 공격 피해 ×2":
+		return "다음 공격 카드의 피해가 2배가 됩니다."
+	if status_text == "다음 카드 ×3":
+		return "이번 턴에 사용하는 다음 카드가 3번 발동합니다."
 	return ""

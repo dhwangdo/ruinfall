@@ -7,15 +7,18 @@ signal close_requested
 signal marker_selected(marker_id: String)
 signal battle_deck_check_changed(enabled: bool)
 signal animation_tooltips_changed(enabled: bool)
+signal minimap_enabled_changed(enabled: bool)
 
 var battle_deck_check_enabled := true
 var animation_tooltips_enabled := true
+var minimap_enabled := false
 
 
 func configure(_options: Array, _selected_id: String, battle_check_enabled: bool = true,
-		animation_tooltips: bool = true) -> void:
+		animation_tooltips: bool = true, show_minimap: bool = false) -> void:
 	battle_deck_check_enabled = battle_check_enabled
 	animation_tooltips_enabled = animation_tooltips
+	minimap_enabled = show_minimap
 
 
 func _ready() -> void:
@@ -85,6 +88,14 @@ func _ready() -> void:
 		func(enabled: bool):
 			animation_tooltips_enabled = enabled
 			animation_tooltips_changed.emit(enabled)
+	))
+	content.add_child(_preference_toggle_row(
+		"미니맵 표시",
+		"탐사 화면에 미니맵을 표시합니다.",
+		minimap_enabled,
+		func(enabled: bool):
+			minimap_enabled = enabled
+			minimap_enabled_changed.emit(enabled)
 	))
 	content.add_child(_separator())
 	content.add_child(_label("단축키 안내", 16, Color("#e8e5dd")))
