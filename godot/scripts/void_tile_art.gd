@@ -105,17 +105,17 @@ const CHASM_SHORT_CRACKS := [
 # - Chasm abyss:   DEEP DARK tinted pit (drops below floor with ragged underbelly under BOTH floors & walls)
 # - Void/Unseen:   PITCH BLACK (#050608)
 const REGION_PALETTES := [
-	# Region 0 (Entrance Limestone)
+	# Region 0 (Bleached Entrance — neutral chalk-white stone and grey shadows)
 	{
-		"ink": Color("#090a0c"), "chasm": Color("#141519"),
-		"floor": Color("#696762"), "floor_dark": Color("#464541"), "floor_hi": Color("#7d7a74"),
-		"wall_face": Color("#99958d"), "wall_top": Color("#c2beb4"), "wall_hi": Color("#dcd8ce"),
+		"ink": Color("#101010"), "chasm": Color("#202020"),
+		"floor": Color("#b8b8b8"), "floor_dark": Color("#929292"), "floor_hi": Color("#d1d1d1"),
+		"wall_face": Color("#cacaca"), "wall_top": Color("#e5e5e5"), "wall_hi": Color("#fafafa"),
 	},
-	# Region 1 (Overgrown Moss Ruin)
+	# Region 1 (Mint Ruin — pale mint slabs, emerald seams, deep green masonry)
 	{
-		"ink": Color("#070c09"), "chasm": Color("#0f1712"),
-		"floor": Color("#556957"), "floor_dark": Color("#364538"), "floor_hi": Color("#6a806c"),
-		"wall_face": Color("#92a492"), "wall_top": Color("#b9cbb7"), "wall_hi": Color("#d5e3d3"),
+		"ink": Color("#041b17"), "chasm": Color("#082c25"),
+		"floor": Color("#a9cdb9"), "floor_dark": Color("#83ab94"), "floor_hi": Color("#bddbc9"),
+		"wall_face": Color("#185b47"), "wall_top": Color("#36946b"), "wall_hi": Color("#83e6ad"),
 	},
 	# Region 2 (Pale Forged Iron — cool blued steel, distinctly steelier than R4 glacier ice)
 	{

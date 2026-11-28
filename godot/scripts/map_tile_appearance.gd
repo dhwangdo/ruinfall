@@ -55,8 +55,8 @@ const ROOM_BADGES := {
 }
 
 const REGION_FLOOR_COLORS := [
-	Color("#696762"),
-	Color("#556957"),
+	Color("#b8b8b8"),
+	Color("#a9cdb9"),
 	Color("#5d6a7a"),
 	Color("#7c6848"),
 	Color("#3d727c"),

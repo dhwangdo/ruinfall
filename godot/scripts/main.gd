@@ -256,7 +256,7 @@ func _ready() -> void:
 func _start_ui_glyph_prewarm() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
-	var sample := "설정 닫기 잠깐! 전투에 들어가기 전에 사용할 덱을 확인합니다. 애니메이션 툴팁 카드의 ★·재련 설명에 잠시 머물면 동작 예시를 보여줍니다. 미니맵 표시 탐사 화면에 미니맵을 표시합니다. 상단 UI 스타일 탐사 화면 상단 체력·골드·버튼 디자인을 변경합니다. 클래식 흑요석 고대 각인 모노리스 던전 석판 단축키 안내 "
+	var sample := "설정 닫기 잠깐! 전투에 들어가기 전에 사용할 덱을 확인합니다. 애니메이션 툴팁 카드의 ★·재련 설명에 잠시 머물면 동작 예시를 보여줍니다. 미니맵 표시 탐사 화면에 미니맵을 표시합니다. 단축키 안내 "
 	for row in RunShortcutsScript.rows():
 		sample += str(row[0]) + " " + str(row[1]) + " "
 	var seen: Dictionary = {}
@@ -315,7 +315,7 @@ func _load_settings() -> void:
 	battle_deck_check_enabled = bool(config.get_value("game", "battle_deck_check_enabled", true))
 	animation_tooltips_enabled = bool(config.get_value("game", "animation_tooltips_enabled", true))
 	minimap_enabled = bool(config.get_value("game", "minimap_enabled", false))
-	map_hud_theme = MapHudStyle.normalize_theme(str(config.get_value("game", "map_hud_theme", MapHudStyle.DEFAULT_THEME)))
+	map_hud_theme = MapHudStyle.DEFAULT_THEME
 	var saved_minimap_size: Variant = config.get_value("game", "map_minimap_size", minimap_size)
 	if saved_minimap_size is Vector2:
 		minimap_size = Vector2(
@@ -336,7 +336,7 @@ func _save_settings() -> void:
 	config.set_value("game", "battle_deck_check_enabled", battle_deck_check_enabled)
 	config.set_value("game", "animation_tooltips_enabled", animation_tooltips_enabled)
 	config.set_value("game", "minimap_enabled", minimap_enabled)
-	config.set_value("game", "map_hud_theme", map_hud_theme)
+	config.set_value("game", "map_hud_theme", MapHudStyle.DEFAULT_THEME)
 	config.set_value("game", "minimap_player_marker", "cross")
 	config.set_value("game", "map_minimap_size", minimap_size)
 	config.set_value("game", "map_minimap_position", minimap_position)
@@ -350,13 +350,12 @@ func _open_map_settings() -> void:
 		return
 	map_settings_overlay = MapSettingsPanel.new()
 	map_settings_overlay.configure([], "cross",
-		battle_deck_check_enabled, animation_tooltips_enabled, minimap_enabled, map_hud_theme)
+		battle_deck_check_enabled, animation_tooltips_enabled, minimap_enabled)
 	map_settings_overlay.close_requested.connect(_close_map_settings_overlay)
 	map_settings_overlay.marker_selected.connect(_on_map_settings_marker_selected)
 	map_settings_overlay.battle_deck_check_changed.connect(_on_battle_deck_check_changed)
 	map_settings_overlay.animation_tooltips_changed.connect(_on_animation_tooltips_changed)
 	map_settings_overlay.minimap_enabled_changed.connect(_on_minimap_enabled_changed)
-	map_settings_overlay.hud_theme_changed.connect(_on_map_hud_theme_changed)
 	add_child(map_settings_overlay)
 
 
@@ -391,12 +390,6 @@ func _on_minimap_enabled_changed(enabled: bool) -> void:
 	if is_instance_valid(active_map_minimap):
 		active_map_minimap.visible = enabled
 	_save_settings()
-
-
-func _on_map_hud_theme_changed(theme_id: String) -> void:
-	map_hud_theme = MapHudStyle.normalize_theme(theme_id)
-	_save_settings()
-	_rebuild_map_top_hud()
 
 
 func _open_title_settings() -> void:

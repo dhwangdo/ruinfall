@@ -1,22 +1,10 @@
 extends RefCounted
 class_name PortMapHudStyle
 
-# 5 distinct map top-HUD visual themes selectable live from Settings:
-# - classic:        Original flat matte dark HUD (baseline)
-# - obsidian_glass: Modern sleek translucent obsidian + 1px hairline top color accents (no icons)
-# - iron_engrave:   Dark-fantasy double-framed basalt with subtle tarnished-bronze corner filigree
-# - monolith_flat:  Ultra-minimal sharp borderless dark smoke + crisp 2px bottom accent bars
-# - dungeon_stone:  Carved monochrome masonry matching VoidTileArt walls + clean 1-color line icons
+# Keep the map HUD on its original classic style.
+const DEFAULT_THEME := "classic"
 
-const DEFAULT_THEME := "obsidian_glass"
-
-const THEMES := [
-	{"id": "classic", "label": "클래식"},
-	{"id": "obsidian_glass", "label": "흑요석"},
-	{"id": "iron_engrave", "label": "고대 각인"},
-	{"id": "monolith_flat", "label": "모노리스"},
-	{"id": "dungeon_stone", "label": "던전 석판"},
-]
+const THEMES := [{"id": "classic", "label": "클래식"}]
 
 static var _style_cache: Dictionary = {}
 static var _icon_cache: Dictionary = {}

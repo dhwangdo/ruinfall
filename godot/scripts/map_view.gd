@@ -255,16 +255,17 @@ func _ready() -> void:
 	_deck_icon_layer.material = DeckIconArt.palette_material()
 	_deck_icon_layer.draw.connect(_draw_deck_icons)
 	add_child(_deck_icon_layer)
-	_terrain_sprite_layer = Node2D.new()
-	_terrain_sprite_layer.name = "TerrainAndPlayerIcons"
-	_terrain_sprite_layer.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	_terrain_sprite_layer.draw.connect(_draw_terrain_sprites)
-	add_child(_terrain_sprite_layer)
 	_fog_shroud_layer = Node2D.new()
 	_fog_shroud_layer.name = "FogShroudLayer"
 	_fog_shroud_layer.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	_fog_shroud_layer.draw.connect(_draw_fog_shroud)
 	add_child(_fog_shroud_layer)
+	# Revealed landmark icons must remain legible above unexplored-edge feathering.
+	_terrain_sprite_layer = Node2D.new()
+	_terrain_sprite_layer.name = "TerrainAndPlayerIcons"
+	_terrain_sprite_layer.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_terrain_sprite_layer.draw.connect(_draw_terrain_sprites)
+	add_child(_terrain_sprite_layer)
 	_overlay_layer = Node2D.new()
 	_overlay_layer.name = "MapOverlayMarkers"
 	_overlay_layer.draw.connect(_draw_overlay_markers)
@@ -1999,15 +2000,7 @@ func _draw_terrain_sprites() -> void:
 	for item in _terrain_icon_draws:
 		var icon_rect: Rect2 = item.rect
 		var room_type: String = item.room_type
-		var alpha := _overflow_alpha(icon_rect.size.x)
-		if alpha > 0.01:
-			var accent := TileAppearance.full_map_fill(Vector2i.ZERO, room_type, 0).lightened(0.22)
-			if not bool(item.get("visible", true)):
-				accent = TileAppearance.out_of_vision_color(accent, room_type)
-			accent.a = 0.92 * alpha
-			_draw_rounded_backdrop(_terrain_sprite_layer, icon_rect.grow(3.0), 5.0,
-				Color("#0c100f", 0.80 * alpha), accent, 1.6)
-		var icon_mod := Color.WHITE if bool(item.get("visible", true)) else Color(0.68, 0.70, 0.74, 0.92)
+		var icon_mod := Color.WHITE if bool(item.get("visible", true)) else Color(0.68, 0.70, 0.74, 1.0)
 		TileAppearance.draw_room_art(_terrain_sprite_layer, icon_rect, room_type, icon_mod)
 	for item in _tinkerer_icon_draws:
 		var cell_rect: Rect2 = item.rect
