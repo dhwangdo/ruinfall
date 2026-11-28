@@ -10,8 +10,6 @@ const UNLOCKED_HOVER := Color("#f0be4d")
 const LAMENT_COLOR := Color("#8fd4f3")
 const LAMENT_HOVER := Color("#bce9ff")
 const LAMENT_HALO := Color("#f3dfaa")
-const KARMA_COLOR := Color("#d084ff")
-const KARMA_HOVER := Color("#eabfff")
 const PARADOX_COLOR := Color("#4fc3f7")
 const PARADOX_HOVER := Color("#b3e5fc")
 const PARADOX_ACCENT := Color("#ffd54f")
@@ -89,8 +87,6 @@ func _draw() -> void:
 	match _kind:
 		"gods_lament":
 			_draw_gods_lament()
-		"karma":
-			_draw_karma()
 		"time_paradox":
 			_draw_time_paradox()
 		_:
@@ -126,25 +122,6 @@ func _draw_gods_lament() -> void:
 	])
 	draw_polyline(drop_points, drop_color, 2.0, true)
 	draw_circle(Vector2(cx - 2.4, 29.5), 1.4, drop_color)
-
-
-func _draw_karma() -> void:
-	# Stylized violet eye / curse sigil.
-	var cx := size.x * 0.5
-	var cy := size.y * 0.5
-	var color := KARMA_HOVER if _hovered else KARMA_COLOR
-	var top_arc := PackedVector2Array()
-	var bot_arc := PackedVector2Array()
-	for i in range(17):
-		var t := float(i) / 16.0
-		var x := lerpf(cx - 14.0, cx + 14.0, t)
-		var bulge := sin(t * PI) * 9.5
-		top_arc.append(Vector2(x, cy - bulge))
-		bot_arc.append(Vector2(x, cy + bulge))
-	draw_polyline(top_arc, color, 2.0, true)
-	draw_polyline(bot_arc, color, 2.0, true)
-	draw_arc(Vector2(cx, cy), 4.6, 0.0, TAU, 20, color, 1.8, true)
-	draw_line(Vector2(cx, cy - 3.0), Vector2(cx, cy + 3.0), color, 2.0, true)
 
 
 func _draw_time_paradox() -> void:

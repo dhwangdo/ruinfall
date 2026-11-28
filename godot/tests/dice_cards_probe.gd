@@ -89,41 +89,41 @@ func _initialize() -> void:
 
 	# 7. Lowest qualifying consumption preserves higher dice
 	s = make_state()
-	s["dice"] = [7, 12, 19]
-	s = play_effect(s, "dice_gamble_strike") # 승부수: 10+ -> 25 dmg
+	s["dice"] = [6, 9, 19]
+	s = play_effect(s, "dice_gamble_strike") # 승부수: 8+ -> 25 dmg
 	assert(s["enemies"][0]["hp"] == 475, "Expected 25 damage on gamble strike")
-	assert(s["dice"] == [7, 19], "Must consume 12 and preserve 19")
+	assert(s["dice"] == [6, 19], "Must consume 9 and preserve 19")
 	# Without qualifying die -> still playable for base 10 damage
-	s["dice"] = [7, 9]
+	s["dice"] = [5, 7]
 	s = play_effect(s, "dice_gamble_strike")
-	assert(s["enemies"][0]["hp"] == 465 and s["dice"] == [7, 9])
+	assert(s["enemies"][0]["hp"] == 465 and s["dice"] == [5, 7])
 
-	# 8. 던지기, 보물 주머니 (unforged & forged), 운 시험, 주사위 폭포, 대담한 일격, 과감한 투척, 허점 간파
+	# 8. 던지기, 보물 주머니, 황동 주사위, 운 시험, 롤 롤 롤, 대담한 일격, 과감한 투척
 	s = make_state()
 	s = play_effect(s, "dice_throw")
-	assert(s["enemies"][0]["hp"] == 491 and s["dice"].size() == 1)
+	assert(s["enemies"][0]["hp"] == 490 and s["dice"] == [10])
 
 	s = make_state()
-	s = play_effect(s, "dice_treasure_pouch", false)
-	assert(s["player_block"] == 6 and s["dice"].size() == 1)
-	s = play_effect(s, "dice_treasure_pouch", true)
-	assert(s["player_block"] == 16 and s["dice"].size() == 3)
-	var forged_pouch := make_card("dice_treasure_pouch", true)
-	assert(Formatter.format(forged_pouch).contains("방어를 10 얻습니다.") and Formatter.format(forged_pouch).contains("주사위를 2개 얻습니다."))
+	s = play_effect(s, "dice_treasure_pouch")
+	assert(s["dice"] == [5, 15])
+
+	s = make_state()
+	s = play_effect(s, "dice_brass_die")
+	assert(s["player_block"] == 6 and s["dice"] == [12])
 
 	s = make_state()
 	s["piles"] = [[make_card("strike"), make_card("defend")]]
 	s = play_effect(s, "dice_luck_test")
 	assert(s["dice"].size() == 2 and int(s["pending_draws"]) == 1)
 
-	# 주사위 폭포: gain 3 THEN discard lowest -> net 2 dice from empty
+	# 롤 롤 롤: gain 3 THEN discard lowest -> net 2 dice from empty
 	s = make_state()
 	s = play_effect(s, "dice_cascade")
 	assert(s["dice"].size() == 2, "Cascade from empty must gain 3 then discard lowest -> 2")
 
 	s = make_state()
 	s = play_effect(s, "dice_bold_strike")
-	assert(s["enemies"][0]["hp"] == 482 and s["dice"].size() == 2)
+	assert(s["enemies"][0]["hp"] == 482 and s["dice"] == [8, 10, 15])
 
 	s = make_state()
 	var fodder := make_card("strike")
@@ -132,37 +132,30 @@ func _initialize() -> void:
 	s = Rules.play_card(s, int(toss["id"]))
 	assert(s["dice"].size() == 2 and s["hand"].is_empty())
 
-	# 허점 간파: attacking enemy -> +2 dice; non-attacking enemy -> +0 dice
-	s = make_state()
-	s["target_enemy_index"] = 0
-	s = play_effect(s, "dice_spot_weakness")
-	assert(s["enemies"][0]["hp"] == 491 and s["dice"].size() == 2)
-	s["target_enemy_index"] = 1
-	s = play_effect(s, "dice_spot_weakness")
-	assert(s["enemies"][1]["hp"] == 491 and s["dice"].size() == 2)
-
-	# 9. 되치기, 안전책, 럭키펀치, 손금 보기, 굴절 광선, 천운, 기세 꺾기, 파국
+	# 9. 되치기, 안전책, 서프라이즈, 손금 보기, 굴절 광선, 천운, 기세 꺾기, 파국
 	s = make_state()
 	s["dice"] = [6]
+	s["energy"] = 0
 	s = play_effect(s, "dice_counter_roll")
-	assert(s["enemies"][0]["hp"] == 493 and s["dice"].size() == 1)
+	assert(s["enemies"][0]["hp"] == 494 and s["dice"].size() == 1 and s["energy"] == 0)
 
 	s = make_state()
 	s["agility"] = 2
-	s["dice"] = [9]
-	s = play_effect(s, "dice_safety_net") # 7 + 7 + 2 = 16
-	assert(s["player_block"] == 16 and s["dice"].is_empty())
-	s = play_effect(s, "dice_safety_net") # no die -> 7 + 2 = 9 -> total 25
-	assert(s["player_block"] == 25)
+	s["dice"] = [5]
+	s = play_effect(s, "dice_safety_net") # 6 + 6 + 2 = 14
+	assert(s["player_block"] == 14 and s["dice"].is_empty())
+	s = play_effect(s, "dice_safety_net") # no die -> 6 + 2 = 8 -> total 22
+	assert(s["player_block"] == 22)
 
 	s = make_state()
-	s["dice"] = [12]
-	s = play_effect(s, "dice_lucky_punch")
-	assert(s["enemies"][0]["hp"] == 486 and s["enemies"][0]["weak"] == 2 and s["enemies"][0]["vulnerable"] == 2 and s["dice"].is_empty())
+	s["dice"] = [15]
+	s["energy"] = 0
+	s = play_effect(s, "dice_lucky_punch") # 서프라이즈: 0코, 7딜, 15+ -> 약화/취약 2
+	assert(s["enemies"][0]["hp"] == 493 and s["enemies"][0]["weak"] == 2 and s["enemies"][0]["vulnerable"] == 2 and s["dice"].is_empty())
 
 	s = make_state()
 	s["piles"] = [[make_card("strike"), make_card("strike"), make_card("strike"), make_card("strike")]]
-	s["dice"] = [13]
+	s["dice"] = [10]
 	s = play_effect(s, "dice_palm_reading")
 	assert(int(s["pending_draws"]) == 3 and s["dice"].is_empty())
 
@@ -174,9 +167,9 @@ func _initialize() -> void:
 	s = make_state()
 	s["piles"] = [[make_card("strike"), make_card("strike")]]
 	s["dice"] = [16]
-	s["energy"] = 10
+	s["energy"] = 0
 	s = play_effect(s, "dice_godsend")
-	assert(s["energy"] == 11 and int(s["pending_draws"]) == 2 and s["dice"].is_empty())
+	assert(s["energy"] == 2 and int(s["pending_draws"]) == 2 and s["dice"].is_empty())
 
 	# 기세 꺾기: allows negative enemy strength (-4) and does not exhaust
 	s = make_state()
@@ -186,28 +179,29 @@ func _initialize() -> void:
 	assert(s["exhausted"].is_empty(), "기세 꺾기 must not exhaust")
 
 	s = make_state()
-	s["dice"] = [17]
+	s["dice"] = [18]
 	s = play_effect(s, "dice_catastrophe")
 	for e in s["enemies"]:
-		assert(e["weak"] == 2 and e["vulnerable"] == 2)
+		assert(e["weak"] == 3 and e["vulnerable"] == 3)
 	assert(s["dice"].is_empty())
 
-	# 10. 크리티컬 (18+, 2x next attack damage, persists across turns)
+	# 10. 크리티컬 (17+, 2x next attack damage, persists across turns)
 	s = make_state()
-	s["dice"] = [18]
+	s["dice"] = [17]
 	s = play_effect(s, "dice_critical")
 	assert(bool(s["double_next_attack_damage"]) and s["dice"].is_empty())
 	s = Rules.end_turn(s)
 	assert(bool(s["double_next_attack_damage"]), "Critical persists until next attack")
 	s["energy"] = 99
-	s = play_effect(s, "dice_throw") # base 9 * 2 = 18
-	assert(s["enemies"][0]["hp"] == 482 and not bool(s["double_next_attack_damage"]))
+	s = play_effect(s, "dice_throw") # base 10 * 2 = 20
+	assert(s["enemies"][0]["hp"] == 480 and not bool(s["double_next_attack_damage"]))
 
 	# 11. 버림수, 융합, 양극화, 황금 주사위, 갬블링, 운명 뒤집기, 수레바퀴, 운명 조작
 	s = make_state()
-	s["dice"] = [4, 15]
+	s["stars"] = 1
+	s["dice"] = [4, 15, 7]
 	s = play_effect(s, "dice_discard_lowest")
-	assert(s["dice"] == [15])
+	assert(s["dice"].is_empty() and s["stars"] == 4)
 
 	s = make_state()
 	s["dice"] = [3, 5, 7]
@@ -244,7 +238,7 @@ func _initialize() -> void:
 	s = play_effect(s, "dice_rig_fate")
 	assert(DiceRules.has_advantage(s))
 
-	# 12. 금과 은, 올인, 기연, 메아리
+	# 12. 금과 은, 올인 (1코, 무작위 적), 기연 (0코), 메아리
 	s = make_state()
 	s["dice"] = [5, 6, 7, 8] # 4 dice -> only 1 fits, 20 overflows!
 	s = play_effect(s, "dice_gold_and_silver")
@@ -253,19 +247,22 @@ func _initialize() -> void:
 	s = play_effect(s, "dice_gold_and_silver")
 	assert(s["dice"] == [1, 20])
 
-	# 올인 with strength + critical
+	# 올인: 1코, 각 주사위의 눈만큼 무작위 적 공격 (strength + critical 적용)
 	s = make_state()
+	s["energy"] = 1
 	s["strength"] = 2
-	s["dice"] = [5, 10, 18] # sorted: 18, 10, 5 -> with +2 strength: 20, 12, 7 = 39; with 2x crit = 78
+	s["dice"] = [5, 10, 18] # with +2 strength: 20, 12, 7 = 39; with 2x crit = 78 total across enemies
 	s["double_next_attack_damage"] = true
 	s = play_effect(s, "dice_all_in")
-	assert(s["enemies"][0]["hp"] == 500 - 78 and s["dice"].is_empty() and not bool(s["double_next_attack_damage"]))
+	var total_hp_left := int(s["enemies"][0]["hp"]) + int(s["enemies"][1]["hp"])
+	assert(s["energy"] == 0 and total_hp_left == 1000 - 78 and s["dice"].is_empty() and not bool(s["double_next_attack_damage"]))
 
-	# 기연 (19+ -> random legendary token, no exhaust)
+	# 기연 (0코, 19+ -> random legendary token, no exhaust)
 	s = make_state()
+	s["energy"] = 0
 	s["dice"] = [19]
 	s = play_effect(s, "dice_serendipity")
-	assert(s["dice"].is_empty() and s["hand"].size() == 1 and bool(s["hand"][0].get("token", false)))
+	assert(s["energy"] == 0 and s["dice"].is_empty() and s["hand"].size() == 1 and bool(s["hand"][0].get("token", false)))
 	assert(str(s["hand"][0].get("rarity", "")) == "legendary" and s["exhausted"].is_empty())
 
 	# 메아리 (20 -> next card triggers 3 times, expires at turn end)
@@ -273,8 +270,8 @@ func _initialize() -> void:
 	s["dice"] = [20]
 	s = play_effect(s, "dice_echo")
 	assert(int(s["next_card_echo_triggers"]) == 3 and s["dice"].is_empty() and s["exhausted"].is_empty())
-	s = play_effect(s, "dice_throw") # 9 dmg * 3 = 27 dmg, 3 dice gained
-	assert(s["enemies"][0]["hp"] == 473 and s["dice"].size() == 3 and int(s["next_card_echo_triggers"]) == 0)
+	s = play_effect(s, "dice_throw") # 10 dmg * 3 = 30 dmg, three 10 dice gained
+	assert(s["enemies"][0]["hp"] == 470 and s["dice"] == [10, 10, 10] and int(s["next_card_echo_triggers"]) == 0)
 
 	# 13. Verify keywords and dice badge icon
 	var echo_card := make_card("dice_echo")

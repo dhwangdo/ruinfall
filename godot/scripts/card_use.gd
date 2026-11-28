@@ -11,7 +11,7 @@ const ATTACK_EFFECTS := [
 	"radiance", "sweep", "double_hit", "iron_rampage", "magic_strike", "shockwave", "meteor", "hydra",
 ]
 const UNTARGETED_ATTACK_EFFECTS := [
-	"iron_rampage", "shockwave", "sweep", "odin_spear", "meteor", "hydra", "magic_strike",
+	"iron_rampage", "shockwave", "sweep", "odin_spear", "meteor", "hydra", "magic_strike", "dice_all_in",
 ]
 
 

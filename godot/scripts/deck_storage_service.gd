@@ -75,13 +75,28 @@ static func quick_pick_up_floor_items(host: Node) -> void:
 	var picked_card_count := 0
 	var picked_consumable_count := 0
 	var picked_deck_count := 0
+	var consumed_choice_groups: Dictionary = {}
 	for drop in run_state.get("floor_cards", []):
 		if int(drop.get("x", -1)) == position.x and int(drop.get("y", -1)) == position.y and free_item_slots > 0:
+			var group_id := str(drop.get("choice_group", ""))
+			if not group_id.is_empty():
+				if consumed_choice_groups.has(group_id):
+					continue
+				consumed_choice_groups[group_id] = true
 			inventory_cards.append(drop.get("card", {}).duplicate(true))
 			picked_card_count += 1
 			free_item_slots -= 1
 		else:
 			remaining_cards.append(drop)
+	if not consumed_choice_groups.is_empty():
+		var filtered_cards: Array = []
+		for drop in remaining_cards:
+			var group_id := str(drop.get("choice_group", ""))
+			if not group_id.is_empty() and consumed_choice_groups.has(group_id):
+				continue
+			filtered_cards.append(drop)
+		remaining_cards = filtered_cards
+		_mark_choice_altars_consumed(run_state, consumed_choice_groups)
 	for drop in run_state.get("floor_consumable_drops", []):
 		if int(drop.get("x", -1)) == position.x and int(drop.get("y", -1)) == position.y and free_item_slots > 0:
 			var consumable: Dictionary = drop.get("consumable", {})
@@ -117,21 +132,9 @@ static func quick_pick_up_floor_items(host: Node) -> void:
 	run_state["floor_cards"] = remaining_cards
 	run_state["floor_consumable_drops"] = remaining_consumables
 	run_state["floor_deck_drops"] = remaining_deck_drops
-	var pickup_messages: Array[String] = []
-	if picked_card_count > 0:
-		pickup_messages.append("카드 %d장 획득" % picked_card_count)
-	if picked_consumable_count > 0:
-		pickup_messages.append("소모품 %d개 획득" % picked_consumable_count)
-	if picked_deck_count > 0:
-		pickup_messages.append("금고 덱 %d개 획득" % picked_deck_count)
-	if floor_card_count_at(run_state, position) + floor_consumable_drop_count_at(run_state, position) > 0:
-		pickup_messages.append("인벤토리가 가득 찼습니다!")
-	if floor_deck_drop_count_at(run_state, position) > 0:
-		pickup_messages.append("보유 덱 슬롯이 가득찼습니다!")
-	host.notice = " · ".join(pickup_messages)
 	if total_picked > 0:
 		host._save_run()
-	host._show_map()
+		host._show_map()
 
 
 static func collect_floor_cards(host: Node) -> void:
@@ -140,29 +143,36 @@ static func collect_floor_cards(host: Node) -> void:
 	var inventory: Array = run_state.get("inventory_cards", [])
 	var remaining: Array = []
 	var collected := 0
-	var left_behind := 0
 	var space := inventory_space_available(host)
+	var consumed_choice_groups: Dictionary = {}
 	for drop in run_state.get("floor_cards", []):
 		if int(drop.get("x", -1)) == position.x and int(drop.get("y", -1)) == position.y:
+			var group_id := str(drop.get("choice_group", ""))
+			if not group_id.is_empty() and consumed_choice_groups.has(group_id):
+				continue
 			if space > 0:
+				if not group_id.is_empty():
+					consumed_choice_groups[group_id] = true
 				inventory.append(drop.get("card", {}).duplicate(true))
 				collected += 1
 				space -= 1
 			else:
 				remaining.append(drop)
-				left_behind += 1
 		else:
 			remaining.append(drop)
+	if not consumed_choice_groups.is_empty():
+		var filtered: Array = []
+		for drop in remaining:
+			var group_id := str(drop.get("choice_group", ""))
+			if not group_id.is_empty() and consumed_choice_groups.has(group_id):
+				continue
+			filtered.append(drop)
+		remaining = filtered
+		_mark_choice_altars_consumed(run_state, consumed_choice_groups)
 	if collected == 0:
-		if left_behind > 0:
-			host.notice = "인벤토리가 가득 찼습니다."
-			host._show_map()
 		return
 	run_state["inventory_cards"] = inventory
 	run_state["floor_cards"] = remaining
-	host.notice = "카드 %d장을 인벤토리에 넣었습니다." % collected
-	if left_behind > 0:
-		host.notice += " 인벤토리가 가득 차 %d장은 바닥에 남았습니다." % left_behind
 	host._save_run()
 	host._show_map()
 
@@ -187,7 +197,6 @@ static func collect_floor_deck_drops(host: Node) -> void:
 		return
 	run_state["owned_decks"] = decks
 	run_state["floor_deck_drops"] = remaining
-	host.notice = "금고 덱 %d개를 획득했습니다. 덱 보기에서 장착할 수 있습니다." % collected
 	host._save_run()
 	host._show_map()
 
@@ -198,7 +207,6 @@ static func collect_floor_consumable_drops(host: Node) -> void:
 	var remaining: Array = []
 	var inventory: Array = run_state.get("inventory_consumables", [])
 	var collected := 0
-	var left_behind := 0
 	var space := inventory_space_available(host)
 	for drop in run_state.get("floor_consumable_drops", []):
 		if int(drop.get("x", -1)) == position.x and int(drop.get("y", -1)) == position.y:
@@ -209,19 +217,12 @@ static func collect_floor_consumable_drops(host: Node) -> void:
 				space -= 1
 			else:
 				remaining.append(drop)
-				left_behind += 1
 		else:
 			remaining.append(drop)
 	if collected == 0:
-		if left_behind > 0:
-			host.notice = "인벤토리가 가득 찼습니다."
-			host._show_map()
 		return
 	run_state["inventory_consumables"] = inventory
 	run_state["floor_consumable_drops"] = remaining
-	host.notice = "소모품 %d개를 획득했습니다." % collected
-	if left_behind > 0:
-		host.notice += " 인벤토리가 가득 차 %d개는 바닥에 남았습니다." % left_behind
 	host._save_run()
 	host._show_map()
 
@@ -262,8 +263,6 @@ static func finish_session(host: Node) -> void:
 		for pending in host.deck_editor_pending_removals:
 			var card: Dictionary = pending.get("card", {})
 			host.deck_editor_high_rarity_return_area_by_card_id.erase(int(card.get("id", -1)))
-		# Web confirms removal by clearing the pending collection, not creating drops.
-		host.notice = ""
 	host.deck_editor_pending_removals.clear()
 	host.deck_editor_session_active = false
 	host.deck_editor_selected_deck_id = ""
@@ -463,8 +462,6 @@ static func move_external_card_to_deck(host: Node, card_id: int, source_area: St
 		return
 	var error := deck_add_error(run_state, card, target_deck_id)
 	if error != "":
-		host.notice = "덱 용량이 가득 찼습니다." if error == "deck-full" else "희귀 슬롯이 가득 찼습니다."
-		host._show_deck()
 		return
 	deck_cards = deck_cards.duplicate(true)
 	deck_cards.append(card.duplicate(true))
@@ -472,13 +469,14 @@ static func move_external_card_to_deck(host: Node, card_id: int, source_area: St
 		inventory.remove_at(source_index)
 		run_state["inventory_cards"] = inventory
 	else:
+		var removed_drop: Dictionary = floor_cards[source_index]
 		floor_cards.remove_at(source_index)
 		run_state["floor_cards"] = floor_cards
+		_consume_choice_group(run_state, str(removed_drop.get("choice_group", "")))
 	set_owned_deck_cards(host, target_deck_id, deck_cards)
 	host.deck_editor_selected_deck_id = target_deck_id
 	if is_rare_slot_card(card):
 		host.deck_editor_high_rarity_return_area_by_card_id[card_id] = source_area
-	host.notice = "%s을(를) %s으로 옮겼습니다." % [str(card.get("name", "카드")), str(target_deck.get("name", "덱"))]
 	host._show_deck()
 
 
@@ -495,7 +493,6 @@ static func move_inventory_card_to_floor(host: Node, card_id: int) -> void:
 		put_card_on_current_tile(run_state, card)
 		host.deck_editor_high_rarity_return_area_by_card_id.erase(card_id)
 		host._sync_active_deck()
-		host.notice = "%s을(를) 현재 타일에 놓았습니다." % str(card.get("name", "카드"))
 		host._show_deck()
 		return
 
@@ -503,8 +500,6 @@ static func move_inventory_card_to_floor(host: Node, card_id: int) -> void:
 static func move_floor_card_to_inventory(host: Node, card_id: int) -> void:
 	begin_session(host)
 	if inventory_space_available(host) <= 0:
-		host.notice = "인벤토리가 가득 찼습니다."
-		host._show_deck()
 		return
 	var run_state: Dictionary = host.run_state
 	var position: Vector2i = run_state["position"]
@@ -516,17 +511,44 @@ static func move_floor_card_to_inventory(host: Node, card_id: int) -> void:
 		var card: Dictionary = drop.get("card", {})
 		if int(card.get("id", -1)) != card_id:
 			continue
+		var removed_drop: Dictionary = floor_cards[index]
 		floor_cards.remove_at(index)
 		var inventory: Array = run_state.get("inventory_cards", [])
 		inventory.append(card.duplicate(true))
 		run_state["floor_cards"] = floor_cards
 		run_state["inventory_cards"] = inventory
+		_consume_choice_group(run_state, str(removed_drop.get("choice_group", "")))
 		if is_rare_slot_card(card):
 			host.deck_editor_high_rarity_return_area_by_card_id[card_id] = "inventory"
 		host._sync_active_deck()
-		host.notice = "%s을(를) 인벤토리로 옮겼습니다." % str(card.get("name", "카드"))
 		host._show_deck()
 		return
+
+
+static func _mark_choice_altars_consumed(run_state: Dictionary, groups: Dictionary) -> void:
+	var map_data: Dictionary = run_state.get("map", {})
+	if map_data.is_empty():
+		return
+	var consumed: Dictionary = map_data.get("consumed_choice_altars", {})
+	for group_id in groups.keys():
+		if not str(group_id).is_empty():
+			consumed[str(group_id)] = true
+	map_data["consumed_choice_altars"] = consumed
+
+
+static func _consume_choice_group(run_state: Dictionary, group_id: String) -> int:
+	if group_id.is_empty():
+		return 0
+	var remaining: Array = []
+	var vanished := 0
+	for drop in run_state.get("floor_cards", []):
+		if str(drop.get("choice_group", "")) == group_id:
+			vanished += 1
+		else:
+			remaining.append(drop)
+	run_state["floor_cards"] = remaining
+	_mark_choice_altars_consumed(run_state, {group_id: true})
+	return vanished
 
 
 static func move_deck_card_to_floor(host: Node, card_id: int, source_deck_id: String) -> void:
@@ -550,28 +572,21 @@ static func move_deck_card_to_floor(host: Node, card_id: int, source_deck_id: St
 		if not safe_area and return_area == "":
 			if rare_card:
 				if original_deck_id != source_deck_id:
-					host.notice = "희귀·전설 카드는 일반 이동으로 꺼낼 수 없습니다."
-					host._show_deck()
 					return
 			else:
 				if original_deck_id != "" and original_deck_id != source_deck_id:
-					host.notice = "현재 위치에서는 편집 시작 당시의 원래 덱으로만 되돌릴 수 있습니다."
-					host._show_deck()
 					return
 			schedule_removal = original_deck_id == source_deck_id
 		cards.remove_at(index)
 		set_owned_deck_cards(host, source_deck_id, cards)
 		if schedule_removal:
 			host.deck_editor_pending_removals.append({"deck_id": source_deck_id, "card": card.duplicate(true)})
-			host.notice = "%s을(를) 제거 예정 상태로 만들었습니다." % str(card.get("name", "카드"))
 		elif return_area == "inventory" and inventory_space_available(host) > 0 and not safe_area:
 			var inventory: Array = run_state.get("inventory_cards", [])
 			inventory.append(card.duplicate(true))
 			run_state["inventory_cards"] = inventory
-			host.notice = "%s을(를) 인벤토리로 옮겼습니다." % str(card.get("name", "카드"))
 		else:
 			put_card_on_current_tile(run_state, card)
-			host.notice = "%s을(를) 현재 타일에 놓았습니다." % str(card.get("name", "카드"))
 		host.deck_editor_high_rarity_return_area_by_card_id.erase(card_id)
 		host._show_deck()
 		return
@@ -599,8 +614,6 @@ static func move_inventory_consumable_to_floor(host: Node, consumable_id: String
 
 static func move_floor_consumable_to_inventory(host: Node, consumable_id: String) -> void:
 	if inventory_space_available(host) <= 0:
-		host.notice = "인벤토리가 가득 찼습니다."
-		host._show_deck()
 		return
 	var run_state: Dictionary = host.run_state
 	var position: Vector2i = run_state["position"]
@@ -637,8 +650,6 @@ static func restore_pending_deck_card(host: Node, card_id: int) -> void:
 		var capacity := int(target_deck.get("capacity", 0))
 		var rare_capacity := DeckEditions.rare_slot_capacity(target_deck)
 		if deck_cards.size() >= capacity:
-			host.notice = "덱 용량이 가득 차 제거 예약을 취소할 수 없습니다."
-			host._show_deck()
 			return
 		if is_rare_slot_card(card):
 			var rare_count := 0
@@ -646,8 +657,6 @@ static func restore_pending_deck_card(host: Node, card_id: int) -> void:
 				if is_rare_slot_card(existing):
 					rare_count += 1
 			if rare_count >= rare_capacity:
-				host.notice = "희귀 슬롯이 가득 차 제거 예약을 취소할 수 없습니다."
-				host._show_deck()
 				return
 		host.deck_editor_pending_removals.remove_at(index)
 		if deck_id == str(run_state.get("active_deck_id", "starter")):
@@ -665,7 +674,6 @@ static func restore_pending_deck_card(host: Node, card_id: int) -> void:
 				decks[deck_index] = updated
 				run_state["owned_decks"] = decks
 				break
-		host.notice = "%s 제거 예약을 취소했습니다." % str(card.get("name", "카드"))
 		host._show_deck()
 		return
 
@@ -684,26 +692,19 @@ static func move_deck_card_to_inventory(host: Node, card_id: int, requested_deck
 		if int(card.get("id", -1)) != card_id:
 			continue
 		if not can_remove_deck_card(host, card, safe_area, source_deck_id):
-			host.notice = "현재 위치에서는 편집 시작 당시의 원래 덱으로만 되돌릴 수 있습니다."
-			host._show_deck()
 			return
 		var return_area := str(host.deck_editor_high_rarity_return_area_by_card_id.get(card_id, ""))
 		var original_deck_id := origin_deck_id_for_card(host, card_id)
 		if not safe_area and ((is_rare_slot_card(card) and return_area != "inventory") \
 				or (not is_rare_slot_card(card) and original_deck_id != "")):
-			host.notice = "현재 위치에서는 이 카드를 인벤토리로 옮길 수 없습니다."
-			host._show_deck()
 			return
 		if inventory_space_available(host) <= 0:
-			host.notice = "인벤토리가 가득 찼습니다."
-			host._show_deck()
 			return
 		cards.remove_at(index)
 		set_owned_deck_cards(host, source_deck_id, cards)
 		var inventory: Array = run_state.get("inventory_cards", [])
 		inventory.append(card.duplicate(true))
 		run_state["inventory_cards"] = inventory
-		host.notice = "%s을(를) 인벤토리로 옮겼습니다." % str(card.get("name", "카드"))
 		host.deck_editor_high_rarity_return_area_by_card_id.erase(card_id)
 		host._show_deck()
 		return
@@ -731,13 +732,9 @@ static func move_card_between_decks_by_id(host: Node, card_id: int, source_deck_
 	if card.is_empty():
 		return
 	if not can_transfer_deck_card(host, card, safe_area, source_deck_id):
-		host.notice = "안전 구역에서는 자유롭게 옮길 수 있고, 그 외 지역에서는 덱 밖에서 들어온 일반 카드만 옮길 수 있습니다."
-		host._show_deck()
 		return
 	var error := deck_add_error(run_state, card, target_deck_id)
 	if error != "":
-		host.notice = "대상 덱 용량이 가득 찼습니다." if error == "deck-full" else "대상 덱의 희귀 슬롯이 가득 찼습니다."
-		host._show_deck()
 		return
 	source_cards = source_cards.duplicate(true)
 	for index in range(source_cards.size()):
@@ -750,7 +747,6 @@ static func move_card_between_decks_by_id(host: Node, card_id: int, source_deck_
 	set_owned_deck_cards(host, source_deck_id, source_cards)
 	set_owned_deck_cards(host, target_deck_id, target_cards)
 	host.deck_editor_selected_deck_id = target_deck_id
-	host.notice = "%s을(를) 다른 덱으로 옮겼습니다." % str(card.get("name", "카드"))
 	host._show_deck()
 
 
@@ -819,7 +815,6 @@ static func swap_owned_decks(host: Node, source_id: String, target_id: String) -
 	decks[target_index] = source_deck
 	run_state["owned_decks"] = decks
 	host._sync_active_deck()
-	host.notice = "덱 순서를 바꿨습니다."
 	host._save_run()
 	host._show_deck()
 
@@ -829,8 +824,6 @@ static func pick_up_floor_deck(host: Node, deck_id: String) -> void:
 	var decks: Array = run_state.get("owned_decks", []).duplicate(true)
 	var limit := owned_deck_limit(host)
 	if decks.size() >= limit:
-		host.notice = "덱은 최대 %d개까지 보유할 수 있습니다." % limit
-		host._show_deck()
 		return
 	var position: Vector2i = run_state.get("position", Vector2i.ZERO)
 	var floor_drops: Array = run_state.get("floor_deck_drops", []).duplicate(true)
@@ -846,8 +839,6 @@ static func pick_up_floor_deck(host: Node, deck_id: String) -> void:
 		floor_drops.remove_at(index)
 		run_state["owned_decks"] = decks
 		run_state["floor_deck_drops"] = floor_drops
-		host.notice = "덱 「%s」을(를) 주웠습니다. 보유 덱 %d / %d" % [
-			str(floor_deck.get("name", "금고 덱")), decks.size(), limit]
 		host._save_run()
 		host._show_deck()
 		return
@@ -878,7 +869,6 @@ static func drop_owned_deck(host: Node, deck_id: String) -> void:
 	floor_drops.append({"x": position.x, "y": position.y, "deck": dropped_deck})
 	run_state["floor_deck_drops"] = floor_drops
 	host._sync_active_deck()
-	host.notice = "덱 「%s」을(를) 현재 타일에 놓았습니다." % str(dropped_deck.get("name", "덱"))
 	host._save_run()
 	host._show_deck()
 
@@ -943,15 +933,12 @@ static func extract_owned_deck_card(host: Node, deck_id: String, card_id: int) -
 	if not host.extraction_ticket_mode:
 		return
 	if not host.deck_editor_origins_by_card_id.has(card_id) or origin_deck_id_for_card(host, card_id) != deck_id:
-		host.notice = "추출 티켓은 편집을 시작할 때 해당 덱에 있던 카드에만 사용할 수 있습니다."
-		host._show_deck()
 		return
 	var run_state: Dictionary = host.run_state
 	var ticket_index := _find_extract_ticket_index(run_state, host.extraction_ticket_source, host.extraction_ticket_id)
 	if ticket_index < 0:
 		host.extraction_ticket_mode = false
 		host.extraction_ticket_id = ""
-		host.notice = "추출 티켓이 없습니다."
 		host._show_deck()
 		return
 	var decks: Array = run_state.get("owned_decks", [])
@@ -965,7 +952,6 @@ static func extract_owned_deck_card(host: Node, deck_id: String, card_id: int) -
 			if int(card.get("id", -1)) != card_id:
 				continue
 			if DeckEditorRules.is_bound(card):
-				host.notice = "에디션에 귀속된 카드는 추출할 수 없습니다."
 				return
 			cards.remove_at(card_index)
 			deck["cards"] = cards
@@ -995,14 +981,10 @@ static func extract_owned_deck_card(host: Node, deck_id: String, card_id: int) -
 				run_state["floor_consumable_drops"] = floor_ticket_drops
 			host.extraction_ticket_mode = false
 			host.extraction_ticket_id = ""
-			host.notice = "%s을(를) 추출 티켓으로 덱에서 꺼냈습니다." % str(card.get("name", "카드"))
-			if dropped_to_floor:
-				host.notice += " 인벤토리가 가득 차 현재 타일에 떨어졌습니다."
 			host._show_deck()
 			return
 	host.extraction_ticket_mode = false
 	host.extraction_ticket_id = ""
-	host.notice = "추출할 카드를 찾지 못했습니다."
 	host._show_deck()
 
 

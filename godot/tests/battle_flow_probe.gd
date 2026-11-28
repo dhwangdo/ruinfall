@@ -17,7 +17,7 @@ func _initialize() -> void:
 		var play_view: Dictionary = {}
 		match str(request["action"]):
 			"setup":
-				result = Setup.prepare_encounter(request["encounter"],int(request["stage"]),int(request["charges"]))
+				result = Setup.prepare_encounter(request["encounter"],int(request["charges"]))
 			"start":
 				var deck: Array[Dictionary] = []
 				for card in request["deck"]: deck.append(card)

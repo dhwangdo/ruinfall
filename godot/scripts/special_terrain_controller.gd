@@ -100,7 +100,6 @@ static func apply_time_paradox_encounter(host: Node, enemy_position: Vector2i) -
 	var upgraded_map: Dictionary = run_state.get("time_paradox_upgraded_enemies", {})
 	upgraded_map[pos_key] = true
 	run_state["time_paradox_upgraded_enemies"] = upgraded_map
-	host.notice = "타임 패러독스로 인해 미래 지역의 적이 나타났습니다!"
 
 
 func enter_time_room(host: Node, gate_position: Vector2i) -> void:
@@ -152,7 +151,6 @@ func enter_time_room(host: Node, gate_position: Vector2i) -> void:
 		run_state["time_room_floor_deck_drops"] = floor_drops
 	host.safe_area_unlock_pending_animation = false
 	run_state["position"] = portal_tile
-	host.notice = "시간의 방에 들어왔습니다."
 
 
 func leave_time_room(host: Node) -> void:
@@ -172,7 +170,6 @@ func leave_time_room(host: Node) -> void:
 	run_state["position"] = return_pos
 	if host.has_method("_materialize_pending_floor_decks"):
 		host.call("_materialize_pending_floor_decks")
-	host.notice = "시간의 방에서 원래 세계로 돌아왔습니다."
 
 
 func _ensure_unique_future_deck_name(run_state: Dictionary, base_name: String) -> String:
@@ -258,7 +255,6 @@ func use_wayfinder(host: Node, position: Vector2i) -> void:
 	map_data["known_deck_vaults"] = known_vaults
 	map_data["seen"] = seen
 	map_data["room_types"][position] = "empty"
-	host.notice = "길잡이가 덱 %d개, 포탈 %d개, 특수 지형 %d개의 위치를 밝혔습니다." % [picked_decks.size(), picked_portals.size(), picked_specials.size()]
 
 
 static func _pick_weighted_by_inverse_distance(candidates: Array[Vector2i], origin: Vector2i,
@@ -368,7 +364,6 @@ func _apply_healing_sanctuary(host: Node) -> void:
 	use_counts[use_key] = uses + 1
 	run_state["sticker_service_uses"] = use_counts
 	feedback = "체력을 %d 회복했습니다." % healed
-	host.notice = feedback
 	host._save_run()
 	_show_healing_sanctuary(host)
 
@@ -571,15 +566,12 @@ func _apply_demolition_site(host: Node) -> void:
 	if target_index < 0:
 		return
 	var target_deck: Dictionary = owned_decks[target_index]
-	var deck_name := str(target_deck.get("name", "덱"))
 	var deck_cards: Array = run_state.get("deck", []) if demolition_selected_deck_id == active_id else target_deck.get("cards", [])
-	var extracted_count := 0
 	for card_val in deck_cards:
 		var card: Dictionary = card_val
 		var card_id := int(card.get("id", -1))
 		if demolition_selected_card_ids.has(card_id) and not DeckEditorRules.is_bound(card):
 			DeckStorageService.put_card_on_current_tile(run_state, card)
-			extracted_count += 1
 	owned_decks.remove_at(target_index)
 	run_state["owned_decks"] = owned_decks
 	if demolition_selected_deck_id == active_id:
@@ -592,7 +584,6 @@ func _apply_demolition_site(host: Node) -> void:
 	else:
 		host._sync_active_deck()
 	run_state["map"]["room_types"][active_position] = "empty"
-	host.notice = "덱 「%s」을(를) 파괴하고 카드 %d장을 바닥에 추출했습니다." % [deck_name, extracted_count]
 	host._save_run()
 	host._show_map()
 

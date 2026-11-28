@@ -91,7 +91,7 @@ static func create(indicator: Dictionary, _font_size := 13) -> Control:
 		icon_id = category if ICONS.has(category) else "trait"
 	var badge := Control.new()
 	badge.custom_minimum_size = Vector2(36, 36)
-	var icon_size := 36 if category == "edition" else 32
+	var icon_size := 36 if category == "edition" or icon_id == "dice" else 32
 	var icon := _icon(icon_id, icon_size)
 	icon.position = (Vector2(36, 36) - icon.size) * 0.5
 	badge.add_child(icon)
@@ -112,21 +112,34 @@ static func create(indicator: Dictionary, _font_size := 13) -> Control:
 		var count_label := Label.new()
 		count_label.text = number
 		count_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		count_label.anchor_left = 1.0
-		count_label.anchor_top = 1.0
-		count_label.anchor_right = 1.0
-		count_label.anchor_bottom = 1.0
-		count_label.offset_left = -27
-		count_label.offset_top = -15
-		count_label.offset_right = 4
-		count_label.offset_bottom = 10
-		count_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		count_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-		count_label.add_theme_font_override("font", preload("res://assets/fonts/PretendardVariable700.tres"))
-		count_label.add_theme_font_size_override("font_size", 20)
-		count_label.add_theme_color_override("font_color", Color.WHITE)
-		count_label.add_theme_color_override("font_outline_color", Color.BLACK)
-		count_label.add_theme_constant_override("outline_size", 12)
+		if icon_id == "dice":
+			count_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			count_label.offset_left = -4
+			count_label.offset_right = 4
+			count_label.offset_top = 1
+			count_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			count_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			count_label.add_theme_font_override("font", preload("res://assets/fonts/PretendardVariable700.tres"))
+			count_label.add_theme_font_size_override("font_size", 20)
+			count_label.add_theme_color_override("font_color", Color.WHITE)
+			count_label.add_theme_color_override("font_outline_color", Color.BLACK)
+			count_label.add_theme_constant_override("outline_size", 10)
+		else:
+			count_label.anchor_left = 1.0
+			count_label.anchor_top = 1.0
+			count_label.anchor_right = 1.0
+			count_label.anchor_bottom = 1.0
+			count_label.offset_left = -27
+			count_label.offset_top = -15
+			count_label.offset_right = 4
+			count_label.offset_bottom = 10
+			count_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			count_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+			count_label.add_theme_font_override("font", preload("res://assets/fonts/PretendardVariable700.tres"))
+			count_label.add_theme_font_size_override("font_size", 20)
+			count_label.add_theme_color_override("font_color", Color.WHITE)
+			count_label.add_theme_color_override("font_outline_color", Color.BLACK)
+			count_label.add_theme_constant_override("outline_size", 12)
 		badge.add_child(count_label)
 	badge.mouse_filter = Control.MOUSE_FILTER_PASS
 	var tooltip_kind := str(indicator.get("tooltip_kind", ""))

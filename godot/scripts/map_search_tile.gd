@@ -29,7 +29,7 @@ func configure(data: Dictionary, position: Vector2i, display_size := Vector2(48,
 		_future_background_layer.material = DeckIconArt.future_material()
 		_future_background_layer.draw.connect(_draw_future_background)
 		add_child(_future_background_layer)
-	_future_background_layer.visible = MapRules.room_type_at(map_data, world_position) == "deckVault" and VaultRules.region_offset(map_data, world_position) > 0
+	_future_background_layer.visible = false
 	if not resized.is_connected(_future_background_layer.queue_redraw):
 		resized.connect(_future_background_layer.queue_redraw)
 	queue_redraw()
@@ -46,15 +46,11 @@ func _draw() -> void:
 		return
 	var room_type := MapRules.room_type_at(map_data, world_position)
 	var rect := Rect2(Vector2.ONE * TILE_INSET, size - Vector2.ONE * TILE_INSET * 2.0)
-	if not (room_type == "deckVault" and VaultRules.region_offset(map_data, world_position) > 0):
-		draw_rect(rect, TileAppearance.full_map_fill(world_position, room_type, MapRules.region_index_at(world_position)))
+	draw_rect(rect, TileAppearance.full_map_fill(world_position, room_type, MapRules.region_index_at(world_position)))
 	draw_rect(rect, TileAppearance.full_map_edge(room_type), false, 1.0)
 	if room_type == "deckVault":
 		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-		if VaultRules.region_offset(map_data, world_position) > 0:
-			draw_rect(rect, Color("#eed079"), false, 1.0)
-		TileAppearance.draw_vault_symbol(self, rect, minf(rect.size.x, rect.size.y), Color("#db8a3d"),
-			VaultRules.region_offset(map_data, world_position) > 0)
+		TileAppearance.draw_vault_symbol(self, rect, minf(rect.size.x, rect.size.y), Color("#db8a3d"), false)
 		return
 	if TileAppearance.ROOM_TEXTURES.has(room_type):
 		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST

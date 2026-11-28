@@ -2,23 +2,29 @@ extends Control
 class_name PortMapSettingsPanel
 
 const RunShortcuts = preload("res://scripts/run_shortcuts.gd")
+const MapHudStyle = preload("res://scripts/map_hud_style.gd")
 
 signal close_requested
 signal marker_selected(marker_id: String)
 signal battle_deck_check_changed(enabled: bool)
 signal animation_tooltips_changed(enabled: bool)
 signal minimap_enabled_changed(enabled: bool)
+signal hud_theme_changed(theme_id: String)
 
 var battle_deck_check_enabled := true
 var animation_tooltips_enabled := true
 var minimap_enabled := false
+var map_hud_theme := MapHudStyle.DEFAULT_THEME
+var _hud_theme_buttons: Dictionary = {}
 
 
 func configure(_options: Array, _selected_id: String, battle_check_enabled: bool = true,
-		animation_tooltips: bool = true, show_minimap: bool = false) -> void:
+		animation_tooltips: bool = true, show_minimap: bool = false,
+		hud_theme: String = MapHudStyle.DEFAULT_THEME) -> void:
 	battle_deck_check_enabled = battle_check_enabled
 	animation_tooltips_enabled = animation_tooltips
 	minimap_enabled = show_minimap
+	map_hud_theme = MapHudStyle.normalize_theme(hud_theme)
 
 
 func _ready() -> void:
@@ -97,9 +103,63 @@ func _ready() -> void:
 			minimap_enabled = enabled
 			minimap_enabled_changed.emit(enabled)
 	))
+	content.add_child(_hud_theme_selector_row())
 	content.add_child(_separator())
 	content.add_child(_label("단축키 안내", 16, Color("#e8e5dd")))
 	content.add_child(_shortcut_grid())
+
+
+func _hud_theme_selector_row() -> Control:
+	var row := PanelContainer.new()
+	row.add_theme_stylebox_override("panel", _row_style(false))
+	var margin := _margin_container(12, 12, 10, 10)
+	row.add_child(margin)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	margin.add_child(box)
+	box.add_child(_label("상단 UI 스타일", 14, Color("#e8e5dd")))
+	var desc := _label("탐사 화면 상단 체력·골드·버튼 디자인을 변경합니다.", 12, Color("#c4c7ba"))
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(desc)
+	var choices := HBoxContainer.new()
+	choices.add_theme_constant_override("separation", 6)
+	box.add_child(choices)
+	_hud_theme_buttons.clear()
+	for entry in MapHudStyle.theme_options():
+		var tid := str(entry["id"])
+		var btn := Button.new()
+		btn.text = str(entry["label"])
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.custom_minimum_size.y = 34
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.add_theme_font_size_override("font_size", 13)
+		btn.pressed.connect(func() -> void:
+			map_hud_theme = tid
+			_refresh_hud_theme_buttons()
+			hud_theme_changed.emit(tid)
+		)
+		choices.add_child(btn)
+		_hud_theme_buttons[tid] = btn
+	_refresh_hud_theme_buttons()
+	return row
+
+
+func _refresh_hud_theme_buttons() -> void:
+	for tid_raw in _hud_theme_buttons.keys():
+		var tid := str(tid_raw)
+		var btn: Button = _hud_theme_buttons[tid_raw]
+		if not is_instance_valid(btn):
+			continue
+		var selected := tid == map_hud_theme
+		btn.add_theme_color_override("font_color", Color("#fff6dc") if selected else Color("#d2d4cc"))
+		btn.add_theme_color_override("font_hover_color", Color.WHITE)
+		btn.add_theme_stylebox_override("normal", _simple_style(
+			Color("#3a3222") if selected else Color("#222622"),
+			Color("#d8a454") if selected else Color("#52584d")))
+		btn.add_theme_stylebox_override("hover", _simple_style(
+			Color("#473d28") if selected else Color("#2f352e"),
+			Color("#e8b86b") if selected else Color("#9e8b66")))
+		btn.add_theme_stylebox_override("pressed", _simple_style(Color("#292419"), Color("#d8a454")))
 
 
 func _preference_toggle_row(title_text: String, description_text: String, enabled: bool, changed: Callable) -> Control:

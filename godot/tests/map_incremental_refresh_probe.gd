@@ -35,7 +35,7 @@ func _run() -> void:
 		cells[Vector2i(x, 20)] = true
 	var start := Vector2i(100, 20)
 	game.run_state = {"map_seed": 123, "map_turn": 0, "position": start, "player_hp": 50, "max_hp": 50,
-		"gold": 0, "keys": 0, "defeated_enemies": [], "deck": [], "active_deck_id": "a",
+		"gold": 0, "defeated_enemies": [], "deck": [], "active_deck_id": "a",
 		"owned_decks": [{"id": "a", "name": "테스트", "cards": [], "capacity": 25}],
 		"map": {"seed": 123, "walkable": cells, "seen": cells.duplicate(), "visible_now": cells.duplicate(),
 			"enemy_positions": [], "enemy_states": [], "gold_piles": {start + Vector2i.RIGHT: 12}}}
@@ -48,11 +48,9 @@ func _run() -> void:
 	var wait_id := game.active_map_wait_button.get_instance_id()
 	var selector_id := game.active_map_deck_selector.get_instance_id()
 	game.run_state.player_hp = 42
-	game.run_state.keys = 2
 	game._try_move(start + Vector2i.RIGHT)
 	assert(game.run_state.position == start + Vector2i.RIGHT and game.run_state.gold == 12)
 	assert(game._map_hud.hp_text.text == "42 / 50" and game._map_hud.gold.text == "$ 12")
-	assert(game._map_hud.keys.text == "열쇠 2")
 	assert(game.active_map_minimap.player_position == game.run_state.position)
 	game._start_auto_travel()
 	assert(game.active_map_wait_button.disabled and game.active_map_search_button.disabled)

@@ -29,7 +29,6 @@ static func normalize_loaded_run(run_state: Dictionary, random_player_name: Call
 	var defaults := {
 		"map_turn": 0,
 		"sticker_service_uses": {},
-		"keys": 0,
 		"region_battle_wins": 0,
 		"rare_card_drop_chance": 0.05,
 		"inventory_cards": [],

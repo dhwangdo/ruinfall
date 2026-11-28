@@ -6,16 +6,12 @@ const CARD_FONT: FontFile = preload("res://assets/fonts/PretendardVariable.woff2
 const TooltipBindings = preload("res://scripts/tooltip_bindings.gd")
 
 
-static func create(lament_charges: int, karma_stage: int, karma_description: String) -> VBoxContainer:
+static func create(lament_charges: int) -> VBoxContainer:
 	var badges := VBoxContainer.new()
 	badges.custom_minimum_size.x = 144.0
 	badges.z_index = 8
 	badges.add_theme_constant_override("separation", 7)
 	badges.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	if karma_stage > 0:
-		badges.add_child(_create_badge("카르마(%d)" % karma_stage,
-			Color("#573565"), Color("#a079b3"), Color("#f3defb"),
-			PackedStringArray(["Pretendard", "Malgun Gothic"]), "카르마", karma_description))
 	if lament_charges > 0:
 		badges.add_child(_create_badge("신들의 비탄(%d)" % lament_charges,
 			Color("#f3dfaa"), Color("#8b733e"), Color("#473715"),

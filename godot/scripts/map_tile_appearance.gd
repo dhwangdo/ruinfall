@@ -55,27 +55,28 @@ const ROOM_BADGES := {
 }
 
 const REGION_FLOOR_COLORS := [
-	Color("#9c9588"),
-	Color("#91ad81"),
-	Color("#818f96"),
-	Color("#dec58b"),
-	Color("#abd8e6"),
-	Color("#cf8c54"),
-	Color("#8f71a8"),
-	Color("#000000"),
+	Color("#696762"),
+	Color("#556957"),
+	Color("#5d6a7a"),
+	Color("#7c6848"),
+	Color("#3d727c"),
+	Color("#775347"),
+	Color("#625275"),
+	Color("#060709"),
 ]
 
-const MINIMAP_BACKGROUND := Color("#111516")
-const MINIMAP_FLOOR := Color("#657568")
-const MINIMAP_WALL := Color("#303b44")
+const MINIMAP_BACKGROUND := Color("#050608")
+const MINIMAP_FLOOR := Color("#637065")
+const MINIMAP_WALL := Color("#aeb5b2")
+const MINIMAP_CHASM := Color("#161d24")
 const MINIMAP_VAULT := Color("#ffad42")
 const MINIMAP_PORTAL := Color("#c43cff")
 const MINIMAP_RECOVERY := Color("#4ff58b")
 const MINIMAP_BLESSING := Color("#ffe65a")
-const MINIMAP_ITEM := Color("#73e5ff")
-const MINIMAP_ENEMY := Color("#f04e4e")
-const MINIMAP_REMEMBERED_ENEMY := Color("#963b3b")
-const MINIMAP_SPECIAL := Color("#55e5f5")
+const MINIMAP_ITEM := Color("#40b8e8")
+const MINIMAP_ENEMY := Color("#e84545")
+const MINIMAP_REMEMBERED_ENEMY := Color("#8a3535")
+const MINIMAP_SPECIAL := Color("#2ec9db")
 
 const GOLD_PILE_SHAPES := [
 	{"stacks": [{"x": 14.0, "base": 26.0, "coins": 2}], "loose": [{"x": 25.0, "y": 29.0, "angle": -18.0}, {"x": 32.0, "y": 25.0, "angle": 25.0}], "offset_y": -5.0},
@@ -89,96 +90,31 @@ const GOLD_PILE_SHAPES := [
 static func full_map_fill(position: Vector2i, room_type: String, region_index: int) -> Color:
 	match room_type:
 		"rock":
-			return _region_tile_color(position, Color("#303b44"))
-		"shop":
-			return Color("#8b7041")
-		"bloodShop":
-			return Color("#a44c58")
-		"extractionShrine":
-			return Color("#78cbea")
-		"recoveryShrine", "heal", "partialHeal", "healingSanctuary":
-			return Color("#658a6e")
-		"wayfinder":
-			return Color("#638b96")
-		"demolitionSite":
-			return Color("#6e536b")
-		"timeRoomGate":
-			return Color("#5c6b9c")
-		"vitalityShrine":
-			return Color("#ee9651")
-		"mindEyeShrine":
-			return Color("#8066c2")
-		"transformShrine":
-			return Color("#c2933e")
-		"treasureChest":
-			return Color("#a87539")
-		"deckVault":
-			return Color("#403411")
-		"portal", "safePortal", "timeReturnPortal":
-			return Color("#775b98")
-		"stickerAltar":
-			return Color("#b54b4b")
-		"tinkerer":
-			# The sticker panel is dark; the surrounding tile is silver gray.
-			return Color("#aeb7b8")
-		"cardTransmuter":
-			return Color("#4e9199")
-		"boss":
-			return Color("#9b3d35")
+			return Color("#050608")
+		"chasm":
+			return Color("#121820")
 		"safeArea":
-			return _region_tile_color(position, Color("#0f1114"))
-		"safeEntry", "vaultInterior":
-			# Browser setpiece floors render as ordinary region floor tiles.
+			return Color("#0d0e10")
+		"safeEntry", "vaultInterior", "empty":
 			return _region_tile_color(position, _region_floor_color(region_index))
-		"empty":
-			return _region_tile_color(position, _region_floor_color(region_index))
-	return _region_floor_color(region_index)
+		"boss":
+			return _region_floor_color(region_index).darkened(0.06)
+		_:
+			# Special terrains sit on a clean monochrome stone pedestal instead of flat colored squares.
+			return _region_floor_color(region_index).darkened(0.04)
 
 
 static func full_map_edge(room_type: String) -> Color:
 	match room_type:
 		"rock":
-			return Color("#111827")
-		"shop":
-			return Color("#5f4c2b")
-		"bloodShop":
-			return Color("#7b333c")
-		"extractionShrine":
-			return Color("#377f9c")
-		"recoveryShrine", "heal", "partialHeal", "healingSanctuary":
-			return Color("#356044")
-		"wayfinder":
-			return Color("#2e4d57")
-		"demolitionSite":
-			return Color("#3f2b3d")
-		"timeRoomGate":
-			return Color("#303b60")
-		"vitalityShrine":
-			return Color("#a44724")
-		"mindEyeShrine":
-			return Color("#4d3b8f")
-		"transformShrine":
-			return Color("#8b6328")
-		"treasureChest":
-			return Color("#6b4721")
-		"deckVault":
-			return Color("#ef8129")
-		"portal", "safePortal", "timeReturnPortal":
-			return Color("#48335f")
-		"stickerAltar":
-			return Color("#622c2f")
-		"tinkerer":
-			return Color("#435058")
-		"cardTransmuter":
-			return Color("#28535b")
-		"boss":
-			return Color("#5c2020")
+			return Color("#0a0b0d")
 		"safeArea":
-			return Color("#14171c")
+			return Color("#2c2e34")
+		"boss":
+			return Color("#3a3c42")
 		"empty", "safeEntry", "vaultInterior":
-			# Browser gives fixed setpiece floor cells the ordinary empty-tile edge.
-			return Color("#385541")
-	return Color("#343a39")
+			return Color("#b5b3ac")
+	return Color("#5b5d63")
 
 
 static func _region_floor_color(region_index: int) -> Color:
@@ -194,17 +130,75 @@ static func draw_altar(canvas: CanvasItem, rect: Rect2) -> void:
 	draw_room_art(canvas, rect, "stickerAltar")
 
 
-static func draw_room_art(canvas: CanvasItem, rect: Rect2, room_type: String) -> void:
-	var side := minf(rect.size.x, rect.size.y) * 0.90
-	canvas.draw_texture_rect(ROOM_TEXTURES[room_type],
-		Rect2(rect.get_center() - Vector2.ONE * side * 0.5, Vector2.ONE * side), false)
+static var _room_used_rect_cache: Dictionary = {}
+
+
+static func room_art_used_rect(room_type: String) -> Rect2:
+	if _room_used_rect_cache.has(room_type):
+		return _room_used_rect_cache[room_type]
+	var tex: Texture2D = ROOM_TEXTURES.get(room_type, null)
+	if tex == null:
+		return Rect2()
+	var full := Rect2(Vector2.ZERO, tex.get_size())
+	var img := tex.get_image()
+	if img != null and not img.is_empty():
+		var used := img.get_used_rect()
+		if used.size.x > 0 and used.size.y > 0:
+			full = Rect2(used.position, used.size)
+	_room_used_rect_cache[room_type] = full
+	return full
+
+
+static func draw_room_art(canvas: CanvasItem, rect: Rect2, room_type: String, modulate: Color = Color.WHITE) -> void:
+	var tex: Texture2D = ROOM_TEXTURES.get(room_type, null)
+	if tex == null:
+		return
+	var src := room_art_used_rect(room_type)
+	if src.size.x <= 0.0 or src.size.y <= 0.0:
+		var fallback_side := minf(rect.size.x, rect.size.y) * 0.78
+		canvas.draw_texture_rect(tex, Rect2(rect.get_center() - Vector2.ONE * fallback_side * 0.5, Vector2.ONE * fallback_side), false, modulate)
+		return
+	var max_side := minf(rect.size.x, rect.size.y) * 0.72
+	var scale := max_side / maxf(src.size.x, src.size.y)
+	var draw_size := src.size * scale
+	# Center inside the usable tile interior (accounting for the 1px right/bottom mortar line).
+	var grid_offset := rect.size / float(32.0) * 0.5
+	var center := rect.get_center() - grid_offset
+	var dest := Rect2(Vector2(roundf(center.x - draw_size.x * 0.5), roundf(center.y - draw_size.y * 0.5)), draw_size)
+	canvas.draw_texture_rect_region(tex, dest, src, modulate)
+
+
+static var _gold_atlas_tex: ImageTexture
+const GOLD_ATLAS_TILE_PX := 128
+
+
+static func has_gold_pile_atlas() -> bool:
+	return _gold_atlas_tex != null
+
+
+static func set_gold_pile_atlas(tex: ImageTexture) -> void:
+	_gold_atlas_tex = tex
+
+
+static func gold_pile_tier(amount: int) -> int:
+	return 0 if amount <= 4 else 1 if amount <= 8 else 2 if amount <= 13 else 3 if amount <= 19 else 4
 
 
 static func draw_gold_pile(canvas: CanvasItem, art_rect: Rect2, amount: int) -> void:
 	if amount <= 0:
 		return
-	var tier := 0 if amount <= 4 else 1 if amount <= 8 else 2 if amount <= 13 else 3 if amount <= 19 else 4
-	var shape: Dictionary = GOLD_PILE_SHAPES[tier]
+	var tier := gold_pile_tier(amount)
+	if _gold_atlas_tex != null:
+		var side := minf(art_rect.size.x, art_rect.size.y)
+		var dst := Rect2(art_rect.position + (art_rect.size - Vector2.ONE * side) * 0.5, Vector2.ONE * side)
+		var src := Rect2(float(tier * GOLD_ATLAS_TILE_PX), 0.0, float(GOLD_ATLAS_TILE_PX), float(GOLD_ATLAS_TILE_PX))
+		canvas.draw_texture_rect_region(_gold_atlas_tex, dst, src)
+		return
+	draw_gold_pile_vector(canvas, art_rect, tier)
+
+
+static func draw_gold_pile_vector(canvas: CanvasItem, art_rect: Rect2, tier: int) -> void:
+	var shape: Dictionary = GOLD_PILE_SHAPES[clampi(tier, 0, GOLD_PILE_SHAPES.size() - 1)]
 	# The caller supplies the CSS-sized art box: primary=94% tile; secondary=54 design px.
 	var scale := minf(art_rect.size.x, art_rect.size.y) / 44.0
 	var origin := art_rect.position + (art_rect.size - Vector2.ONE * scale * 44.0) * 0.5
@@ -303,7 +297,7 @@ static func draw_room_badge(canvas: CanvasItem, rect: Rect2, tile_size: float, l
 	var font_size := clampi(roundi(tile_size * 0.15), 8, 14)
 	var baseline := rect.position.y + rect.size.y * 0.5 + font_size * 0.36
 	canvas.draw_string(font, Vector2(rect.position.x + 3.0, baseline), label,
-		HORIZONTAL_ALIGNMENT_CENTER, rect.size.x - 6.0, font_size, Color("#f7f5ef"))
+		HORIZONTAL_ALIGNMENT_CENTER, rect.size.x - 6.0, font_size, Color("#141518"))
 
 
 static func awareness_symbol(awareness: String) -> String:
@@ -446,12 +440,16 @@ static func draw_tinkerer_sticker(canvas: CanvasItem, rect: Rect2, tile_size: fl
 	position: Vector2i, map_seed: int, draw_backing: bool = true, min_icon_size: float = 0.0) -> void:
 	if draw_backing:
 		var scale := tile_size / 136.0
-		var inset := tile_size * 0.08
-		var backing_rect := rect.grow(-inset)
-		_draw_rounded_panel(canvas, backing_rect, 3.0 * scale,
-			Color("#292522"), Color("#252a2c"), 2.0 * scale)
+		# Restore the classic light-gray stone building outer shell around the dark workshop interior,
+		# keeping the region's biome floor untouched around the tile perimeter.
+		var outer_rect := rect.grow(-tile_size * 0.025)
+		_draw_rounded_panel(canvas, outer_rect, 4.0 * scale,
+			Color("#c4c3bc"), Color("#16181a"), maxf(1.5, 2.5 * scale))
+		var inner_rect := rect.grow(-tile_size * 0.11)
+		_draw_rounded_panel(canvas, inner_rect, 3.0 * scale,
+			Color("#292522"), Color("#1b1d1f"), maxf(1.2, 2.0 * scale))
 	var sticker_id := StickerServices.tinkerer_sticker_at(position, map_seed)
-	var icon_size := maxf(tile_size * (75.0 / 136.0), min_icon_size)
+	var icon_size := maxf(tile_size * 0.56, min_icon_size)
 	StickerArtDraw.draw_map_sticker(canvas, sticker_id,
 		Rect2(rect.get_center() - Vector2.ONE * icon_size * 0.5, Vector2.ONE * icon_size))
 
@@ -468,6 +466,8 @@ static func minimap_color(room_type: String) -> Color:
 			return MINIMAP_FLOOR
 		"rock":
 			return MINIMAP_WALL
+		"chasm":
+			return MINIMAP_CHASM
 		"deckVault":
 			return MINIMAP_VAULT
 		"portal", "safePortal", "timeReturnPortal", "timeRoomGate":
@@ -483,12 +483,10 @@ static func minimap_color(room_type: String) -> Color:
 
 static func out_of_vision_color(color: Color, room_type: String) -> Color:
 	if room_type == "rock":
-		return _adjust_saturation_brightness(color, 0.8, 0.88)
-	if room_type == "empty":
-		var gray := color.r * 0.2126 + color.g * 0.7152 + color.b * 0.0722
-		var contrasted := clampf((gray - 0.5) * 1.05 + 0.5, 0.0, 1.0) * 0.76
-		return Color(contrasted, contrasted, contrasted, color.a)
-	return _adjust_saturation_brightness(color, 1.08, 0.86)
+		return _adjust_saturation_brightness(color, 0.75, 0.58)
+	var gray := color.r * 0.2126 + color.g * 0.7152 + color.b * 0.0722
+	var dimmed := clampf(gray * 0.48, 0.0, 1.0)
+	return Color(dimmed * 0.96, dimmed * 0.98, dimmed * 1.03, color.a)
 
 
 static func _region_tile_color(position: Vector2i, base: Color) -> Color:

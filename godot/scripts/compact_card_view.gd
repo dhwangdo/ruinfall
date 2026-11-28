@@ -21,6 +21,7 @@ static var _name_font: FontVariation
 static var _cost_font: FontVariation
 static var _count_font: FontVariation
 static var _map_frame_styles: Dictionary = {}
+static var _trimmed_map_name_cache: Dictionary = {}
 
 
 static func draw_map_preview(canvas: CanvasItem, card: Dictionary, rect: Rect2) -> void:
@@ -37,13 +38,19 @@ static func draw_map_preview(canvas: CanvasItem, card: Dictionary, rect: Rect2) 
 		var cost_baseline := 4.0 + (19.6 - _cost_font.get_height(16)) * 0.5 + _cost_font.get_ascent(16)
 		canvas.draw_string(_cost_font, Vector2(9.0, cost_baseline),
 			str(CardStickers.card_energy_cost(card)), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE)
-	var display_name := _compact_display_name(card)
-	var trimmed := false
-	while not display_name.is_empty() and _name_font.get_string_size(display_name + ("…" if trimmed else ""), HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > 68.0:
-		display_name = display_name.substr(0, display_name.length() - 1)
-		trimmed = true
-	if trimmed:
-		display_name += "…"
+	var raw_name := _compact_display_name(card)
+	var display_name: String
+	if _trimmed_map_name_cache.has(raw_name):
+		display_name = str(_trimmed_map_name_cache[raw_name])
+	else:
+		display_name = raw_name
+		var trimmed := false
+		while not display_name.is_empty() and _name_font.get_string_size(display_name + ("…" if trimmed else ""), HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > 68.0:
+			display_name = display_name.substr(0, display_name.length() - 1)
+			trimmed = true
+		if trimmed:
+			display_name += "…"
+		_trimmed_map_name_cache[raw_name] = display_name
 	var baseline := 41.0 + (_name_font.get_ascent(13) - _name_font.get_descent(13)) * 0.5
 	canvas.draw_string(_name_font, Vector2(7.0, baseline), display_name, HORIZONTAL_ALIGNMENT_CENTER, 68.0, 13, CARD_TEXT)
 	var sticker_ids := CardStickers.card_sticker_ids(card)

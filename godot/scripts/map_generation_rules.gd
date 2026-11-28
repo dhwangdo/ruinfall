@@ -472,7 +472,7 @@ static func generate_floor(
 			center.x, center.y, 2.4 if portal else 2.0, 1.5 if portal else 1.4
 		)
 
-	var target := maxi(nodes.size(), floori(float(size) / 95.0))
+	var target := maxi(nodes.size(), floori(float(size) / 115.0))
 	for _attempt in range(target * 90):
 		if nodes.size() >= target:
 			break
@@ -481,7 +481,7 @@ static func generate_floor(
 		var near_node := false
 		for node in nodes:
 			var node_index: int = node["index"]
-			if _squared_distance(node_index, y * width + x, width) < 36:
+			if _squared_distance(node_index, y * width + x, width) < 52:
 				near_node = true
 				break
 		if near_node:
@@ -579,7 +579,7 @@ static func generate_floor(
 			floor_cells[index] = 1
 	for candidate in room_candidates:
 		var center: int = candidate["center"]
-		if _grid_noise(center % width, floori(float(center) / width), seed_value + 417) < 0.28:
+		if _grid_noise(center % width, floori(float(center) / width), seed_value + 417) < 0.62:
 			for index in candidate["cells"]:
 				floor_cells[index] = 1
 
@@ -648,9 +648,9 @@ static func generate_floor(
 
 static func _add_layout_node(nodes: Array[Dictionary], room_candidates: Array[Dictionary], floor_cells: PackedByteArray, forbidden: PackedByteArray, random: Dictionary, width: int, height: int, x: int, y: int, rx: float = -1.0, ry: float = -1.0) -> void:
 	if rx < 0.0:
-		rx = 2.0 + next_random(random) * 1.4
+		rx = 2.4 + next_random(random) * 1.2
 	if ry < 0.0:
-		ry = 1.5 + next_random(random) * 1.2
+		ry = 1.9 + next_random(random) * 1.0
 	var index := y * width + x
 	var cells: Array[int] = []
 	for yy in range(floori(float(y) - ry - 1.0), ceili(float(y) + ry + 1.0)):
@@ -717,7 +717,7 @@ static func _layout_connection_edges(nodes: Array[Dictionary], width: int, rando
 			if direct < 24.0 and float(tree_distances[left][right]) > direct * 1.8:
 				alternatives.append([left, right])
 	_shuffle_values(alternatives, random)
-	var extra_limit := ceili(float(nodes.size()) * 0.45)
+	var extra_limit := ceili(float(nodes.size()) * 0.34)
 	for index in range(mini(extra_limit, alternatives.size())):
 		edges.append(alternatives[index])
 	return edges

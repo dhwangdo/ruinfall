@@ -80,8 +80,6 @@ static func _preview_defense_text(card: Dictionary, source: String, state: Dicti
 	BattleRules.sync_hand_stats(state)
 	var effect := str(card.get("effect", ""))
 	var base_value := int(FIXED_DEFENSE_VALUES.get(effect, card.get("value", 0)))
-	if effect == "dice_treasure_pouch" and bool(card.get("forged", card.get("upgraded", false))):
-		base_value = int(card.get("upgraded_value", base_value))
 	if not bool(card.get("grants_block", false)) and not FIXED_DEFENSE_VALUES.has(effect) and effect not in [
 		"defend", "scale_armor", "deflect", "star_guard",
 	]:

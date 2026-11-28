@@ -1380,23 +1380,32 @@ static func _resolve_card_attack_phase(next: Dictionary, card: Dictionary, effec
 		var all_in_total_damage := 0
 		var all_in_thorns := 0
 		var all_in_hits := 0
-		_load_enemy_aliases(next, selected_enemy_index)
+		var all_in_random := RandomNumberGenerator.new()
+		all_in_random.seed = int(next.get("battle_seed", 0)) + int(next.get("turn", 1)) * 104729 + int(card.get("id", 0)) * 7919
+		if next.has("all_in_random_state"):
+			all_in_random.state = int(next["all_in_random_state"])
 		for die_val in consumed_values:
 			for _repeat in range(hit_count):
-				if int(next.get("enemy_hp", 0)) <= 0:
+				var living_targets: Array[int] = []
+				for candidate_index in range(next.get("enemies", []).size()):
+					if int(next["enemies"][candidate_index].get("hp", 0)) > 0:
+						living_targets.append(candidate_index)
+				if living_targets.is_empty():
 					break
-				var hit_res := _execute_single_attack_hit(next, selected_enemy_index, die_val, play_view)
+				var target_index := living_targets[all_in_random.randi_range(0, living_targets.size() - 1)]
+				var hit_res := _execute_single_attack_hit(next, target_index, die_val, play_view)
 				all_in_total_damage += int(hit_res.get("damage", 0))
 				all_in_thorns += int(hit_res.get("thorns", 0))
 				all_in_hits += 1
+		next["all_in_random_state"] = all_in_random.state
 		_load_enemy_aliases(next, selected_enemy_index)
 		var all_in_suffix := " (%d회 공격)" % all_in_hits if all_in_hits > 1 else ""
-		next["message"] = "%s: 피해 %d%s" % [card.get("name", "카드"), all_in_total_damage, all_in_suffix]
+		next["message"] = "%s: 피해 %d%s · 무작위 대상" % [card.get("name", "카드"), all_in_total_damage, all_in_suffix]
 		return {"total_damage": all_in_total_damage, "thorn_damage_total": all_in_thorns}
 	var base_damage := _compute_card_base_damage(next, card, effect)
 	var dice_bonus_consumed := false
 	if effect == "dice_gamble_strike":
-		var gamble_res := DiceRules.consume_qualifying(next, 10)
+		var gamble_res := DiceRules.consume_qualifying(next, 8)
 		if bool(gamble_res.get("consumed", false)):
 			base_damage += 15
 			dice_bonus_consumed = true
@@ -1451,12 +1460,10 @@ static func _apply_card_defense_and_resistance(next: Dictionary, card: Dictionar
 	var defense := 0
 	if gains_block:
 		var base_block := int(card.get("value", 0))
-		if effect == "dice_treasure_pouch" and bool(card.get("forged", card.get("upgraded", false))):
-			base_block = int(card.get("upgraded_value", base_block))
-		elif effect == "dice_safety_net":
-			var safety_res := DiceRules.consume_qualifying(next, 8)
+		if effect == "dice_safety_net":
+			var safety_res := DiceRules.consume_qualifying(next, 5)
 			if bool(safety_res.get("consumed", false)):
-				base_block += 7
+				base_block += 6
 		defense = maxi(0, base_block + int(next.get("agility", 0)))
 		next["player_block"] = int(next.get("player_block", 0)) + defense
 		next["message"] += " · 방어 %d 획득" % defense
@@ -1661,15 +1668,23 @@ static func _apply_card_play_effect(next: Dictionary, card: Dictionary, card_id:
 		"diy":
 			next["message"] += " · 효과 없음"
 		"dice_throw":
-			DiceRules.gain_dice(next, 1)
-			next["message"] += " · 주사위 1개 획득"
+			DiceRules.gain_die(next, 10)
+			next["message"] += " · 10 주사위 획득"
 		"dice_treasure_pouch":
-			var pouch_dice := 2 if bool(card.get("forged", card.get("upgraded", false))) else 1
-			DiceRules.gain_dice(next, pouch_dice)
-			next["message"] += " · 주사위 %d개 획득" % pouch_dice
-		"dice_luck_test", "dice_bold_strike", "dice_daring_toss":
+			DiceRules.gain_die(next, 5)
+			DiceRules.gain_die(next, 15)
+			next["message"] += " · 5와 15 주사위 획득"
+		"dice_brass_die":
+			DiceRules.gain_die(next, 12)
+			next["message"] += " · 12 주사위 획득"
+		"dice_luck_test", "dice_daring_toss":
 			DiceRules.gain_dice(next, 2)
 			next["message"] += " · 주사위 2개 획득"
+		"dice_bold_strike":
+			DiceRules.gain_die(next, 8)
+			DiceRules.gain_die(next, 10)
+			DiceRules.gain_die(next, 15)
+			next["message"] += " · 8, 10, 15 주사위 획득"
 		"dice_cascade":
 			DiceRules.gain_dice(next, 3)
 			var dropped := DiceRules.discard_lowest(next)
@@ -1677,25 +1692,19 @@ static func _apply_card_play_effect(next: Dictionary, card: Dictionary, card_id:
 				next["message"] += " · 주사위 3개 획득 · 최저 주사위(%d) 버림" % int(dropped.get("effective", 0))
 			else:
 				next["message"] += " · 주사위 3개 획득"
-		"dice_spot_weakness":
-			var enemies_for_spot: Array = next.get("enemies", [])
-			var spot_target := clampi(int(next.get("target_enemy_index", 0)), 0, maxi(0, enemies_for_spot.size() - 1))
-			if spot_target < enemies_for_spot.size() and enemy_intends_to_attack(enemies_for_spot[spot_target]):
-				DiceRules.gain_dice(next, 2)
-				next["message"] += " · 주사위 2개 획득"
 		"dice_counter_roll":
 			var counter_res := DiceRules.consume_qualifying(next, 5)
 			if bool(counter_res.get("consumed", false)):
 				DiceRules.gain_dice(next, 1)
 				next["message"] += " · 주사위(%d) 소모 · 주사위 1개 획득" % int(counter_res.get("effective", 0))
 		"dice_lucky_punch":
-			var punch_res := DiceRules.consume_qualifying(next, 12)
+			var punch_res := DiceRules.consume_qualifying(next, 15)
 			if bool(punch_res.get("consumed", false)):
 				next["enemy_weak"] = int(next.get("enemy_weak", 0)) + 2
 				next["enemy_vulnerable"] = int(next.get("enemy_vulnerable", 0)) + 2
 				next["message"] += " · 주사위(%d) 소모 · 약화·취약 2 부여" % int(punch_res.get("effective", 0))
 		"dice_palm_reading":
-			var palm_res := DiceRules.consume_qualifying(next, 13)
+			var palm_res := DiceRules.consume_qualifying(next, 10)
 			if bool(palm_res.get("consumed", false)):
 				var avail := _available_draw_card_count(next)
 				next["pending_draws"] = mini(int(next.get("pending_draws", 0)) + 3, avail)
@@ -1724,24 +1733,25 @@ static func _apply_card_play_effect(next: Dictionary, card: Dictionary, card_id:
 				next["enemy_strength"] = int(next.get("enemy_strength", 0)) - 4
 				next["message"] += " · 주사위(%d) 소모 · 힘 4 감소" % int(spirit_res.get("effective", 0))
 		"dice_catastrophe":
-			var cat_res := DiceRules.consume_qualifying(next, 17)
+			var cat_res := DiceRules.consume_qualifying(next, 18)
 			if bool(cat_res.get("consumed", false)):
 				_save_enemy_aliases(next)
 				for enemy in next.get("enemies", []):
 					if int(enemy.get("hp", 0)) > 0:
-						enemy["weak"] = int(enemy.get("weak", 0)) + 2
-						enemy["vulnerable"] = int(enemy.get("vulnerable", 0)) + 2
+						enemy["weak"] = int(enemy.get("weak", 0)) + 3
+						enemy["vulnerable"] = int(enemy.get("vulnerable", 0)) + 3
 				_load_enemy_aliases(next)
-				next["message"] += " · 주사위(%d) 소모 · 모든 적 약화·취약 2 부여" % int(cat_res.get("effective", 0))
+				next["message"] += " · 주사위(%d) 소모 · 모든 적 약화·취약 3 부여" % int(cat_res.get("effective", 0))
 		"dice_critical":
-			var crit_res := DiceRules.consume_qualifying(next, 18)
+			var crit_res := DiceRules.consume_qualifying(next, 17)
 			if bool(crit_res.get("consumed", false)):
 				next["double_next_attack_damage"] = true
 				next["message"] += " · 주사위(%d) 소모 · 다음 공격 피해 2배" % int(crit_res.get("effective", 0))
 		"dice_discard_lowest":
-			var disc_res := DiceRules.discard_lowest(next)
-			if bool(disc_res.get("discarded", false)):
-				next["message"] += " · 최저 주사위(%d) 버림" % int(disc_res.get("effective", 0))
+			var discarded_all := DiceRules.consume_all(next)
+			if not discarded_all.is_empty():
+				next["stars"] = int(next.get("stars", 0)) + discarded_all.size()
+				next["message"] += " · 주사위 %d개 버림 · ★ %d 획득" % [discarded_all.size(), discarded_all.size()]
 		"dice_fusion":
 			var fuse_res := DiceRules.fuse_if_at_most_20(next)
 			if bool(fuse_res.get("fused", false)):
@@ -2544,16 +2554,14 @@ static func _spawn_enemy_minions(state: Dictionary) -> void:
 			continue
 		parent["summons_created"] = int(parent.get("summons_created", 0)) + EnemyCatalog.ROACH_SUMMON_COUNT
 		enemies[parent_index] = parent
-		var karma_stage := maxi(0, int(parent.get("karma_stage", 0)))
-		var summon_hp := floori(float(EnemyCatalog.ROACH_BASE_HP) * float(10 + karma_stage) / 10.0)
-		summon_hp = floori(float(summon_hp) * float(parent.get("summon_hp_multiplier", 1.0)))
+		var summon_hp := floori(float(EnemyCatalog.ROACH_BASE_HP) * float(parent.get("summon_hp_multiplier", 1.0)))
 		for _summon_index in EnemyCatalog.ROACH_SUMMON_COUNT:
 			enemies.append({
 				"id": next_id,
 				"name": "새끼 바퀴",
 				"hp": summon_hp,
 				"max_hp": summon_hp,
-				"strength": karma_stage,
+				"strength": 0,
 				"vulnerable": 0,
 				"weak": 0,
 				"physical_block": 0,

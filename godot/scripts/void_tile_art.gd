@@ -1,0 +1,1055 @@
+extends RefCounted
+class_name PortVoidTileArt
+
+const TILE_PX := 32
+const ATLAS_PAD := 1
+const ATLAS_STRIDE := TILE_PX + ATLAS_PAD * 2 # 34px padded slot -> 1px clamped border eliminates UV bleed
+const ATLAS_COLS := 30 # 30 * 34 = 1020 <= 1024px width
+const ATLAS_WIDTH := 1024
+const ATLAS_INIT_HEIGHT := 512 # 15 rows * 30 cols = 450 slots (~2 MB VRAM per region, max unique/region ~280)
+const FACE_H := 12 # 2.5D vertical front cliff height in pixels (y = 20..31 on south-facing walls)
+const FACE_TOP := TILE_PX - FACE_H # 20
+
+const FLOOR_BUCKET_VARIANTS := [7, 7, 7, 0, 0, 3, 3, 5, 5, 1, 1, 2, 2, 4, 4, 6]
+const FLOOR_TONE_SHIFTS := [0.0, -0.045, 0.035, -0.075]
+const FLOOR_OB_TONE_SHIFTS := [0.0, -0.008, 0.012, -0.012]
+
+# 8 asymmetric ancient masonry courses for 2.5D south-facing walls (varied stone widths, staggered joints, course heights).
+const WALL_UPPER_JOINTS := [
+	[9, 23],
+	[6, 17, 27],
+	[12, 25],
+	[5, 19],
+	[10, 21, 28],
+	[7, 22],
+	[14, 26],
+	[4, 15, 25],
+]
+const WALL_LOWER_JOINTS := [
+	[4, 15, 27],
+	[11, 22],
+	[6, 18, 29],
+	[12, 25],
+	[5, 15, 24],
+	[13, 27],
+	[8, 19],
+	[10, 21],
+]
+const WALL_COURSE_Y := [
+	[5, 6, 5],
+	[6, 5, 6, 5],
+	[4, 5, 6],
+	[6, 5, 5],
+	[5, 4, 6, 5],
+	[6, 6, 5],
+	[5, 6, 4],
+	[4, 5, 5, 6],
+]
+const WALL_TOP_NOTCHES := [
+	[6, 7, 21, 22],
+	[3, 14, 15, 26],
+	[10, 11, 24, 25],
+	[4, 5, 18, 28],
+	[8, 9, 19, 20, 29],
+	[5, 13, 22, 23],
+	[12, 13, 25, 26],
+	[3, 4, 15, 23, 24],
+]
+
+# 8 craggy, richly zigzagged fractured-bedrock silhouettes (32px wide, depth 3..11px):
+# high contrast between sharp notches (3-4px) & hanging crags (9-11px) with mixed angles (0°/1:2/45°/2:1/90°).
+const CHASM_DROP_PROFILES := [
+	[6, 7, 9, 10, 9, 7, 5, 4, 4, 6, 8, 8, 10, 11, 10, 8, 6, 6, 6, 4, 4, 7, 9, 9, 8, 6, 5, 6, 8, 9, 7, 6],
+	[8, 8, 4, 4, 6, 7, 5, 3, 4, 6, 7, 8, 10, 11, 10, 8, 5, 5, 7, 9, 9, 7, 6, 4, 5, 7, 8, 8, 6, 5, 7, 7],
+	[7, 9, 9, 7, 5, 4, 6, 8, 8, 8, 6, 4, 3, 5, 7, 9, 10, 9, 7, 7, 5, 4, 4, 6, 8, 10, 9, 7, 5, 6, 7, 6],
+	[7, 10, 11, 9, 5, 5, 7, 8, 8, 6, 6, 8, 9, 8, 7, 5, 3, 4, 6, 6, 8, 10, 10, 8, 5, 4, 6, 9, 9, 7, 5, 6],
+	[6, 4, 4, 6, 7, 6, 4, 5, 8, 9, 9, 6, 6, 8, 10, 11, 10, 7, 5, 5, 7, 8, 7, 4, 4, 6, 8, 7, 5, 5, 7, 7],
+	[7, 8, 10, 10, 8, 5, 4, 6, 7, 5, 3, 4, 7, 8, 8, 6, 5, 7, 9, 11, 11, 9, 6, 4, 4, 7, 8, 6, 5, 7, 8, 7],
+	[8, 10, 10, 8, 6, 4, 4, 6, 6, 4, 3, 5, 7, 6, 5, 5, 8, 9, 10, 9, 7, 5, 5, 8, 9, 8, 6, 4, 6, 7, 7, 6],
+	[6, 5, 7, 8, 6, 4, 4, 7, 9, 8, 6, 5, 3, 5, 7, 7, 5, 4, 6, 9, 10, 9, 7, 5, 6, 8, 8, 6, 4, 5, 7, 6],
+]
+# Primary long splits (3 variants) & mid-branching/forked cracks (3 variants); 2 variants have short cracks only.
+const CHASM_DEEP_SPLITS := [
+	# v0: downward fork splitting midway into left & right branches inside the 10-11px crag
+	[[12, 0], [12, 1], [12, 2], [11, 3], [11, 4], [10, 5], [13, 3], [14, 4], [14, 5]],
+	# v1: single long crooked split down the deep crag
+	[[13, 0], [13, 1], [13, 2], [14, 3], [14, 4], [14, 5], [13, 6], [13, 7]],
+	# v2: short cracks only
+	[],
+	# v3: asymmetric upward fork rising inside the 10px crag
+	[[22, 8], [22, 7], [22, 6], [22, 5], [21, 4], [21, 3], [23, 4], [23, 3], [24, 2]],
+	# v4: single long crooked split down the 11px peak
+	[[15, 0], [15, 1], [15, 2], [16, 3], [16, 4], [15, 5], [15, 6], [15, 7]],
+	# v5: deep rock crack branching sideways midway into a left fracture arm
+	[[20, 1], [20, 2], [20, 3], [20, 4], [20, 5], [21, 6], [21, 7], [19, 4], [18, 5], [17, 5]],
+	# v6: single long crooked split down the 10px crag
+	[[18, 0], [18, 1], [19, 2], [19, 3], [19, 4], [18, 5], [18, 6]],
+	# v7: short cracks only
+	[],
+]
+# Short crisp cracks (2-3px: top notches, bottom-up chips, mid-body fractures) across all 8 variants.
+const CHASM_SHORT_CRACKS := [
+	[[3, 5], [3, 6], [4, 7], [22, 1], [22, 2], [23, 3], [28, 4], [29, 5]],
+	[[2, 0], [2, 1], [2, 2], [19, 4], [20, 5], [20, 6], [26, 2], [27, 3]],
+	[[8, 1], [8, 2], [9, 3], [16, 5], [16, 6], [15, 7], [25, 2], [25, 3], [26, 4]],
+	[[2, 1], [2, 2], [3, 3], [12, 4], [12, 5], [13, 6], [28, 3], [28, 4]],
+	[[9, 2], [9, 3], [10, 4], [21, 4], [21, 5], [22, 5], [26, 1], [26, 2]],
+	[[3, 2], [3, 3], [2, 4], [13, 3], [14, 4], [26, 2], [26, 3]],
+	[[2, 3], [2, 4], [3, 5], [12, 1], [12, 2], [24, 4], [24, 5], [25, 6]],
+	[[8, 1], [8, 2], [9, 3], [20, 4], [20, 5], [21, 6], [26, 2], [26, 3], [25, 4]],
+]
+
+# Shattered Pixel Dungeon-inspired 4-tier elevation palettes:
+# - Wall top/face: PALE BRIGHT stone (highest elevation, catches overhead light -> unmistakable vs chasm)
+# - Floor slab:    MID-TONE rich biome stone (vivid region identity + high pop for white cards, gold & sprites)
+# - Chasm abyss:   DEEP DARK tinted pit (drops below floor with ragged underbelly under BOTH floors & walls)
+# - Void/Unseen:   PITCH BLACK (#050608)
+const REGION_PALETTES := [
+	# Region 0 (Entrance Limestone)
+	{
+		"ink": Color("#090a0c"), "chasm": Color("#141519"),
+		"floor": Color("#696762"), "floor_dark": Color("#464541"), "floor_hi": Color("#7d7a74"),
+		"wall_face": Color("#99958d"), "wall_top": Color("#c2beb4"), "wall_hi": Color("#dcd8ce"),
+	},
+	# Region 1 (Overgrown Moss Ruin)
+	{
+		"ink": Color("#070c09"), "chasm": Color("#0f1712"),
+		"floor": Color("#556957"), "floor_dark": Color("#364538"), "floor_hi": Color("#6a806c"),
+		"wall_face": Color("#92a492"), "wall_top": Color("#b9cbb7"), "wall_hi": Color("#d5e3d3"),
+	},
+	# Region 2 (Pale Forged Iron — cool blued steel, distinctly steelier than R4 glacier ice)
+	{
+		"ink": Color("#080a0e"), "chasm": Color("#0f141c"),
+		"floor": Color("#5d6a7a"), "floor_dark": Color("#3b4552"), "floor_hi": Color("#758496"),
+		"wall_face": Color("#99a7b8"), "wall_top": Color("#c4d1e0"), "wall_hi": Color("#dfe9f5"),
+	},
+	# Region 3 (Weathered Sandstone Temple)
+	{
+		"ink": Color("#100b06"), "chasm": Color("#18130c"),
+		"floor": Color("#7c6848"), "floor_dark": Color("#52432c"), "floor_hi": Color("#917b58"),
+		"wall_face": Color("#b8a17c"), "wall_top": Color("#d8c49f"), "wall_hi": Color("#ecdbbc"),
+	},
+	# Region 4 (Frozen Citadel — vivid glacier turquoise-cyan)
+	{
+		"ink": Color("#050c0e"), "chasm": Color("#0a191e"),
+		"floor": Color("#3d727c"), "floor_dark": Color("#234952"), "floor_hi": Color("#548f9a"),
+		"wall_face": Color("#81b9c2"), "wall_top": Color("#b0e2e8"), "wall_hi": Color("#d5f5f8"),
+	},
+	# Region 5 (Ashen Caldera Ruin)
+	{
+		"ink": Color("#110907"), "chasm": Color("#1a100d"),
+		"floor": Color("#775347"), "floor_dark": Color("#4f342b"), "floor_hi": Color("#8e6659"),
+		"wall_face": Color("#b58e81"), "wall_top": Color("#d6b4a7"), "wall_hi": Color("#ead0c5"),
+	},
+	# Region 6 (Twilight Sanctum)
+	{
+		"ink": Color("#0b0811"), "chasm": Color("#120e1a"),
+		"floor": Color("#625275"), "floor_dark": Color("#403350"), "floor_hi": Color("#78668d"),
+		"wall_face": Color("#9f8eb3"), "wall_top": Color("#c4b5d6"), "wall_hi": Color("#ddd2ed"),
+	},
+	# Region 7 (Abyssal Void — true pitch-black obsidian tiles framed by stark bone-silver walls)
+	{
+		"ink": Color("#010102"), "chasm": Color("#020204"),
+		"floor": Color("#060709"), "floor_dark": Color("#020203"), "floor_hi": Color("#1d202b"),
+		"wall_face": Color("#9ea4b2"), "wall_top": Color("#d4d8e2"), "wall_hi": Color("#eff2f9"),
+	},
+]
+
+static var _floor_cache: Dictionary = {}
+static var _floor_shadow_cache: Dictionary = {}
+static var _wall_cache: Dictionary = {}
+static var _chasm_cache: Dictionary = {}
+static var _chasm_ledge_overlay_cache: Dictionary = {}
+static var _special_cache: Dictionary = {}
+static var _fog_feather_cache: Dictionary = {}
+static var _region_atlases: Dictionary = {}
+static var _wall_template_cache: Dictionary = {}
+static var _wall_pal_bytes_cache: Dictionary = {}
+
+
+static func palette_for(region_index: int) -> Dictionary:
+	var idx := region_index if region_index >= 0 and region_index < REGION_PALETTES.size() else 0
+	return REGION_PALETTES[idx]
+
+
+static func void_background_color() -> Color:
+	return Color("#050608")
+
+
+static func _pos_hash(position: Vector2i, salt: int = 0) -> int:
+	var h := (((position.x + salt * 13) * 0x45d9f3b) & 0xffffffff) ^ (((position.y - salt * 29) * 0x119de1f3) & 0xffffffff)
+	h = ((h ^ (h >> 16)) * 0x45d9f3b) & 0xffffffff
+	return h ^ (h >> 16)
+
+
+static func _canonical_wall_mask(floor_mask_8bit: int) -> int:
+	var mask := floor_mask_8bit & 255
+	# A diagonal neighbor can never shrink the Chebyshev distance d when either adjacent cardinal bit is already set.
+	if (mask & 3) != 0:
+		mask &= ~16 # N or E makes NE redundant
+	if (mask & 6) != 0:
+		mask &= ~32 # E or S makes SE redundant
+	if (mask & 12) != 0:
+		mask &= ~64 # S or W makes SW redundant
+	if (mask & 9) != 0:
+		mask &= ~128 # W or N makes NW redundant
+	return mask
+
+
+static func _canonical_chasm_mask(edge_mask: int) -> int:
+	# Chasms render pure abyss except for the organic broken rock drop-off beneath north floor/rock ledges.
+	return 1 if (edge_mask & 17) != 0 else 0
+
+
+# --- Per-Region Padded Single-Texture Atlas (1 OpenGL draw call per entire region!) ---
+
+static func _get_or_create_atlas(pal_idx: int) -> Dictionary:
+	if _region_atlases.has(pal_idx):
+		return _region_atlases[pal_idx]
+	var img := Image.create(ATLAS_WIDTH, ATLAS_INIT_HEIGHT, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.0, 0.0, 0.0, 0.0))
+	var atlas: Dictionary = {
+		"image": img,
+		"texture": null,
+		"slots": {},
+		"count": 0,
+		"height": ATLAS_INIT_HEIGHT,
+		"dirty": false,
+		"size_changed": true,
+	}
+	_region_atlases[pal_idx] = atlas
+	return atlas
+
+
+static func _pack_tile_into_atlas(pal_idx: int, slot_key: int, tile_img: Image) -> Rect2:
+	var atlas := _get_or_create_atlas(pal_idx)
+	var slots: Dictionary = atlas["slots"]
+	if slots.has(slot_key):
+		return slots[slot_key]
+	var idx: int = int(atlas["count"])
+	var col := idx % ATLAS_COLS
+	var row := idx / ATLAS_COLS
+	var needed_h := (row + 1) * ATLAS_STRIDE
+	var cur_h: int = int(atlas["height"])
+	var img: Image = atlas["image"]
+	if needed_h > cur_h:
+		var next_h := cur_h * 2
+		while next_h < needed_h:
+			next_h *= 2
+		var expanded := Image.create(ATLAS_WIDTH, next_h, false, Image.FORMAT_RGBA8)
+		expanded.fill(Color(0.0, 0.0, 0.0, 0.0))
+		expanded.blit_rect(img, Rect2i(0, 0, ATLAS_WIDTH, cur_h), Vector2i.ZERO)
+		img = expanded
+		atlas["image"] = img
+		atlas["height"] = next_h
+		atlas["size_changed"] = true
+	var sx := col * ATLAS_STRIDE + ATLAS_PAD
+	var sy := row * ATLAS_STRIDE + ATLAS_PAD
+	img.blit_rect(tile_img, Rect2i(0, 0, TILE_PX, TILE_PX), Vector2i(sx, sy))
+	# Extrude 1px edge border into the padding gutter to guarantee zero UV bleeding at any scale.
+	img.blit_rect(tile_img, Rect2i(0, 0, TILE_PX, 1), Vector2i(sx, sy - 1))
+	img.blit_rect(tile_img, Rect2i(0, TILE_PX - 1, TILE_PX, 1), Vector2i(sx, sy + TILE_PX))
+	img.blit_rect(tile_img, Rect2i(0, 0, 1, TILE_PX), Vector2i(sx - 1, sy))
+	img.blit_rect(tile_img, Rect2i(TILE_PX - 1, 0, 1, TILE_PX), Vector2i(sx + TILE_PX, sy))
+	img.set_pixel(sx - 1, sy - 1, tile_img.get_pixel(0, 0))
+	img.set_pixel(sx + TILE_PX, sy - 1, tile_img.get_pixel(TILE_PX - 1, 0))
+	img.set_pixel(sx - 1, sy + TILE_PX, tile_img.get_pixel(0, TILE_PX - 1))
+	img.set_pixel(sx + TILE_PX, sy + TILE_PX, tile_img.get_pixel(TILE_PX - 1, TILE_PX - 1))
+	var rect := Rect2(float(sx), float(sy), float(TILE_PX), float(TILE_PX))
+	slots[slot_key] = rect
+	atlas["count"] = idx + 1
+	atlas["dirty"] = true
+	return rect
+
+
+static func flush_region_atlas(region_index: int) -> ImageTexture:
+	var pal_idx := region_index if region_index >= 0 and region_index < REGION_PALETTES.size() else 0
+	var atlas := _get_or_create_atlas(pal_idx)
+	var tex: ImageTexture = atlas["texture"]
+	if tex == null or bool(atlas["size_changed"]):
+		tex = ImageTexture.create_from_image(atlas["image"])
+		atlas["texture"] = tex
+		atlas["dirty"] = false
+		atlas["size_changed"] = false
+	elif bool(atlas["dirty"]):
+		tex.update(atlas["image"])
+		atlas["dirty"] = false
+	return tex
+
+
+static func get_region_atlas_texture(region_index: int) -> ImageTexture:
+	return flush_region_atlas(region_index)
+
+
+static func get_floor_atlas_rect(region_index: int, position: Vector2i = Vector2i.ZERO) -> Rect2:
+	var pal_idx := region_index if region_index >= 0 and region_index < REGION_PALETTES.size() else 0
+	var h := _pos_hash(position, 1)
+	var variant: int = int(FLOOR_BUCKET_VARIANTS[h & 15])
+	var tone_idx := (h >> 4) & 3
+	var slot_key := 0x10000 | (variant << 2) | tone_idx
+	var atlas := _get_or_create_atlas(pal_idx)
+	var slots: Dictionary = atlas["slots"]
+	if slots.has(slot_key):
+		return slots[slot_key]
+	var img := _build_floor_image(pal_idx, variant, tone_idx)
+	return _pack_tile_into_atlas(pal_idx, slot_key, img)
+
+
+static func get_floor_shadow_atlas_rect(region_index: int, wall_mask_4bit: int) -> Rect2:
+	var mask := wall_mask_4bit & 15
+	if mask == 0:
+		return Rect2()
+	var pal_idx := region_index if region_index >= 0 and region_index < REGION_PALETTES.size() else 0
+	var slot_key := 0x20000 | mask
+	var atlas := _get_or_create_atlas(pal_idx)
+	var slots: Dictionary = atlas["slots"]
+	if slots.has(slot_key):
+		return slots[slot_key]
+	var img := _build_floor_shadow_image(pal_idx, mask)
+	return _pack_tile_into_atlas(pal_idx, slot_key, img)
+
+
+static func _wall_variant_for(mask: int, position: Vector2i) -> int:
+	if mask == 0:
+		return 0
+	var h := _pos_hash(position, 2)
+	if mask == 4:
+		return h & 7 # 8 distinct organic stone masonry faces on straight south walls
+	if (mask & 4) != 0:
+		return h & 3 # 4 distinct faces on corner/pillar south walls
+	if mask == 1 or mask == 2 or mask == 8:
+		return h & 3 # 4 distinct rim wear patterns on straight N/E/W walls
+	return h & 1
+
+
+static func get_wall_atlas_rect(region_index: int, floor_mask_8bit: int, position: Vector2i = Vector2i.ZERO) -> Rect2:
+	var mask := _canonical_wall_mask(floor_mask_8bit)
+	if mask == 0:
+		return Rect2()
+	var pal_idx := region_index if region_index >= 0 and region_index < REGION_PALETTES.size() else 0
+	var variant := _wall_variant_for(mask, position)
+	var slot_key := 0x30000 | (variant << 8) | mask
+	var atlas := _get_or_create_atlas(pal_idx)
+	var slots: Dictionary = atlas["slots"]
+	if slots.has(slot_key):
+		return slots[slot_key]
+	var img := _build_wall_image(pal_idx, mask, variant)
+	return _pack_tile_into_atlas(pal_idx, slot_key, img)
+
+
+static func get_chasm_atlas_rect(region_index: int, edge_mask_9bit: int, position: Vector2i = Vector2i.ZERO) -> Rect2:
+	var mask := _canonical_chasm_mask(edge_mask_9bit)
+	var pal_idx := region_index if region_index >= 0 and region_index < REGION_PALETTES.size() else 0
+	var variant := (_pos_hash(position, 3) & 7) if (mask & 1) != 0 else 0
+	var slot_key := 0x40000 | (variant << 8) | mask
+	var atlas := _get_or_create_atlas(pal_idx)
+	var slots: Dictionary = atlas["slots"]
+	if slots.has(slot_key):
+		return slots[slot_key]
+	var img := _build_chasm_image(pal_idx, mask, variant)
+	return _pack_tile_into_atlas(pal_idx, slot_key, img)
+
+
+static func get_special_atlas_rect(region_index: int, kind: String) -> Rect2:
+	var pal_idx := region_index if region_index >= 0 and region_index < REGION_PALETTES.size() else 0
+	var kind_id := 0
+	if kind == "choice_altar":
+		kind_id = 1
+	elif kind == "safe_area":
+		kind_id = 2
+	elif kind == "enemy_tile":
+		kind_id = 3
+	else:
+		kind_id = 4
+	var slot_key := 0x50000 | kind_id
+	var atlas := _get_or_create_atlas(pal_idx)
+	var slots: Dictionary = atlas["slots"]
+	if slots.has(slot_key):
+		return slots[slot_key]
+	var img := _build_special_tile_image(pal_idx, kind)
+	return _pack_tile_into_atlas(pal_idx, slot_key, img)
+
+
+# --- Standalone Texture Accessors (backward compatible for time room & unit tests) ---
+
+static func get_floor_texture(region_index: int, position: Vector2i = Vector2i.ZERO) -> ImageTexture:
+	var pal_idx := region_index if region_index >= 0 and region_index < REGION_PALETTES.size() else 0
+	var h := _pos_hash(position, 1)
+	var variant: int = int(FLOOR_BUCKET_VARIANTS[h & 15])
+	var tone_idx := (h >> 4) & 3
+	var key := (pal_idx << 5) | (variant << 2) | tone_idx
+	if _floor_cache.has(key):
+		return _floor_cache[key]
+	var tex := ImageTexture.create_from_image(_build_floor_image(pal_idx, variant, tone_idx))
+	_floor_cache[key] = tex
+	return tex
+
+
+static func get_floor_shadow_texture(region_index: int, wall_mask_4bit: int) -> ImageTexture:
+	var mask := wall_mask_4bit & 15
+	if mask == 0:
+		return null
+	var pal_idx := region_index if region_index >= 0 and region_index < REGION_PALETTES.size() else 0
+	var key := pal_idx * 16 + mask
+	if _floor_shadow_cache.has(key):
+		return _floor_shadow_cache[key]
+	var tex := ImageTexture.create_from_image(_build_floor_shadow_image(pal_idx, mask))
+	_floor_shadow_cache[key] = tex
+	return tex
+
+
+static func get_wall_texture(region_index: int, floor_mask_8bit: int, position: Vector2i = Vector2i.ZERO) -> ImageTexture:
+	var mask := _canonical_wall_mask(floor_mask_8bit)
+	var pal_idx := region_index if region_index >= 0 and region_index < REGION_PALETTES.size() else 0
+	var variant := _wall_variant_for(mask, position)
+	var key := (pal_idx << 11) | (variant << 8) | mask
+	if _wall_cache.has(key):
+		return _wall_cache[key]
+	var tex := ImageTexture.create_from_image(_build_wall_image(pal_idx, mask, variant))
+	_wall_cache[key] = tex
+	return tex
+
+
+static func get_chasm_texture(region_index: int, edge_mask_9bit: int, position: Vector2i = Vector2i.ZERO) -> ImageTexture:
+	var mask := _canonical_chasm_mask(edge_mask_9bit)
+	var pal_idx := region_index if region_index >= 0 and region_index < REGION_PALETTES.size() else 0
+	var variant := (_pos_hash(position, 3) & 7) if (mask & 1) != 0 else 0
+	var key := (pal_idx << 11) | (variant << 8) | mask
+	if _chasm_cache.has(key):
+		return _chasm_cache[key]
+	var tex := ImageTexture.create_from_image(_build_chasm_image(pal_idx, mask, variant))
+	_chasm_cache[key] = tex
+	return tex
+
+
+static func get_chasm_ledge_overlay_texture(region_index: int, position: Vector2i = Vector2i.ZERO) -> ImageTexture:
+	# Transparent-backed broken rock overhang for floating chasm drop-offs (e.g. Time Room bottom edge over cosmos).
+	var pal_idx := region_index if region_index >= 0 and region_index < REGION_PALETTES.size() else 0
+	var variant := _pos_hash(position, 3) & 7
+	var key := (pal_idx << 4) | variant
+	if _chasm_ledge_overlay_cache.has(key):
+		return _chasm_ledge_overlay_cache[key]
+	var tex := ImageTexture.create_from_image(_build_chasm_image(pal_idx, 1, variant, true))
+	_chasm_ledge_overlay_cache[key] = tex
+	return tex
+
+
+static func get_special_tile_texture(region_index: int, kind: String) -> ImageTexture:
+	var pal_idx := region_index if region_index >= 0 and region_index < REGION_PALETTES.size() else 0
+	var key := "%d:%s" % [pal_idx, kind]
+	if _special_cache.has(key):
+		return _special_cache[key]
+	var tex := ImageTexture.create_from_image(_build_special_tile_image(pal_idx, kind))
+	_special_cache[key] = tex
+	return tex
+
+
+# --- Core Image Builders (shared by both Atlas and Standalone APIs) ---
+
+static func _build_floor_image(pal_idx: int, variant: int, tone_idx: int) -> Image:
+	var pal: Dictionary = REGION_PALETTES[pal_idx]
+	var floor_base: Color = pal["floor"]
+	var floor_dark: Color = pal["floor_dark"]
+	var floor_hi: Color = pal["floor_hi"]
+
+	var is_obsidian := floor_base.get_luminance() < 0.18
+	var tone_shift: float = float(FLOOR_TONE_SHIFTS[tone_idx])
+	var slab := floor_base.darkened(-tone_shift) if tone_shift < 0.0 else floor_base.lightened(tone_shift)
+	if is_obsidian:
+		var ob_tone: float = float(FLOOR_OB_TONE_SHIFTS[tone_idx])
+		slab = floor_base.darkened(-ob_tone) if ob_tone < 0.0 else floor_base.lightened(ob_tone)
+	var grid_col := Color("#1a1d26") if is_obsidian else floor_dark.lerp(slab, 0.25)
+	var worn_grid := Color("#101218") if is_obsidian else floor_dark.lerp(slab, 0.58)
+	var hi_col := Color("#11131a") if is_obsidian else floor_hi.lerp(slab, 0.35)
+	var crack_col := Color("#010102") if is_obsidian else floor_dark.darkened(0.18)
+	var scuff_col := Color("#12141c") if is_obsidian else floor_dark.lerp(slab, 0.45)
+	var chip_col := Color("#191c25") if is_obsidian else floor_dark.lerp(slab, 0.20)
+
+	var img := Image.create(TILE_PX, TILE_PX, false, Image.FORMAT_RGBA8)
+	img.fill(slab)
+
+	for i in range(TILE_PX - 1):
+		if ((i + variant * 5) % 13) != 0:
+			img.set_pixel(i, 0, hi_col)
+		if ((i + variant * 7) % 11) != 0:
+			img.set_pixel(0, i, hi_col)
+
+	for i in range(TILE_PX):
+		var right_mod := (i + variant * 3) % 15
+		var bot_mod := (i + variant * 5) % 17
+		img.set_pixel(TILE_PX - 1, i, worn_grid if (right_mod == 6 or right_mod == 7) else grid_col)
+		img.set_pixel(i, TILE_PX - 1, worn_grid if (bot_mod == 9 or bot_mod == 10) else grid_col)
+	img.set_pixel(TILE_PX - 1, TILE_PX - 1, chip_col)
+
+	match variant:
+		0:
+			img.set_pixel(29, 30, scuff_col)
+			img.set_pixel(30, 29, scuff_col)
+			img.set_pixel(30, 30, chip_col)
+		1:
+			img.set_pixel(6, 0, scuff_col)
+			img.set_pixel(6, 1, crack_col)
+			img.set_pixel(7, 2, crack_col)
+			img.set_pixel(7, 3, scuff_col)
+			img.set_pixel(8, 4, scuff_col)
+			img.set_pixel(9, 4, scuff_col)
+			img.set_pixel(10, 5, scuff_col)
+		2:
+			img.set_pixel(4, 24, scuff_col)
+			img.set_pixel(5, 25, crack_col)
+			img.set_pixel(6, 25, scuff_col)
+			img.set_pixel(7, 26, crack_col)
+			img.set_pixel(8, 27, scuff_col)
+			img.set_pixel(8, 28, scuff_col)
+			img.set_pixel(11, 28, chip_col)
+		3:
+			img.set_pixel(21, 7, scuff_col)
+			img.set_pixel(22, 7, chip_col)
+			img.set_pixel(22, 8, scuff_col)
+			img.set_pixel(23, 8, scuff_col)
+			img.set_pixel(19, 10, scuff_col)
+			img.set_pixel(24, 5, scuff_col)
+		4:
+			img.set_pixel(25, 0, scuff_col)
+			img.set_pixel(25, 1, scuff_col)
+			img.set_pixel(26, 2, crack_col)
+			img.set_pixel(27, 3, crack_col)
+			img.set_pixel(28, 3, scuff_col)
+			img.set_pixel(29, 4, scuff_col)
+			img.set_pixel(30, 5, scuff_col)
+		5:
+			var pit_col := slab.darkened(0.08)
+			for y in range(13, 17):
+				for x in range(11, 16):
+					if (x == 11 and y == 13) or (x == 15 and y == 16):
+						continue
+					img.set_pixel(x, y, pit_col)
+			img.set_pixel(2, 2, scuff_col)
+			img.set_pixel(3, 2, chip_col)
+		6:
+			img.set_pixel(18, 30, scuff_col)
+			img.set_pixel(18, 29, crack_col)
+			img.set_pixel(17, 28, crack_col)
+			img.set_pixel(17, 27, scuff_col)
+			img.set_pixel(16, 26, scuff_col)
+			img.set_pixel(19, 27, scuff_col)
+			img.set_pixel(20, 26, scuff_col)
+		7:
+			img.set_pixel(14, 30, scuff_col)
+			img.set_pixel(15, 30, chip_col)
+			img.set_pixel(30, 12, scuff_col)
+
+	return img
+
+
+static func _build_floor_shadow_image(pal_idx: int, mask: int) -> Image:
+	var pal: Dictionary = REGION_PALETTES[pal_idx]
+	var ink: Color = pal["ink"]
+
+	var img := Image.create(TILE_PX, TILE_PX, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.0, 0.0, 0.0, 0.0))
+
+	var wall_n := (mask & 1) != 0
+	var wall_e := (mask & 2) != 0
+	var wall_s := (mask & 4) != 0
+	var wall_w := (mask & 8) != 0
+
+	if wall_n:
+		var s0 := Color(ink.r, ink.g, ink.b, 0.52)
+		var s1 := Color(ink.r, ink.g, ink.b, 0.34)
+		var s2 := Color(ink.r, ink.g, ink.b, 0.18)
+		var s3 := Color(ink.r, ink.g, ink.b, 0.12)
+		for x in range(TILE_PX):
+			img.set_pixel(x, 0, s0)
+			img.set_pixel(x, 1, s1)
+			img.set_pixel(x, 2, s2)
+			if ((x * 7 + 3) % 11) < 4:
+				img.set_pixel(x, 3, s3)
+	if wall_w:
+		var sw0 := Color(ink.r, ink.g, ink.b, 0.34)
+		var sw1 := Color(ink.r, ink.g, ink.b, 0.16)
+		for y in range(TILE_PX):
+			if img.get_pixel(0, y).a < sw0.a:
+				img.set_pixel(0, y, sw0)
+			if img.get_pixel(1, y).a < sw1.a:
+				img.set_pixel(1, y, sw1)
+	if wall_e:
+		var se := Color(ink.r, ink.g, ink.b, 0.24)
+		for y in range(TILE_PX):
+			if img.get_pixel(TILE_PX - 1, y).a < se.a:
+				img.set_pixel(TILE_PX - 1, y, se)
+	if wall_s:
+		var ss := Color(ink.r, ink.g, ink.b, 0.32)
+		for x in range(TILE_PX):
+			img.set_pixel(x, TILE_PX - 1, ss)
+	if wall_n and wall_w:
+		img.set_pixel(0, 0, Color(ink.r, ink.g, ink.b, 0.64))
+		img.set_pixel(1, 0, Color(ink.r, ink.g, ink.b, 0.50))
+		img.set_pixel(0, 1, Color(ink.r, ink.g, ink.b, 0.48))
+
+	return img
+
+
+static func _wall_palette_bytes(pal_idx: int) -> PackedByteArray:
+	if _wall_pal_bytes_cache.has(pal_idx):
+		return _wall_pal_bytes_cache[pal_idx]
+	var pal: Dictionary = REGION_PALETTES[pal_idx]
+	var ink: Color = pal["ink"]
+	var wall_face: Color = pal["wall_face"]
+	var wall_top: Color = pal["wall_top"]
+	var wall_hi: Color = pal["wall_hi"]
+	var cols: Array[Color] = [
+		Color(0.0, 0.0, 0.0, 0.0),         # 0: clear
+		ink,                                # 1: ink
+		wall_face.darkened(0.32),           # 2: rim_dark
+		wall_top,                           # 3: wall_top
+		wall_hi,                            # 4: wall_hi
+		wall_top.darkened(0.14),            # 5: rim_worn
+		wall_face,                          # 6: wall_face
+		wall_top.lerp(wall_hi, 0.35),       # 7: face_hi
+		wall_face.lerp(wall_top, 0.32),     # 8: face_mid_hi
+		wall_face.darkened(0.28),           # 9: face_crag
+		wall_face.darkened(0.52),           # 10: face_deep
+	]
+	var bytes := PackedByteArray()
+	bytes.resize(cols.size() * 4)
+	for i in range(cols.size()):
+		var c: Color = cols[i]
+		bytes[i * 4] = c.r8
+		bytes[i * 4 + 1] = c.g8
+		bytes[i * 4 + 2] = c.b8
+		bytes[i * 4 + 3] = c.a8
+	_wall_pal_bytes_cache[pal_idx] = bytes
+	return bytes
+
+
+static func _get_wall_template(mask: int, variant: int) -> PackedInt32Array:
+	# Region-independent sparse pixel template: each entry packs (pixel_byte_offset << 4) | color_id.
+	var tkey := (variant << 8) | mask
+	if _wall_template_cache.has(tkey):
+		return _wall_template_cache[tkey]
+	var entries := PackedInt32Array()
+	if mask == 0:
+		_wall_template_cache[tkey] = entries
+		return entries
+	var fl_n := (mask & 1) != 0
+	var fl_e := (mask & 2) != 0
+	var fl_s := (mask & 4) != 0
+	var fl_w := (mask & 8) != 0
+	var fl_ne := (mask & 16) != 0
+	var fl_se := (mask & 32) != 0
+	var fl_sw := (mask & 64) != 0
+	var fl_nw := (mask & 128) != 0
+
+	if fl_s:
+		var notches: Array = WALL_TOP_NOTCHES[variant & 7]
+		for y in range(FACE_TOP, TILE_PX):
+			var fy := y - FACE_TOP
+			var row_off := y * TILE_PX * 4
+			for x in range(TILE_PX):
+				var cid := 6
+				if fy == FACE_H - 1:
+					cid = 1
+				elif (fl_w and x == 0) or (fl_e and x == TILE_PX - 1):
+					cid = 1
+				elif fy == 0:
+					var top_break := (((x * 19 + variant * 37) ^ (x * 7)) & 31) == 0
+					cid = 1 if top_break else 2
+				elif fy == 1:
+					var chipped := notches.has(x)
+					var soft_wear := (((x * 13 + variant * 29) ^ (x * 5)) & 15) == 3
+					cid = 9 if chipped else (6 if soft_wear else 7)
+				elif fy == FACE_H - 2:
+					var rb := ((x * 23 + variant * 41) ^ (x * 11 + variant * 3)) & 31
+					cid = 8 if rb < 5 else (9 if rb < 14 else 10)
+				else:
+					cid = _ruin_cliff_cid(x, fy, variant)
+				entries.append(((row_off + x * 4) << 4) | cid)
+
+	var rim_y_end := FACE_TOP if fl_s else TILE_PX
+	for y in range(rim_y_end):
+		if not fl_e and not fl_w:
+			var row_near := false
+			if (fl_n or fl_ne or fl_nw) and y < 6:
+				row_near = true
+			elif (fl_s or fl_se or fl_sw) and (FACE_TOP - y) <= 6:
+				row_near = true
+			if not row_near:
+				continue
+		var row_off := y * TILE_PX * 4
+		for x in range(TILE_PX):
+			var d := 999
+			if fl_s:
+				d = mini(d, FACE_TOP - y)
+			if fl_n:
+				d = mini(d, y + 1)
+			if fl_e:
+				d = mini(d, TILE_PX - x)
+			if fl_w:
+				d = mini(d, x + 1)
+			if fl_se:
+				var se_y := FACE_TOP - y
+				d = mini(d, maxi(TILE_PX - x, se_y if se_y > 0 else 0))
+			if fl_sw:
+				var sw_y := FACE_TOP - y
+				d = mini(d, maxi(x + 1, sw_y if sw_y > 0 else 0))
+			if fl_ne:
+				d = mini(d, maxi(TILE_PX - x, y + 1))
+			if fl_nw:
+				d = mini(d, maxi(x + 1, y + 1))
+			if d > 6:
+				continue
+			var rh := ((x * 29 + y * 47 + variant * 71) ^ (x * 13 + y * 7 + variant * 19)) & 63
+			var cid := 0
+			if d == 1:
+				cid = 1
+			elif d == 2:
+				cid = 2
+			elif d == 3:
+				cid = 3 if rh < 11 else 4
+			elif d == 4 or d == 5:
+				if rh < 5:
+					cid = 5
+				elif d == 4 and (rh == 17 or rh == 38):
+					cid = 4
+				elif d == 5 and rh == 52:
+					cid = 5
+				else:
+					cid = 3
+			else:
+				# Irregular weathered outer edge breaks (non-periodic across tiles).
+				cid = 1 if rh < 7 else 2
+			entries.append(((row_off + x * 4) << 4) | cid)
+
+	_wall_template_cache[tkey] = entries
+	return entries
+
+
+static func _build_wall_image(pal_idx: int, mask: int, variant: int) -> Image:
+	var bytes := PackedByteArray()
+	bytes.resize(TILE_PX * TILE_PX * 4)
+	if mask == 0:
+		return Image.create_from_data(TILE_PX, TILE_PX, false, Image.FORMAT_RGBA8, bytes)
+	var pal_bytes := _wall_palette_bytes(pal_idx)
+	var tmpl := _get_wall_template(mask, variant)
+	for packed in tmpl:
+		var cid := packed & 15
+		var off := packed >> 4
+		var p := cid * 4
+		bytes[off] = pal_bytes[p]
+		bytes[off + 1] = pal_bytes[p + 1]
+		bytes[off + 2] = pal_bytes[p + 2]
+		bytes[off + 3] = pal_bytes[p + 3]
+	return Image.create_from_data(TILE_PX, TILE_PX, false, Image.FORMAT_RGBA8, bytes)
+
+
+static func _ruin_cliff_cid(x: int, fy: int, variant: int) -> int:
+	# Color IDs: 6=base, 8=hi, 9=crag, 10=deep
+	var v := variant & 7
+	var upper_joints: Array = WALL_UPPER_JOINTS[v]
+	var lower_joints: Array = WALL_LOWER_JOINTS[v]
+	var course_ys: Array = WALL_COURSE_Y[v]
+
+	# Determine which upper block x sits in -> gives per-block asymmetric horizontal seam height!
+	var block_idx := 0
+	for jx_raw in upper_joints:
+		if x >= int(jx_raw):
+			block_idx += 1
+	var seam_y: int = int(course_ys[mini(block_idx, course_ys.size() - 1)])
+	# Slight organic wobble along the horizontal mortar seam so it never reads like a ruler line.
+	var seam_h := ((x * 17 + v * 31) ^ (x * 5)) & 15
+	if seam_h == 2 and seam_y > 4:
+		seam_y -= 1
+	elif seam_h == 11 and seam_y < 7:
+		seam_y += 1
+
+	# Horizontal weathered mortar seam (with worn breaks so stones feel organically fused in spots).
+	if fy == seam_y and seam_h != 7 and seam_h != 13:
+		return 10 if (seam_h < 4) else 9
+	# Subtle light bevel catching the top lip of the lower stone course right below the seam.
+	if fy == seam_y + 1 and seam_h >= 5 and seam_h <= 11:
+		return 8
+
+	# Upper-course vertical stone joints (with 1px organic step-off near the seam).
+	if fy < seam_y:
+		for jx_raw in upper_joints:
+			var jx: int = int(jx_raw)
+			var jx_eff := jx + (1 if (fy >= seam_y - 1 and ((jx + v) & 1) == 1) else 0)
+			if x == jx_eff:
+				return 10 if fy <= 3 else 9
+			if x == jx_eff + 1 and fy >= 2 and fy <= seam_y - 1 and ((jx + fy) & 1) == 0:
+				return 8
+	else:
+		# Lower-course staggered vertical joints.
+		for jx_raw in lower_joints:
+			var jx: int = int(jx_raw)
+			var jx_eff := jx + (-1 if (fy >= 8 and ((jx + v) & 1) == 1) else 0)
+			if x == jx_eff and fy > seam_y:
+				return 9 if fy <= 7 else 10
+			if x == jx_eff + 1 and fy > seam_y and fy <= 8 and ((jx + v) & 1) == 0:
+				return 8
+
+	# Unique weathered cracks, chipped cavities & stone scars per variant (8 distinct silhouettes).
+	match v:
+		0:
+			if (x == 16 and fy == 3) or (x == 17 and fy == 4) or (x == 17 and fy == 5):
+				return 10
+			if x == 26 and (fy == 7 or fy == 8):
+				return 10
+			if x == 27 and fy == 7:
+				return 8
+		1:
+			if x >= 3 and x <= 5 and fy == 7:
+				return 10
+			if x >= 3 and x <= 5 and fy == 8:
+				return 8
+			if (x == 21 and fy == 2) or (x == 22 and fy == 3):
+				return 9
+		2:
+			if (x == 14 and fy == 7) or (x == 15 and fy == 8) or (x == 16 and fy == 9):
+				return 10
+			if x == 16 and fy == 8:
+				return 8
+			if (x == 5 or x == 6) and fy == 3:
+				return 9
+		3:
+			if (x == 10 and fy == 2) or (x == 11 and fy == 3) or (x == 11 and fy == 4) or (x == 12 and fy == 5):
+				return 10
+			if (x == 11 and fy == 2) or (x == 12 and fy == 4):
+				return 8
+			if x >= 26 and x <= 28 and fy == 8:
+				return 9
+		4:
+			if (x == 16 and fy == 7) or (x == 17 and fy == 7) or (x == 17 and fy == 8):
+				return 10
+			if x == 18 and fy == 7:
+				return 8
+			if x == 6 and fy >= 2 and fy <= 4:
+				return 9
+		5:
+			if (x == 24 and fy == 3) or (x == 25 and fy == 4) or (x == 26 and fy == 5):
+				return 10
+			if x == 25 and fy == 3:
+				return 8
+			if (x == 9 or x == 10) and fy == 8:
+				return 10
+		6:
+			if (x == 4 and fy == 3) or (x == 5 and fy == 4) or (x == 5 and fy == 5):
+				return 9
+			if x >= 22 and x <= 24 and fy == 7:
+				return 10
+			if x >= 22 and x <= 24 and fy == 8:
+				return 8
+		7:
+			if (x == 19 and fy == 2) or (x == 18 and fy == 3) or (x == 18 and fy == 4):
+				return 10
+			if x == 19 and fy == 3:
+				return 8
+			if (x == 27 or x == 28) and (fy == 7 or fy == 8):
+				return 9
+
+	# Subtle per-stone weathered grain (irregular non-periodic hash).
+	var block_tone := ((block_idx * 13 + (1 if fy > seam_y else 0) * 7 + v * 5) & 7)
+	var noise := ((x * 23 + fy * 41 + v * 59) ^ (x * 11 + fy * 7)) & 63
+	if noise < 5 or (fy >= 8 and noise < 11):
+		return 9
+	if block_tone == 0 and noise < 16:
+		return 9
+	if block_tone == 3 and (noise == 19 or noise == 41) and fy <= 7:
+		return 8
+	if noise == 29 or noise == 53:
+		return 8
+	return 6
+
+
+static func _build_chasm_image(pal_idx: int, mask: int, variant: int, transparent_bg: bool = false) -> Image:
+	# Canonical bits: 1=north ledge (floor or rock). No artificial outer rim around chasm edges.
+	var pal: Dictionary = REGION_PALETTES[pal_idx]
+	var ink: Color = pal["ink"]
+	var chasm_base: Color = pal["chasm"]
+	var floor_col: Color = pal["floor"]
+	var floor_dark: Color = pal["floor_dark"]
+	var is_obsidian_floor := floor_col.get_luminance() < 0.18
+
+	var under_face := Color("#353b4b") if is_obsidian_floor else floor_dark.darkened(0.22)
+	var under_crag := Color("#212532") if is_obsidian_floor else floor_dark.darkened(0.48)
+	var under_hi := Color("#50576b") if is_obsidian_floor else floor_dark.darkened(0.04)
+
+	var north_ledge := (mask & 1) != 0
+
+	var img := Image.create(TILE_PX, TILE_PX, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.0, 0.0, 0.0, 0.0) if transparent_bg else chasm_base)
+
+	if north_ledge:
+		var v := variant & 7
+		var prof: Array = CHASM_DROP_PROFILES[v]
+		var deep_splits: Array = CHASM_DEEP_SPLITS[v]
+		var short_cracks: Array = CHASM_SHORT_CRACKS[v]
+		var under_mid := under_face.lerp(under_crag, 0.45)
+		var under_soft_hi := under_face.lerp(under_hi, 0.55)
+		var short_crack_col := under_crag.lerp(ink, 0.65)
+		for x in range(TILE_PX):
+			var drop_len: int = int(prof[x])
+			var left_len: int = int(prof[maxi(0, x - 1)])
+			var right_len: int = int(prof[mini(TILE_PX - 1, x + 1)])
+			# Natural horizontal stone bedding follows each slab's thickness rather than a fixed x-grid.
+			var strata_y := clampi(drop_len >> 1, 2, 5)
+			for y in range(0, drop_len):
+				var col := under_face if y < strata_y else under_mid
+				if y == drop_len - 1:
+					# Darkened underside rim for 2.5D overhanging weight along ledges, bevels & tips.
+					col = under_crag
+				elif y >= left_len:
+					# Exposed left-facing bevel or sheer rock flank catches subtle top-left light.
+					col = under_hi if (y <= left_len + 1 and y <= 6) else under_face
+				elif y >= right_len:
+					# Exposed right-facing bevel or sheer flank falls into shadow.
+					col = under_crag
+				elif y == strata_y and (((x * 19 + v * 37) ^ (x * 7)) & 15) < 4:
+					# Sparse intermittent horizontal bedding seam (never a continuous ruler line).
+					col = under_crag
+				else:
+					var grain := ((x * 23 + y * 37 + v * 53) ^ (x * 11 + y * 5)) & 31
+					if grain < 3:
+						col = under_crag
+					elif grain == 17 and y < strata_y:
+						col = under_soft_hi
+				img.set_pixel(x, y, col)
+			img.set_pixel(x, drop_len, ink)
+			if drop_len + 1 < TILE_PX and drop_len >= 8 and ((x + v) & 1) == 0:
+				var shadow_col := Color(ink.r, ink.g, ink.b, 0.45) if transparent_bg else ink.lerp(chasm_base, 0.45)
+				img.set_pixel(x, drop_len + 1, shadow_col)
+		for pt in short_cracks:
+			var hx: int = int(pt[0])
+			var hy: int = int(pt[1])
+			var hdrop: int = int(prof[hx])
+			if hy >= 0 and hy < hdrop:
+				var deep_tip := hy >= hdrop - 2
+				img.set_pixel(hx, hy, under_crag if hy == 0 else (ink if deep_tip else short_crack_col))
+		for pt in deep_splits:
+			var sx: int = int(pt[0])
+			var sy: int = int(pt[1])
+			var sdrop: int = int(prof[sx])
+			if sy >= 0 and sy < sdrop:
+				img.set_pixel(sx, sy, under_crag if sy == 0 else ink)
+				if sx + 1 < TILE_PX and sy >= 1 and sy <= 3 and sy < int(prof[sx + 1]) - 1:
+					var right_col := img.get_pixel(sx + 1, sy)
+					if right_col != ink and right_col != under_crag:
+						img.set_pixel(sx + 1, sy, under_soft_hi)
+
+	return img
+
+
+static func _build_special_tile_image(pal_idx: int, kind: String) -> Image:
+	var pal: Dictionary = REGION_PALETTES[pal_idx]
+	var floor_col: Color = pal["floor"]
+	var floor_dark: Color = pal["floor_dark"]
+	var floor_hi: Color = pal["floor_hi"]
+
+	var img := Image.create(TILE_PX, TILE_PX, false, Image.FORMAT_RGBA8)
+
+	if kind == "choice_altar":
+		var dark_floor := floor_col.get_luminance() < 0.18
+		img.fill(Color("#07080b") if dark_floor else Color("#0d0e11"))
+		var edge := Color("#63697a") if dark_floor else Color("#30333a")
+		var inner := Color("#2e323d") if dark_floor else Color("#1e2026")
+		for i in range(TILE_PX):
+			img.set_pixel(i, 0, edge)
+			img.set_pixel(i, TILE_PX - 1, edge)
+			img.set_pixel(0, i, edge)
+			img.set_pixel(TILE_PX - 1, i, edge)
+		for i in range(3, TILE_PX - 3):
+			img.set_pixel(i, 3, inner)
+			img.set_pixel(i, TILE_PX - 4, inner)
+			img.set_pixel(3, i, inner)
+			img.set_pixel(TILE_PX - 4, i, inner)
+	elif kind == "safe_area":
+		img.fill(Color("#0d0e10"))
+		var border := Color("#23252a")
+		for i in range(TILE_PX):
+			img.set_pixel(i, TILE_PX - 1, border)
+			img.set_pixel(TILE_PX - 1, i, border)
+	elif kind == "enemy_tile":
+		var base := Color("#962d26")
+		var rim := Color("#471210")
+		var hi := Color("#b5433b")
+		var wear := Color("#78211c")
+		img.fill(base)
+		for i in range(TILE_PX - 1):
+			img.set_pixel(i, 0, hi)
+			img.set_pixel(0, i, hi)
+		for i in range(TILE_PX):
+			img.set_pixel(TILE_PX - 1, i, rim)
+			img.set_pixel(i, TILE_PX - 1, rim)
+		for i in range(1, TILE_PX - 2):
+			if (i % 7) != 0:
+				img.set_pixel(i, TILE_PX - 2, wear)
+				img.set_pixel(TILE_PX - 2, i, wear)
+	else:
+		img.fill(floor_col)
+		var grid_col := floor_dark.lerp(floor_col, 0.25)
+		var hi_col := floor_hi.lerp(floor_col, 0.35)
+		for i in range(TILE_PX - 1):
+			img.set_pixel(i, 0, hi_col)
+			img.set_pixel(0, i, hi_col)
+		for i in range(TILE_PX):
+			img.set_pixel(TILE_PX - 1, i, grid_col)
+			img.set_pixel(i, TILE_PX - 1, grid_col)
+
+	return img
+
+
+static func get_fog_feather_texture(unseen_mask_8bit: int) -> ImageTexture:
+	# Smooth Euclidean-distance blurry fog veil drawn with TEXTURE_FILTER_LINEAR along
+	# seen -> unseen frontiers so unexplored shadow edges look velvety blurry (never confused with crisp chasms).
+	# Bits: 1=N, 2=E, 4=S, 8=W, 16=NE, 32=SE, 64=SW, 128=NW.
+	var mask := _canonical_wall_mask(unseen_mask_8bit)
+	if mask == 0:
+		return null
+	if _fog_feather_cache.has(mask):
+		return _fog_feather_cache[mask]
+
+	var bg := void_background_color()
+	var img := Image.create(TILE_PX, TILE_PX, false, Image.FORMAT_RGBA8)
+	var feather_r := 0.42
+	var has_n := (mask & 1) != 0
+	var has_e := (mask & 2) != 0
+	var has_s := (mask & 4) != 0
+	var has_w := (mask & 8) != 0
+	var has_ne := (mask & 16) != 0
+	var has_se := (mask & 32) != 0
+	var has_sw := (mask & 64) != 0
+	var has_nw := (mask & 128) != 0
+
+	for y in range(TILE_PX):
+		var v := (float(y) + 0.5) / float(TILE_PX)
+		var inv_v := 1.0 - v
+		for x in range(TILE_PX):
+			var u := (float(x) + 0.5) / float(TILE_PX)
+			var inv_u := 1.0 - u
+			var min_d := 2.0
+			if has_n:
+				min_d = minf(min_d, v)
+			if has_e:
+				min_d = minf(min_d, inv_u)
+			if has_s:
+				min_d = minf(min_d, inv_v)
+			if has_w:
+				min_d = minf(min_d, u)
+			if has_ne:
+				min_d = minf(min_d, sqrt(inv_u * inv_u + v * v))
+			if has_se:
+				min_d = minf(min_d, sqrt(inv_u * inv_u + inv_v * inv_v))
+			if has_sw:
+				min_d = minf(min_d, sqrt(u * u + inv_v * inv_v))
+			if has_nw:
+				min_d = minf(min_d, sqrt(u * u + v * v))
+			var alpha := 0.0
+			if min_d < feather_r:
+				var t := 1.0 - (min_d / feather_r)
+				alpha = t * t * (3.0 - 2.0 * t)
+			img.set_pixel(x, y, Color(bg.r, bg.g, bg.b, alpha))
+
+	var tex := ImageTexture.create_from_image(img)
+	_fog_feather_cache[mask] = tex
+	return tex

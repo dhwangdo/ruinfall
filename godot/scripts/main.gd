@@ -27,16 +27,14 @@ const MapDeckSelector = preload("res://scripts/map_deck_selector_trigger.gd")
 const MapDeckVaultPreview = preload("res://scripts/map_deck_vault_preview.gd")
 const MapVaultPreviewData = preload("res://scripts/map_vault_preview_data.gd")
 const DeckVaultCardView = preload("res://scripts/deck_vault_card_view.gd")
-const DeckVaultModal = preload("res://scripts/deck_vault_modal.gd")
-const DeckVaultReleaseNotice = preload("res://scripts/deck_vault_release_notice.gd")
 const DeckEditorHeadingFont = preload("res://assets/fonts/PretendardVariable700.tres")
 const MapTravel = preload("res://scripts/map_travel.gd")
 const MapEnemies = preload("res://scripts/map_enemies.gd")
 const BattleRules = preload("res://scripts/battle_rules.gd")
 const EnemyCatalog = preload("res://scripts/enemy_catalog.gd")
-const KarmaRules = preload("res://scripts/karma_rules.gd")
 const CardStickers = preload("res://scripts/stickers.gd")
 const MapMinimap = preload("res://scripts/map_minimap.gd")
+const MapHudStyle = preload("res://scripts/map_hud_style.gd")
 const MapSearchRules = preload("res://scripts/map_search_rules.gd")
 const MapSearchPanel = preload("res://scripts/map_search_panel.gd")
 const MapSettingsPanel = preload("res://scripts/map_settings_panel.gd")
@@ -139,7 +137,6 @@ var deck_editor_high_rarity_return_area_by_card_id: Dictionary = {}
 var deck_editor_pending_removals: Array[Dictionary] = []
 var deck_editor_effect_started_usec := -1
 var safe_area_unlock_pending_animation := false
-var notice := ""
 var reward_cards: Array[Dictionary] = []
 var reward_random := RandomNumberGenerator.new()
 var map_camera_center := Vector2(106.5, 0.5)
@@ -149,6 +146,7 @@ var map_visual_motion_seed := -1
 var pending_map_camera_duration_ms := 0.0
 var map_zoom := 85.0
 var active_map_view: Control
+var active_battle_cosmos_material: ShaderMaterial = null
 var _map_hud: Dictionary = {}
 var active_map_surface: Control
 var active_map_deck_selector_host: Control
@@ -156,7 +154,6 @@ var active_map_deck_selector: Button
 var active_map_wait_button: Button
 var active_map_search_button: Button
 var active_map_wait_notice: Control
-var active_vault_release_notice: Control
 const MAP_VAULT_PREVIEW_HOVER_DELAY := 0.1
 var active_map_vault_preview: Control
 var map_vault_preview_position := Vector2i(-1, -1)
@@ -213,6 +210,8 @@ var minimap_view_offset := Vector2.ZERO
 var settings_return_screen := "map"
 var battle_deck_check_enabled := true
 var animation_tooltips_enabled := true
+var map_hud_theme := MapHudStyle.DEFAULT_THEME
+var active_map_top_hud: Control
 var pending_battle_deck_id := ""
 var pending_battle_enemy_position := Vector2i(-1, -1)
 var battle_card_ledger_open := ""
@@ -235,6 +234,9 @@ const PlayerTileArt = preload("res://scripts/player_tile_art.gd")
 var active_portal_warning_modal: Control
 var active_battle_deck_check_modal: Control
 var pending_safe_leave_confirmed := false
+var _ui_glyph_warm_chars: Array[String] = []
+var _ui_glyph_warm_index := 0
+var _ui_glyph_warm_box: Control
 
 
 func _ready() -> void:
@@ -244,10 +246,54 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(card_info_tooltip.clear)
 	_install_theme()
 	_load_settings()
+	_start_ui_glyph_prewarm()
 	if FileAccess.file_exists(RUN_SAVE_PATH):
 		_load_saved_run()
 	else:
 		_start_run()
+
+
+func _start_ui_glyph_prewarm() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var sample := "설정 닫기 잠깐! 전투에 들어가기 전에 사용할 덱을 확인합니다. 애니메이션 툴팁 카드의 ★·재련 설명에 잠시 머물면 동작 예시를 보여줍니다. 미니맵 표시 탐사 화면에 미니맵을 표시합니다. 상단 UI 스타일 탐사 화면 상단 체력·골드·버튼 디자인을 변경합니다. 클래식 흑요석 고대 각인 모노리스 던전 석판 단축키 안내 "
+	for row in RunShortcutsScript.rows():
+		sample += str(row[0]) + " " + str(row[1]) + " "
+	var seen: Dictionary = {}
+	_ui_glyph_warm_chars.clear()
+	for i in range(sample.length()):
+		var ch := sample.substr(i, 1)
+		if ch != " " and not seen.has(ch):
+			seen[ch] = true
+			_ui_glyph_warm_chars.append(ch)
+	_ui_glyph_warm_index = 0
+	if is_instance_valid(_ui_glyph_warm_box):
+		_ui_glyph_warm_box.queue_free()
+	_ui_glyph_warm_box = Control.new()
+	_ui_glyph_warm_box.name = "UiGlyphPrewarmHost"
+	_ui_glyph_warm_box.size = Vector2(1, 1)
+	_ui_glyph_warm_box.clip_contents = true
+	_ui_glyph_warm_box.modulate = Color(1.0, 1.0, 1.0, 0.002)
+	_ui_glyph_warm_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_ui_glyph_warm_box)
+
+
+func _tick_ui_glyph_prewarm() -> void:
+	if _ui_glyph_warm_index >= _ui_glyph_warm_chars.size():
+		if is_instance_valid(_ui_glyph_warm_box):
+			_ui_glyph_warm_box.queue_free()
+			_ui_glyph_warm_box = null
+		return
+	if not is_instance_valid(_ui_glyph_warm_box) or not (screen_name in ["title", "map"]) \
+		or auto_travel_active or map_travel_active or is_instance_valid(map_settings_overlay):
+		return
+	# Warm 1 unique MSDF glyph per idle frame (~4ms) so first-time Settings opens instantaneously.
+	var ch := _ui_glyph_warm_chars[_ui_glyph_warm_index]
+	_ui_glyph_warm_index += 1
+	var lbl := Label.new()
+	lbl.text = ch
+	_ui_glyph_warm_box.add_child(lbl)
+	lbl.queue_free()
 
 
 func _exit_tree() -> void:
@@ -269,6 +315,7 @@ func _load_settings() -> void:
 	battle_deck_check_enabled = bool(config.get_value("game", "battle_deck_check_enabled", true))
 	animation_tooltips_enabled = bool(config.get_value("game", "animation_tooltips_enabled", true))
 	minimap_enabled = bool(config.get_value("game", "minimap_enabled", false))
+	map_hud_theme = MapHudStyle.normalize_theme(str(config.get_value("game", "map_hud_theme", MapHudStyle.DEFAULT_THEME)))
 	var saved_minimap_size: Variant = config.get_value("game", "map_minimap_size", minimap_size)
 	if saved_minimap_size is Vector2:
 		minimap_size = Vector2(
@@ -289,6 +336,7 @@ func _save_settings() -> void:
 	config.set_value("game", "battle_deck_check_enabled", battle_deck_check_enabled)
 	config.set_value("game", "animation_tooltips_enabled", animation_tooltips_enabled)
 	config.set_value("game", "minimap_enabled", minimap_enabled)
+	config.set_value("game", "map_hud_theme", map_hud_theme)
 	config.set_value("game", "minimap_player_marker", "cross")
 	config.set_value("game", "map_minimap_size", minimap_size)
 	config.set_value("game", "map_minimap_position", minimap_position)
@@ -302,12 +350,13 @@ func _open_map_settings() -> void:
 		return
 	map_settings_overlay = MapSettingsPanel.new()
 	map_settings_overlay.configure([], "cross",
-		battle_deck_check_enabled, animation_tooltips_enabled, minimap_enabled)
+		battle_deck_check_enabled, animation_tooltips_enabled, minimap_enabled, map_hud_theme)
 	map_settings_overlay.close_requested.connect(_close_map_settings_overlay)
 	map_settings_overlay.marker_selected.connect(_on_map_settings_marker_selected)
 	map_settings_overlay.battle_deck_check_changed.connect(_on_battle_deck_check_changed)
 	map_settings_overlay.animation_tooltips_changed.connect(_on_animation_tooltips_changed)
 	map_settings_overlay.minimap_enabled_changed.connect(_on_minimap_enabled_changed)
+	map_settings_overlay.hud_theme_changed.connect(_on_map_hud_theme_changed)
 	add_child(map_settings_overlay)
 
 
@@ -342,6 +391,12 @@ func _on_minimap_enabled_changed(enabled: bool) -> void:
 	if is_instance_valid(active_map_minimap):
 		active_map_minimap.visible = enabled
 	_save_settings()
+
+
+func _on_map_hud_theme_changed(theme_id: String) -> void:
+	map_hud_theme = MapHudStyle.normalize_theme(theme_id)
+	_save_settings()
+	_rebuild_map_top_hud()
 
 
 func _open_title_settings() -> void:
@@ -451,8 +506,8 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_F8:
-			if not auto_travel_active and not map_travel_active and _save_run():
-				notice = "저장했습니다."
+			if not auto_travel_active and not map_travel_active:
+				_save_run()
 			get_viewport().set_input_as_handled()
 			return
 		var focus_owner := get_viewport().gui_get_focus_owner()
@@ -597,8 +652,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		elif screen_name == "battle":
 			return
 		elif screen_name == "portalWarning":
-			_cancel_portal_key_warning()
-		elif screen_name in ["deck", "inventory", "deckVault", "stickerService", "stickerServiceResult", "specialTerrain"]:
+			_cancel_map_warning_modal()
+		elif screen_name in ["deck", "inventory", "stickerService", "stickerServiceResult", "specialTerrain"]:
 			_show_map()
 		else:
 			return
@@ -685,6 +740,12 @@ func _sort_battle_hand_by_cost() -> void:
 
 func _process(delta: float) -> void:
 	_poll_background_map_generation()
+	_tick_ui_glyph_prewarm()
+	if screen_name == "battle" and active_battle_cosmos_material != null:
+		MapView.step_cosmos_clock(delta, true, true)
+		active_battle_cosmos_material.set_shader_parameter("cosmos_time", MapView.cosmos_time_value())
+		active_battle_cosmos_material.set_shader_parameter("paradox_blend", MapView.cosmos_paradox_blend_value())
+		active_battle_cosmos_material.set_shader_parameter("viewport_size", get_viewport_rect().size)
 	battle_play_queue.tick(self)
 	map_debug_controller.sync_toolbar(self)
 	card_info_tooltip.refresh_position()
@@ -796,7 +857,6 @@ func _start_auto_travel() -> void:
 		"seen_before": run_state.get("map", {}).get("seen", {}).size(),
 		"gold_before": _auto_explore_remaining_gold(run_state.get("map", {})),
 	}
-	notice = "자동 탐사 중 · O를 누르면 멈춥니다."
 	_refresh_map_after_turn()
 
 
@@ -810,7 +870,6 @@ func _stop_auto_travel(message: String) -> void:
 	map_travel_active = false
 	map_travel_path.clear()
 	map_travel_target = Vector2i(-1, -1)
-	notice = message
 	if screen_name == "map":
 		_flush_auto_travel_save()
 		_refresh_map_after_turn()
@@ -909,7 +968,7 @@ func _capture_unseen_special_terrain_nearby(map_data: Dictionary, center: Vector
 			if seen.has(position):
 				continue
 			var room_type := MapRules.room_type_at(map_data, position)
-			if not ["empty", "rock", "void"].has(room_type):
+			if not ["empty", "rock", "chasm", "void"].has(room_type):
 				unseen_special[position] = true
 	return unseen_special
 
@@ -931,7 +990,7 @@ func _auto_travel_revealed_special_terrain(seen_before: Dictionary) -> bool:
 		if seen_before.has(position):
 			continue
 		var room_type := MapRules.room_type_at(map_data, position)
-		if not ["empty", "rock", "void"].has(room_type):
+		if not ["empty", "rock", "chasm", "void"].has(room_type):
 			return true
 	return false
 
@@ -981,7 +1040,6 @@ func _process_map_travel(_delta: float) -> void:
 			map_travel_active = false
 			map_travel_path.clear()
 			map_travel_target = Vector2i(-1, -1)
-			notice = "현재 발견한 지형으로 목적지에 닿을 경로가 없습니다."
 			_flush_auto_travel_save()
 			_refresh_map_after_turn()
 			return
@@ -1140,7 +1198,6 @@ func _start_run() -> void:
 		"gods_lament_charges": 0,
 		"region_battle_wins": 0,
 		"gold": 0,
-		"keys": 0,
 		"player_name": "탐험가",
 		"player_avatar": PlayerTileArt.random_avatar_id(),
 		"rare_card_drop_chance": 0.05,
@@ -1161,13 +1218,13 @@ func _start_run() -> void:
 	}
 	run_state = next_run_state
 	_materialize_pending_floor_decks()
+	_materialize_pending_floor_cards()
 	safe_area_unlock_pending_animation = false
 	battle_state = {}
 	map_camera_center = Vector2(MapRules.START) + Vector2(0.5, 0.5)
 	map_zoom = 85.0
 	minimap_zoom = 1.0
 	minimap_view_offset = Vector2.ZERO
-	notice = "WASD 또는 화살표 키로 이동하세요. 포탈에서 Enter를 누르면 이동합니다."
 	screen_name = "map"
 	_save_run()
 	_show_map()
@@ -1192,7 +1249,7 @@ func _start_background_map_generation(map_seed: int, start_region: int) -> void:
 
 
 func _materialize_pending_floor_decks() -> bool:
-	if MapRules.DECK_VAULTS_ENABLED or run_state.is_empty():
+	if run_state.is_empty():
 		return false
 	var map_data: Dictionary = run_state.get("map", {})
 	var spawns: Array = map_data.get("floor_deck_spawn_positions", [])
@@ -1226,8 +1283,6 @@ func _materialize_pending_floor_decks() -> bool:
 			deck = generated["deck"]
 			next_card_id = int(generated["next_card_id"])
 		deck["id"] = "found-r%d-%d-%d-%d" % [maxi(0, region_index), pos.x, pos.y, deck_first_id]
-		deck.erase("vault_key_cost")
-		deck.erase("vault_region_offset")
 		floor_decks.append({"x": pos.x, "y": pos.y, "deck": deck})
 		spawned[key] = true
 		added = true
@@ -1235,6 +1290,47 @@ func _materialize_pending_floor_decks() -> bool:
 		run_state["floor_deck_drops"] = floor_decks
 		run_state["next_card_id"] = next_card_id
 	return added
+
+
+func _materialize_pending_floor_cards() -> bool:
+	if run_state.is_empty():
+		return false
+	var map_data: Dictionary = run_state.get("map", {})
+	var spawns: Array = map_data.get("floor_card_spawns", [])
+	if spawns.is_empty():
+		return false
+	if not map_data.has("spawned_floor_card_regions"):
+		map_data["spawned_floor_card_regions"] = {}
+	var spawned_regions: Dictionary = map_data["spawned_floor_card_regions"]
+	var by_region: Dictionary = {}
+	for raw_spawn in spawns:
+		if not (raw_spawn is Dictionary):
+			continue
+		var reg := int(raw_spawn.get("region", -1))
+		if reg <= 0 or bool(spawned_regions.get(reg, false)):
+			continue
+		if not by_region.has(reg):
+			by_region[reg] = []
+		(by_region[reg] as Array).append(raw_spawn)
+	if by_region.is_empty():
+		return false
+	var floor_cards: Array = run_state.get("floor_cards", [])
+	var next_card_id := int(run_state.get("next_card_id", run_state["deck"].size() + 1))
+	var map_seed := int(run_state.get("map_seed", map_data.get("seed", 0)))
+	var region_keys: Array = by_region.keys()
+	region_keys.sort()
+	for reg_val in region_keys:
+		var reg := int(reg_val)
+		var rng := RandomNumberGenerator.new()
+		rng.seed = (map_seed ^ (reg * 2654435761) ^ 0x51a7c3d9) & 0x7fffffffffffffff
+		var generated := CardCatalog.materialize_field_card_spawns(by_region[reg], next_card_id, rng)
+		for drop in generated.get("drops", []):
+			floor_cards.append(drop)
+		next_card_id = int(generated.get("next_card_id", next_card_id))
+		spawned_regions[reg] = true
+	run_state["floor_cards"] = floor_cards
+	run_state["next_card_id"] = next_card_id
+	return true
 
 
 func _poll_background_map_generation() -> void:
@@ -1251,11 +1347,12 @@ func _poll_background_map_generation() -> void:
 	for item in chunks:
 		MapRules.merge_region_chunk(map_data, item["chunk"], int(item["region"]))
 	var spawned_decks := false if in_time_room else _materialize_pending_floor_decks()
+	var spawned_cards := false if in_time_room else _materialize_pending_floor_cards()
 	if run_map_generation_job.is_finished():
 		run_map_generation_job.finish_if_done()
 		run_map_generation_job = null
 		_save_run()
-	elif not chunks.is_empty() or spawned_decks:
+	elif not chunks.is_empty() or spawned_decks or spawned_cards:
 		_save_run()
 
 
@@ -1286,6 +1383,7 @@ func _wait_for_region_and_enter_portal(target_region: int) -> void:
 				MapRules.generate_region(run_state["map"], missing, int(run_state.get("map_seed", 0)))
 				MapRules.ensure_enemy_states(run_state["map"])
 				_materialize_pending_floor_decks()
+				_materialize_pending_floor_cards()
 		loading_heading.text = "지역 %d 준비 중" % target_region + ".".repeat(1 + int(Time.get_ticks_msec() / 350) % 3)
 		loading_progress.text = "지역 %d / %d" % [mini(target_region, MapRules.REGION_COUNT), MapRules.REGION_COUNT]
 		await run_tree.process_frame
@@ -1295,7 +1393,6 @@ func _wait_for_region_and_enter_portal(target_region: int) -> void:
 	safe_area_unlock_pending_animation = false
 	run_state["gods_lament_charges"] = 3
 	run_state["region_battle_wins"] = 0
-	notice = "지역 %d에 도착했습니다." % target_region
 	MapRules.reveal_visible(run_state["map"], run_state["position"])
 	map_camera_center = Vector2(run_state["position"]) + Vector2(0.5, 0.5)
 	pending_map_camera_duration_ms = 0.0
@@ -1486,12 +1583,12 @@ func _load_saved_run() -> void:
 	deck_editor_pending_removals.clear()
 	RunSave.normalize_loaded_run(run_state, Callable(self, "_random_player_name"))
 	_materialize_pending_floor_decks()
+	_materialize_pending_floor_cards()
 	var next_ungenerated := MapRules.next_ungenerated_region(run_state["map"])
 	if next_ungenerated >= 0:
 		_start_background_map_generation(int(run_state.get("map_seed", 0)), next_ungenerated)
 	map_camera_center = Vector2(run_state["position"]) + Vector2(0.5, 0.5)
 	battle_state = {}
-	notice = "저장한 탐험을 이어갑니다."
 	# Older saves could be written after a collision but before the battle screen.
 	var restored_position: Vector2i = run_state["position"]
 	if run_state["map"].get("enemy_positions", []).has(restored_position) \
@@ -1528,8 +1625,6 @@ func _select_deck_editor_target(deck_id: String) -> void:
 
 func _activate_run_deck(deck_id: String) -> void:
 	if not MapRules.is_safe_area_tile(run_state["map"], run_state["position"]):
-		notice = "전투 덱은 안전 구역에서 변경할 수 있습니다."
-		_show_deck()
 		return
 	_sync_active_deck()
 	for deck in run_state.get("owned_decks", []):
@@ -1551,7 +1646,6 @@ func _select_map_deck(deck_id: String) -> void:
 			continue
 		run_state["active_deck_id"] = deck_id
 		run_state["deck"] = deck.get("cards", []).duplicate(true)
-		notice = "전투 덱을 「%s」로 변경했습니다." % str(deck.get("name", "덱"))
 		_save_run()
 		_show_map()
 		return
@@ -1564,7 +1658,6 @@ func _clear_run_save() -> void:
 func _map_layout_key() -> Array:
 	return [int(run_state.get("map_seed", -1)), map_debug_controller.session.active,
 		int(run_state.get("max_hp", 70)), int(run_state.get("gods_lament_charges", 0)),
-		KarmaRules.stage_for_wins(int(run_state.get("region_battle_wins", 0))),
 		MapRules.is_safe_area_tile(run_state.get("map", {}), run_state.get("position", MapRules.START)),
 		special_terrain_controller.is_time_paradox_active(run_state)]
 
@@ -1591,9 +1684,10 @@ func _refresh_map_after_turn() -> void:
 		run_state.get("floor_cards", []), run_state.get("floor_deck_drops", []),
 		run_state.get("floor_consumable_drops", []), minimap_size, minimap_zoom, minimap_view_offset)
 	_map_hud.hp.value = clampi(int(run_state["player_hp"]), 0, int(_map_hud.hp.max_value))
+	var low_hp := float(run_state["player_hp"]) <= float(run_state["max_hp"]) * 0.30
+	MapHudStyle.style_hp_fill_only(_map_hud.hp, map_hud_theme, low_hp)
 	_map_hud.hp_text.text = "%d / %d" % [run_state["player_hp"], run_state["max_hp"]]
 	_map_hud.gold.text = "$ %d" % int(run_state["gold"])
-	_map_hud.keys.text = "열쇠 %d" % int(run_state.get("keys", 0))
 	_refresh_map_travel_controls()
 	if gold_popup_pending > 0:
 		active_map_view.show_gold_popup(gold_popup_pending)
@@ -1629,124 +1723,7 @@ func _show_map() -> void:
 	var page_heading := page.get_child(0)
 	page.remove_child(page_heading)
 	page_heading.queue_free()
-	var toolbar_frame := MarginContainer.new()
-	toolbar_frame.name = "MapTopHudOverlay"
-	toolbar_frame.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	toolbar_frame.offset_left = 24.0
-	toolbar_frame.offset_top = 14.0
-	toolbar_frame.offset_right = -24.0
-	toolbar_frame.offset_bottom = 82.0
-	toolbar_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var toolbar := HBoxContainer.new()
-	toolbar.add_theme_constant_override("separation", 8)
-	toolbar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	toolbar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	toolbar_frame.add_child(toolbar)
-	var run_stats_margin := MarginContainer.new()
-	run_stats_margin.add_theme_constant_override("margin_top", 8)
-	run_stats_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	toolbar.add_child(run_stats_margin)
-	var run_stats := VBoxContainer.new()
-	run_stats.add_theme_constant_override("separation", 4)
-	run_stats.custom_minimum_size.x = 205
-	run_stats.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	run_stats_margin.add_child(run_stats)
-	var health_width := 165.0 * minf(2.0, maxf(1.0, float(run_state["max_hp"]) / 100.0))
-	var health_panel := PanelContainer.new()
-	health_panel.custom_minimum_size = Vector2(health_width, 28)
-	health_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var health_panel_style := StyleBoxFlat.new()
-	health_panel_style.bg_color = Color("#2c2825")
-	health_panel_style.border_color = Color("#512522")
-	health_panel_style.set_border_width_all(2)
-	health_panel_style.set_corner_radius_all(3)
-	health_panel_style.content_margin_left = 0
-	health_panel_style.content_margin_top = 0
-	health_panel_style.content_margin_right = 0
-	health_panel_style.content_margin_bottom = 0
-	health_panel.add_theme_stylebox_override("panel", health_panel_style)
-	var health_overlay := Control.new()
-	health_overlay.custom_minimum_size = Vector2(health_width, 28)
-	health_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	health_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var health_bar := ProgressBar.new()
-	health_bar.min_value = 0
-	health_bar.max_value = maxi(1, int(run_state["max_hp"]))
-	health_bar.value = clampi(int(run_state["player_hp"]), 0, int(health_bar.max_value))
-	health_bar.show_percentage = false
-	health_bar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	health_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var health_background := StyleBoxFlat.new()
-	health_background.bg_color = Color("#2c2825")
-	health_background.set_corner_radius_all(2)
-	var health_fill := StyleBoxFlat.new()
-	health_fill.bg_color = Color("#b34a42")
-	health_fill.set_corner_radius_all(2)
-	health_bar.add_theme_stylebox_override("background", health_background)
-	health_bar.add_theme_stylebox_override("fill", health_fill)
-	health_overlay.add_child(health_bar)
-	var health_label := _label("%d / %d" % [run_state["player_hp"], run_state["max_hp"]], 16, Color.WHITE)
-	health_label.add_theme_font_override("font", map_health_font)
-	health_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	health_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	health_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	health_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
-	health_label.add_theme_constant_override("outline_size", 2)
-	health_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	health_overlay.add_child(health_label)
-	health_panel.add_child(health_overlay)
-	run_stats.add_child(health_panel)
-	var currencies := HBoxContainer.new()
-	currencies.add_theme_constant_override("separation", 18)
-	currencies.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var gold_label := _label("$ %d" % int(run_state["gold"]), 18, Color("#f2cf69"))
-	gold_label.add_theme_font_override("font", map_currency_font)
-	if not MapRules.DECK_VAULTS_ENABLED:
-		gold_label.mouse_filter = Control.MOUSE_FILTER_STOP
-		gold_label.gui_input.connect(func(event: InputEvent) -> void:
-			if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
-				map_debug_controller.count_activation(self)
-		)
-	var key_label := Button.new()
-	_map_hud = {"hp": health_bar, "hp_text": health_label, "gold": gold_label,
-		"keys": key_label, "layout_key": _map_layout_key()}
-	key_label.name = "MapKeyCurrency"
-	key_label.text = "열쇠 %d" % int(run_state.get("keys", 0))
-	key_label.visible = MapRules.DECK_VAULTS_ENABLED
-	key_label.focus_mode = Control.FOCUS_NONE
-	key_label.add_theme_font_size_override("font_size", 18)
-	for state in ["normal", "hover", "pressed", "focus", "disabled"]:
-		key_label.add_theme_stylebox_override(state, StyleBoxEmpty.new())
-	for state in ["font_color", "font_hover_color", "font_pressed_color"]:
-		key_label.add_theme_color_override(state, Color("#8fd4f3"))
-	key_label.add_theme_font_override("font", map_currency_font)
-	key_label.pressed.connect(func() -> void: map_debug_controller.count_activation(self))
-	currencies.add_child(gold_label)
-	currencies.add_child(key_label)
-	run_stats.add_child(currencies)
-	var toolbar_spacer := Control.new()
-	toolbar_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	toolbar_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	toolbar.add_child(toolbar_spacer)
-	var search_button := _button("검색", Callable(self, "_open_map_search"), Vector2(76, 52))
-	active_map_search_button = search_button
-	search_button.add_theme_font_override("font", map_control_font)
-	search_button.add_theme_font_size_override("font_size", 16)
-	search_button.add_theme_color_override("font_disabled_color", Color(COLOR_TEXT, 0.56))
-	search_button.add_theme_stylebox_override("disabled", _button_style(Color(COLOR_PANEL_HIGHLIGHT, 0.56), Color(COLOR_BORDER, 0.56)))
-	search_button.disabled = auto_travel_active or map_travel_active
-	toolbar.add_child(search_button)
-	toolbar.add_child(_map_restart_button())
-	var inventory_label := "인벤토리"
-	var inventory_button := _button(inventory_label, Callable(self, "_show_deck"), Vector2(126, 52))
-	inventory_button.add_theme_font_override("font", map_control_font)
-	inventory_button.add_theme_font_size_override("font_size", 16)
-	toolbar.add_child(inventory_button)
-	var settings_label := "설정"
-	var settings_button := _button(settings_label, Callable(self, "_open_map_settings"), Vector2(82, 52))
-	settings_button.add_theme_font_override("font", map_control_font)
-	settings_button.add_theme_font_size_override("font_size", 16)
-	toolbar.add_child(settings_button)
+	var toolbar_frame := _build_map_top_hud()
 	var content := HBoxContainer.new()
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content.add_theme_constant_override("separation", 18)
@@ -1793,6 +1770,8 @@ func _show_map() -> void:
 	map_view.ping_clear_requested.connect(_clear_map_ping)
 	map_view.deck_vault_preview_requested.connect(_schedule_map_vault_preview)
 	map_view.deck_vault_preview_clear_requested.connect(_request_map_vault_preview_clear)
+	map_view.floor_card_hover_requested.connect(_show_map_card_hover_preview)
+	map_view.floor_card_hover_clear_requested.connect(_hide_card_hover_preview)
 	map_viewport.add_child(map_view)
 	var minimap := MapMinimap.new()
 	minimap.debug_mode = map_debug_controller.session.active
@@ -1814,6 +1793,7 @@ func _show_map() -> void:
 	minimap.offset_right = minimap_position.x + minimap_size.x
 	minimap.offset_bottom = minimap_position.y + minimap_size.y
 	map_surface.add_child(minimap)
+	active_map_top_hud = toolbar_frame
 	map_surface.add_child(toolbar_frame)
 	var top_right_badges := VBoxContainer.new()
 	top_right_badges.name = "MapTopRightBadges"
@@ -1833,11 +1813,6 @@ func _show_map() -> void:
 		var lament_badge := SafeAreaLockBadge.new()
 		lament_badge.configure("gods_lament", lament_charges, "신들의 비탄(%d)" % lament_charges, MapStatusBadges.LAMENT_DESCRIPTION)
 		top_right_badges.add_child(lament_badge)
-	var karma_stage := KarmaRules.stage_for_wins(int(run_state.get("region_battle_wins", 0)))
-	if karma_stage > 0:
-		var karma_badge := SafeAreaLockBadge.new()
-		karma_badge.configure("karma", karma_stage, "카르마(%d)" % karma_stage, KarmaRules.description(karma_stage))
-		top_right_badges.add_child(karma_badge)
 	if special_terrain_controller.is_time_paradox_active(run_state):
 		var paradox_badge := SafeAreaLockBadge.new()
 		paradox_badge.configure("time_paradox", 0, "타임 패러독스",
@@ -1930,8 +1905,6 @@ func _show_inventory() -> void:
 		"체력 %d / %d" % [run_state.get("player_hp", 0), run_state.get("max_hp", 0)],
 		"골드 $%d" % run_state.get("gold", 0),
 	]
-	if MapRules.DECK_VAULTS_ENABLED:
-		inv_items.append("열쇠 %d개" % run_state.get("keys", 0))
 	var status := _status_row(inv_items)
 	page.add_child(status)
 	var content := ScrollContainer.new()
@@ -2012,15 +1985,12 @@ func _on_map_search_ping_requested(position: Vector2i, label: String) -> void:
 	if map_ping_position == position:
 		map_ping_position = Vector2i(-1, -1)
 		map_ping_label = ""
-		notice = "핑을 해제했습니다."
 	else:
 		map_ping_position = position
 		map_ping_label = label
-		notice = "%s 위치에 핑을 찍었습니다." % label
 	if position == run_state.get("position", Vector2i(-1, -1)):
 		map_ping_position = Vector2i(-1, -1)
 		map_ping_label = ""
-		notice = "현재 위치라서 핑을 해제했습니다."
 	if is_instance_valid(active_map_view):
 		active_map_view.call("set_ping", map_ping_position, map_ping_label)
 
@@ -2028,7 +1998,6 @@ func _on_map_search_ping_requested(position: Vector2i, label: String) -> void:
 func _clear_map_ping() -> void:
 	map_ping_position = Vector2i(-1, -1)
 	map_ping_label = ""
-	notice = "핑을 해제했습니다."
 	if is_instance_valid(active_map_view):
 		active_map_view.call("set_ping", map_ping_position, map_ping_label)
 
@@ -2067,6 +2036,8 @@ func _tick_map_vault_preview_hover(delta: float) -> void:
 		or is_instance_valid(player_name_setup_overlay) or is_instance_valid(map_settings_overlay) \
 		or not pending_map_vault_preview_anchor.has_point(pointer_position):
 		_cancel_pending_map_vault_preview()
+		if is_instance_valid(active_map_view):
+			active_map_view.call("_clear_deck_vault_hover")
 		return
 	map_vault_preview_hover_remaining -= delta
 	if map_vault_preview_hover_remaining <= 0.0:
@@ -2096,7 +2067,7 @@ func _show_map_vault_preview(position: Vector2i, anchor: Rect2) -> void:
 	add_child(active_map_vault_preview)
 	map_vault_preview_position = position
 	map_vault_preview_anchor = anchor
-	active_map_vault_preview.configure(deck, anchor, int(run_state.get("keys", 0)))
+	active_map_vault_preview.configure(deck, anchor)
 
 
 func _request_map_vault_preview_clear() -> void:
@@ -2211,7 +2182,9 @@ func _on_map_tile_pressed(destination: Vector2i) -> void:
 
 
 func _try_move(destination: Vector2i) -> void:
+	var cancelled_travel := false
 	if not auto_travel_step_in_progress and not map_travel_step_in_progress:
+		cancelled_travel = auto_travel_active or map_travel_active
 		auto_travel_active = false
 		auto_travel_path.clear()
 		_flush_auto_travel_save()
@@ -2225,23 +2198,22 @@ func _try_move(destination: Vector2i) -> void:
 	var map_data: Dictionary = run_state["map"]
 	if not MapRules.is_walkable(map_data, destination):
 		if not (map_debug_controller.session.active and MapRules.is_in_map_bounds_for(map_data, destination)):
-			notice = "바위 타일은 통과할 수 없습니다."
-			_refresh_map_after_turn()
+			if cancelled_travel:
+				_refresh_map_travel_controls()
 			return
 	if maxi(absi(destination.x - origin.x), absi(destination.y - origin.y)) != 1:
 		var route := MapTravel.find_enemy_avoiding_route(
 			map_data, origin, destination, run_state.get("defeated_enemies", [])
 		)
 		if route.size() < 2:
-			notice = "발견한 타일을 잇는 경로가 없습니다."
-			_refresh_map_after_turn()
+			if cancelled_travel:
+				_refresh_map_travel_controls()
 			return
 		map_travel_active = true
 		map_travel_elapsed = 0.0
 		map_travel_path = route
 		map_travel_target = destination
 		map_travel_step_interval = 0.0
-		notice = "적과의 거리와 경로를 고려해 이동 중 · 방향키로 취소"
 		_refresh_map_after_turn()
 		return
 	_update_safe_area_unlock_animation(map_data, origin, destination)
@@ -2253,8 +2225,7 @@ func _try_move(destination: Vector2i) -> void:
 		pending_map_camera_duration_ms = map_travel_step_interval * 1000.0
 	else:
 		pending_map_camera_duration_ms = 0.0
-	var reached_ping := destination == map_ping_position
-	if reached_ping:
+	if destination == map_ping_position:
 		map_ping_position = Vector2i(-1, -1)
 		map_ping_label = ""
 	MapRules.reveal_visible(map_data, destination)
@@ -2264,11 +2235,6 @@ func _try_move(destination: Vector2i) -> void:
 		run_state["gold"] = int(run_state["gold"]) + amount
 		gold_piles.erase(destination)
 		gold_popup_pending += amount
-		notice = "+$%d 골드" % amount
-	else:
-		notice = ""
-	if reached_ping:
-		notice = "핑 위치에 도착했습니다."
 	if map_data["enemy_positions"].has(destination) and not run_state["defeated_enemies"].has(destination):
 		_start_battle(destination)
 		return
@@ -2283,11 +2249,6 @@ func _try_move(destination: Vector2i) -> void:
 	if enemy_collision.x >= 0:
 		_start_battle(enemy_collision)
 		return
-	var room_type := MapRules.room_type_at(map_data, destination)
-	if room_type in ["portal", "safePortal", "timeReturnPortal"]:
-		notice = "포탈 위에 있습니다. Enter를 눌러 이동하세요."
-	elif room_type == "timeRoomGate":
-		notice = "시간의 방 관문 위에 있습니다. Enter를 눌러 이동하세요."
 	if auto_travel_defer_commit:
 		auto_travel_dirty_save = true
 		return
@@ -2322,7 +2283,6 @@ func _wait_on_map() -> void:
 		_start_battle(enemy_collision)
 		_show_map_wait_notice()
 		return
-	notice = "한 턴 쉬었습니다."
 	_save_run()
 	_refresh_map_after_turn()
 	_show_map_wait_notice()
@@ -2364,22 +2324,12 @@ func _use_current_map_tile() -> void:
 	var map_data: Dictionary = run_state["map"]
 	var room_type := MapRules.room_type_at(map_data, current)
 	var region_index := MapRules.region_index_at(current)
-	if MapRules.DECK_VAULTS_ENABLED and room_type in ["portal", "safePortal"] and int(run_state.get("keys", 0)) > 0:
-		if bool(run_state.get("skip_portal_key_warning", false)):
-			run_state["keys"] = 0
-		else:
-			pending_portal_type = room_type
-			_show_portal_key_warning()
-			return
 	if room_type == "safePortal" and region_index < MapRules.REGION_COUNT - 1 \
 			and not bool(run_state.get("skip_safe_leave_warning", false)) and not pending_safe_leave_confirmed:
 		pending_portal_type = room_type
 		_show_safe_area_leave_warning()
 		return
 	pending_safe_leave_confirmed = false
-	if room_type == "deckVault":
-		_show_deck_vault(current)
-		return
 	if ["stickerAltar", "tinkerer", "cardTransmuter"].has(room_type):
 		sticker_service_controller.open(self, room_type, current)
 		return
@@ -2390,15 +2340,12 @@ func _use_current_map_tile() -> void:
 		special_terrain_controller.open_demolition_site(self, current)
 		return
 	if room_type == "heal":
-		var previous_hp := int(run_state["player_hp"])
 		run_state["player_hp"] = int(run_state["max_hp"])
-		notice = "체력을 %d 회복했습니다." % (int(run_state["player_hp"]) - previous_hp)
 		map_data["room_types"][current] = "empty"
 	elif room_type == "partialHeal":
 		var previous_hp := int(run_state["player_hp"])
 		var heal_amount := floori(float(run_state["max_hp"]) * 0.3)
 		run_state["player_hp"] = mini(int(run_state["max_hp"]), previous_hp + heal_amount)
-		notice = "체력을 %d 회복했습니다." % (int(run_state["player_hp"]) - previous_hp)
 		map_data["room_types"][current] = "safeArea" if MapRules.is_safe_area_tile(map_data, current) else "empty"
 	elif room_type == "wayfinder":
 		special_terrain_controller.use_wayfinder(self, current)
@@ -2414,11 +2361,8 @@ func _use_current_map_tile() -> void:
 		run_state["position"] = entries[region_index]
 		run_state["gods_lament_charges"] = 0
 		run_state["region_battle_wins"] = 0
-		notice = "관문에 도착했습니다."
 	elif room_type == "safePortal":
 		if region_index >= MapRules.REGION_COUNT - 1:
-			notice = "마지막 지역입니다."
-			_show_map()
 			return
 		_poll_background_map_generation()
 		var target_region := region_index + 1
@@ -2429,10 +2373,7 @@ func _use_current_map_tile() -> void:
 		safe_area_unlock_pending_animation = false
 		run_state["gods_lament_charges"] = 3
 		run_state["region_battle_wins"] = 0
-		notice = "지역 %d에 도착했습니다." % target_region
 	else:
-		notice = "이 타일은 아직 상호작용할 수 없습니다."
-		_show_map()
 		return
 	MapRules.reveal_visible(run_state["map"], run_state["position"])
 	map_camera_center = Vector2(run_state["position"]) + Vector2(0.5, 0.5)
@@ -2492,7 +2433,7 @@ func _show_map_warning_modal(title_text: String, body_text: String, confirm_labe
 	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
 	backdrop.gui_input.connect(func(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
-			_cancel_portal_key_warning()
+			_cancel_map_warning_modal()
 	)
 	overlay.add_child(backdrop)
 
@@ -2577,7 +2518,7 @@ func _show_map_warning_modal(title_text: String, body_text: String, confirm_labe
 	footer_row.alignment = BoxContainer.ALIGNMENT_END
 	footer_row.add_theme_constant_override("separation", 12)
 
-	var cancel_btn := _button("취소", Callable(self, "_cancel_portal_key_warning"), Vector2(100, 44))
+	var cancel_btn := _button("취소", Callable(self, "_cancel_map_warning_modal"), Vector2(100, 44))
 	var cancel_style := StyleBoxFlat.new()
 	cancel_style.bg_color = Color("#484941")
 	cancel_style.border_color = Color("#928b7a")
@@ -2615,16 +2556,6 @@ func _show_map_warning_modal(title_text: String, body_text: String, confirm_labe
 	column.add_child(footer_margin)
 
 
-func _show_portal_key_warning() -> void:
-	_show_map_warning_modal(
-		"열쇠 확인",
-		"지역을 이동하면 보유한 열쇠를 모두 잃습니다.\n그래도 이동하시겠습니까?",
-		"그래도 이동",
-		Callable(self, "_confirm_portal_key_loss"),
-		"skip_portal_key_warning"
-	)
-
-
 func _show_safe_area_leave_warning() -> void:
 	_show_map_warning_modal(
 		"관문 이탈",
@@ -2635,25 +2566,11 @@ func _show_safe_area_leave_warning() -> void:
 	)
 
 
-func _cancel_portal_key_warning() -> void:
+func _cancel_map_warning_modal() -> void:
 	pending_portal_type = ""
 	pending_safe_leave_confirmed = false
 	_close_portal_warning_modal()
 	screen_name = "map"
-
-
-func _confirm_portal_key_loss() -> void:
-	var current: Vector2i = run_state.get("position", MapRules.START)
-	var target_portal := pending_portal_type
-	_close_portal_warning_modal()
-	if MapRules.room_type_at(run_state["map"], current) != target_portal:
-		pending_portal_type = ""
-		screen_name = "map"
-		return
-	run_state["keys"] = 0
-	pending_portal_type = ""
-	screen_name = "map"
-	_use_current_map_tile()
 
 
 func _confirm_safe_area_leave() -> void:
@@ -2670,34 +2587,6 @@ func _confirm_safe_area_leave() -> void:
 	_use_current_map_tile()
 
 
-func _show_deck_vault(position: Vector2i) -> void:
-	screen_name = "deckVault"
-	var room_key := "%d,%d" % [position.x, position.y]
-	var map_data: Dictionary = run_state["map"]
-	var vaults: Dictionary = map_data.get("deck_vaults", {})
-	if not vaults.has(room_key):
-		var generated := VaultRules.generate(map_data, position,
-			int(run_state.get("next_card_id", run_state["deck"].size() + 1)))
-		vaults[room_key] = generated["deck"]
-		map_data["deck_vaults"] = vaults
-		run_state["map"] = map_data
-		run_state["next_card_id"] = int(generated["next_card_id"])
-		_save_run()
-	var vault: Dictionary = vaults[room_key]
-	var opened_vaults: Dictionary = map_data.get("opened_deck_vaults", {})
-	var is_opened := bool(opened_vaults.get(room_key, false))
-	_show_map()
-	screen_name = "deckVault"
-	var modal := DeckVaultModal.new()
-	modal.name = "DeckVaultModal"
-	modal.z_index = 100
-	modal.configure(vault, int(run_state.get("keys", 0)), is_opened, blue_tooltip_theme,
-		Callable(self, "_show_card_hover_preview"), Callable(self, "_hide_card_hover_preview"))
-	modal.close_requested.connect(_show_map)
-	modal.unlock_requested.connect(_unlock_deck_vault.bind(position))
-	add_child(modal)
-
-
 func _owned_deck_id_exists(deck_id: String) -> bool:
 	for deck in run_state.get("owned_decks", []):
 		if str(deck.get("id", "")) == deck_id:
@@ -2710,68 +2599,6 @@ func _floor_deck_id_exists(deck_id: String) -> bool:
 		if str(drop.get("deck", {}).get("id", "")) == deck_id:
 			return true
 	return false
-
-
-func _unlock_deck_vault(position: Vector2i) -> void:
-	if screen_name != "deckVault" or position != run_state.get("position", Vector2i(-1, -1)) \
-		or MapRules.room_type_at(run_state["map"], position) != "deckVault":
-		return
-	var room_key := "%d,%d" % [position.x, position.y]
-	var map_data: Dictionary = run_state["map"]
-	var vaults: Dictionary = map_data.get("deck_vaults", {})
-	var opened_vaults: Dictionary = map_data.get("opened_deck_vaults", {})
-	if not vaults.has(room_key) or bool(opened_vaults.get(room_key, false)):
-		_show_map()
-		return
-	var key_cost := VaultRules.key_cost(vaults[room_key])
-	if int(run_state.get("keys", 0)) < key_cost:
-		_show_deck_vault(position)
-		return
-	var vault_deck_id := "vault-%d-%d" % [position.x, position.y]
-	if _owned_deck_id_exists(vault_deck_id) or _floor_deck_id_exists(vault_deck_id):
-		opened_vaults[room_key] = true
-		map_data["opened_deck_vaults"] = opened_vaults
-		run_state["map"] = map_data
-		_save_run()
-		_show_map()
-		return
-	var new_deck: Dictionary = vaults[room_key].duplicate(true)
-	var pending_decks: Array = run_state.get("floor_deck_drops", [])
-	new_deck["id"] = vault_deck_id
-	pending_decks.append({"x": position.x, "y": position.y, "deck": new_deck})
-	run_state["floor_deck_drops"] = pending_decks
-	var consumable_id := int(run_state.get("next_consumable_id", 1))
-	var pending_consumables: Array = run_state.get("floor_consumable_drops", [])
-	pending_consumables.append({"x": position.x, "y": position.y, "consumable": {
-		"id": "extract-%d" % consumable_id,
-		"type": "extractTicket",
-		"name": "추출 티켓",
-		"description": "덱에서 희귀도를 가리지 않고 카드 1장을 추출합니다.",
-	}})
-	run_state["floor_consumable_drops"] = pending_consumables
-	run_state["next_consumable_id"] = consumable_id + 1
-	run_state["keys"] = int(run_state.get("keys", 0)) - key_cost
-	opened_vaults[room_key] = true
-	map_data["opened_deck_vaults"] = opened_vaults
-	run_state["map"] = map_data
-	notice = "금고 보상 덱과 추출 티켓이 바닥에 떨어졌습니다."
-	_save_run()
-	_show_map()
-	_show_vault_release_notice(new_deck)
-
-
-func _show_vault_release_notice(deck: Dictionary) -> void:
-	if is_instance_valid(active_vault_release_notice):
-		active_vault_release_notice.queue_free()
-	var release_notice := DeckVaultReleaseNotice.new()
-	release_notice.name = "DeckVaultReleaseNotice"
-	release_notice.configure(deck)
-	active_vault_release_notice = release_notice
-	release_notice.closed.connect(func() -> void:
-		if active_vault_release_notice == release_notice:
-			active_vault_release_notice = null
-	)
-	add_child(release_notice)
 
 
 func _start_battle(enemy_position: Vector2i) -> void:
@@ -2863,9 +2690,8 @@ func _start_battle_now(enemy_position: Vector2i) -> void:
 	var encounter_rng := RandomNumberGenerator.new()
 	encounter_rng.seed = battle_seed ^ 0x5f3759df
 	var encounter := EnemyCatalog.create_encounter(encounter_index, encounter_rng)
-	var karma_stage := KarmaRules.stage_for_wins(int(run_state.get("region_battle_wins", 0)))
 	var lament_charges := int(run_state.get("gods_lament_charges", 0))
-	var prepared := BattleSetup.prepare_encounter(encounter, karma_stage, lament_charges)
+	var prepared := BattleSetup.prepare_encounter(encounter, lament_charges)
 	encounter = prepared["encounter"]
 	run_state["gods_lament_charges"] = prepared["remaining_lament_charges"]
 	var initial_draw_view: Dictionary = {}
@@ -3187,13 +3013,14 @@ func _show_battle(keep_draw_phase: bool = false) -> void:
 	if paradox_battle:
 		var cosmos_mat := ShaderMaterial.new()
 		cosmos_mat.shader = TIME_ROOM_COSMOS_SHADER
-		cosmos_mat.set_shader_parameter("cosmos_time", -1.0)
-		cosmos_mat.set_shader_parameter("paradox_blend", 0.0)
+		cosmos_mat.set_shader_parameter("cosmos_time", MapView.cosmos_time_value())
+		cosmos_mat.set_shader_parameter("paradox_blend", MapView.cosmos_paradox_blend_value())
 		cosmos_mat.set_shader_parameter("tile_size", 56.0)
 		cosmos_mat.set_shader_parameter("viewport_size", get_viewport_rect().size)
 		cosmos_mat.set_shader_parameter("camera_center", Vector2(0.5, 4.0))
 		cosmos_mat.set_shader_parameter("room_origin", Vector2.ZERO)
 		battlefield_background.material = cosmos_mat
+		active_battle_cosmos_material = cosmos_mat
 	battlefield_background.z_index = -10
 	battlefield_background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	battlefield_background.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -3648,19 +3475,15 @@ func _populate_battle_player_indicators(player_indicator_flow: HFlowContainer) -
 				BattleIndicatorBadge.status(status_text, _battle_status_tooltip(status_text))))
 	var dice_entries := BattleRules.DiceRules.sorted_display_entries(battle_state)
 	if not dice_entries.is_empty():
-		var dice_cap := BattleRules.DiceRules.capacity(battle_state)
 		for die_entry in dice_entries:
 			var eff_val := int(die_entry.get("effective", 0))
-			var die_tooltip := "보유 주사위 (%d / %d)\n턴이 끝나도 유지됩니다. 주사위 소모 시 조건을 만족하는 가장 낮은 눈부터 소모됩니다." % [dice_entries.size(), dice_cap]
-			if bool(die_entry.get("ace_boosted", false)):
-				die_tooltip += "\n에이스: 주사위 눈 1을 20으로 취급합니다."
 			player_indicator_flow.add_child(BattleIndicatorBadge.create({
 				"id": "dice",
 				"category": "buff",
 				"text": "주사위 %d" % eff_val,
 				"title": "주사위 %d" % eff_val,
 				"number": str(eff_val),
-				"tooltip": die_tooltip,
+				"tooltip": "",
 				"tooltip_kind": "status",
 			}))
 	var expiring_bonuses := PackedStringArray()
@@ -4423,31 +4246,25 @@ func _finish_battle_win() -> void:
 	if screen_name == "reward":
 		return
 	var position: Vector2i = run_state["encounter_position"]
+	var is_boss := bool(battle_state.get("enemy_is_boss", false))
 	if not run_state["defeated_enemies"].has(position):
 		run_state["defeated_enemies"].append(position)
 		run_state["region_battle_wins"] = int(run_state.get("region_battle_wins", 0)) + 1
 		MapRules.mark_enemy_defeated(run_state["map"], position)
 		run_state["player_hp"] = int(battle_state["player_hp"])
-		var is_boss := bool(battle_state.get("enemy_is_boss", false))
 		special_terrain_controller.advance_time_paradox_track(run_state, position, is_boss)
-		var first_reward_id := int(run_state.get("next_card_id", run_state["deck"].size() + 1))
-		var rare_chance := float(run_state.get("rare_card_drop_chance", 0.05))
-		var boss_reward_count := 1 if (is_boss and MapRules.region_index_at(position) == 0) else -1
-		reward_cards = CardCatalog.create_reward_cards(first_reward_id, reward_random, is_boss, rare_chance, boss_reward_count)
-		run_state["next_card_id"] = first_reward_id + reward_cards.size()
-		var floor_cards: Array = run_state.get("floor_cards", [])
-		var reward_position: Vector2i = run_state.get("position", position)
-		for reward_card in reward_cards:
-			floor_cards.append({"x": reward_position.x, "y": reward_position.y, "card": reward_card.duplicate(true)})
-		run_state["floor_cards"] = floor_cards
-		if not is_boss:
-			var rewarded_card: Dictionary = reward_cards[0]
-			if str(rewarded_card.get("rarity", "")) == "rare":
-				run_state["rare_card_drop_chance"] = 0.05
-			else:
-				run_state["rare_card_drop_chance"] = minf(1.0, rare_chance + 0.02)
-			if MapRules.DECK_VAULTS_ENABLED:
-				run_state["keys"] = int(run_state.get("keys", 0)) + 1
+		if is_boss:
+			var first_reward_id := int(run_state.get("next_card_id", run_state["deck"].size() + 1))
+			var boss_reward_count := 1 if MapRules.region_index_at(position) == 0 else -1
+			reward_cards = CardCatalog.create_reward_cards(first_reward_id, reward_random, true, 1.0, boss_reward_count)
+			run_state["next_card_id"] = first_reward_id + reward_cards.size()
+			var floor_cards: Array = run_state.get("floor_cards", [])
+			var reward_position: Vector2i = run_state.get("position", position)
+			for reward_card in reward_cards:
+				floor_cards.append({"x": reward_position.x, "y": reward_position.y, "card": reward_card.duplicate(true)})
+			run_state["floor_cards"] = floor_cards
+		else:
+			reward_cards = []
 	screen_name = "reward"
 	_sync_build_stamp_visibility()
 	var backdrop := ColorRect.new()
@@ -4462,7 +4279,7 @@ func _finish_battle_win() -> void:
 	center.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(center)
 	var result_panel := PanelContainer.new()
-	result_panel.custom_minimum_size.x = 538
+	result_panel.custom_minimum_size.x = 340 if reward_cards.is_empty() else 538
 	var result_style := StyleBoxFlat.new()
 	result_style.bg_color = Color("#f7f5ef")
 	result_style.border_color = Color("#5b574f")
@@ -4485,25 +4302,18 @@ func _finish_battle_win() -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_override("font", DeckEditorHeadingFont)
 	body.add_child(title)
-	if MapRules.DECK_VAULTS_ENABLED and not bool(battle_state.get("enemy_is_boss", false)):
-		var key_spacer := Control.new()
-		key_spacer.custom_minimum_size.y = 12
-		body.add_child(key_spacer)
-		var key_reward := _label("·  열쇠 +1", 20, Color("#24241f"))
-		key_reward.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		key_reward.add_theme_font_override("font", DeckEditorHeadingFont)
-		body.add_child(key_reward)
-	var card_spacer := Control.new()
-	card_spacer.custom_minimum_size.y = 17 if (MapRules.DECK_VAULTS_ENABLED and not bool(battle_state.get("enemy_is_boss", false))) else 29
-	body.add_child(card_spacer)
-	var card_row := HBoxContainer.new()
-	card_row.add_theme_constant_override("separation", 22)
-	card_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	body.add_child(card_row)
-	for reward_card in reward_cards:
-		card_row.add_child(_card_widget(reward_card, false))
+	if not reward_cards.is_empty():
+		var card_spacer := Control.new()
+		card_spacer.custom_minimum_size.y = 29
+		body.add_child(card_spacer)
+		var card_row := HBoxContainer.new()
+		card_row.add_theme_constant_override("separation", 22)
+		card_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		body.add_child(card_row)
+		for reward_card in reward_cards:
+			card_row.add_child(_card_widget(reward_card, false))
 	var button_spacer := Control.new()
-	button_spacer.custom_minimum_size.y = 22
+	button_spacer.custom_minimum_size.y = 24 if reward_cards.is_empty() else 22
 	body.add_child(button_spacer)
 	var button_row := CenterContainer.new()
 	body.add_child(button_row)
@@ -4532,7 +4342,6 @@ func _finish_battle_win() -> void:
 
 func _return_to_map() -> void:
 	selected_source = {}
-	notice = "전투 보상 카드 %d장이 이 타일에 떨어졌습니다." % reward_cards.size()
 	_show_map()
 	_save_run()
 
@@ -4708,6 +4517,21 @@ func _show_card_hover_preview(source: Control, card: Dictionary) -> void:
 	frame.global_position = CardHoverPreview.position_for(source_rect, viewport_size)
 	active_card_hover_preview = frame
 	_request_info_tooltip("keyword", card, source)
+
+
+func _show_map_card_hover_preview(anchor_rect: Rect2, card: Dictionary) -> void:
+	_hide_card_hover_preview()
+	if screen_name != "map" or get_viewport().gui_is_dragging() or card.is_empty() or not is_instance_valid(active_map_view):
+		return
+	var preview := _card_widget(card, false, false, false, false)
+	preview.custom_minimum_size = Vector2(149.6, 210.1)
+	preview.size = Vector2(149.6, 210.1)
+	var frame := CardHoverPreview.create(preview)
+	add_child(frame)
+	var viewport_size := get_viewport_rect().size
+	frame.global_position = CardHoverPreview.position_for(anchor_rect, viewport_size)
+	active_card_hover_preview = frame
+	_request_info_tooltip("keyword", card, active_map_view)
 
 
 func _hide_card_hover_preview() -> void:
@@ -5033,12 +4857,128 @@ func _button(text: String, callback: Callable, minimum_size: Vector2 = Vector2(1
 	return button
 
 
+func _build_map_top_hud() -> Control:
+	var tid := MapHudStyle.normalize_theme(map_hud_theme)
+	var toolbar_frame := MarginContainer.new()
+	toolbar_frame.name = "MapTopHudOverlay"
+	toolbar_frame.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	toolbar_frame.offset_left = 20.0
+	toolbar_frame.offset_top = 14.0
+	toolbar_frame.offset_right = -20.0
+	toolbar_frame.offset_bottom = 86.0
+	toolbar_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var toolbar := HBoxContainer.new()
+	toolbar.add_theme_constant_override("separation", 8)
+	toolbar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	toolbar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	toolbar_frame.add_child(toolbar)
+	var run_stats_margin := MarginContainer.new()
+	run_stats_margin.add_theme_constant_override("margin_top", 4 if tid == "classic" else 2)
+	run_stats_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	toolbar.add_child(run_stats_margin)
+	var run_stats := VBoxContainer.new()
+	run_stats.add_theme_constant_override("separation", 5 if tid != "classic" else 4)
+	run_stats.custom_minimum_size.x = 205
+	run_stats.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	run_stats_margin.add_child(run_stats)
+	var health_width := 170.0 * minf(2.0, maxf(1.0, float(run_state["max_hp"]) / 100.0))
+	var health_panel := PanelContainer.new()
+	health_panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	health_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var health_overlay := Control.new()
+	health_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	health_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var health_bar := ProgressBar.new()
+	health_bar.min_value = 0
+	health_bar.max_value = maxi(1, int(run_state["max_hp"]))
+	health_bar.value = clampi(int(run_state["player_hp"]), 0, int(health_bar.max_value))
+	health_bar.show_percentage = false
+	health_bar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	health_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	health_overlay.add_child(health_bar)
+	var health_label := _label("%d / %d" % [run_state["player_hp"], run_state["max_hp"]], 15, Color.WHITE)
+	health_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	health_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	health_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	health_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	health_overlay.add_child(health_label)
+	health_panel.add_child(health_overlay)
+	var low_hp_now := float(run_state["player_hp"]) <= float(run_state["max_hp"]) * 0.30
+	MapHudStyle.style_hp_panel(health_panel, health_bar, health_label, tid, health_width, low_hp_now, map_health_font)
+	run_stats.add_child(health_panel)
+	var currencies := HBoxContainer.new()
+	currencies.add_theme_constant_override("separation", 12)
+	currencies.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var gold_pill := PanelContainer.new()
+	gold_pill.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	gold_pill.mouse_filter = Control.MOUSE_FILTER_STOP
+	gold_pill.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+			map_debug_controller.count_activation(self)
+	)
+	var gold_label := _label("$ %d" % int(run_state["gold"]), 16, Color("#f2cf69"))
+	gold_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	gold_pill.add_child(gold_label)
+	MapHudStyle.style_gold_container(gold_pill, gold_label, tid, map_currency_font)
+	_map_hud = {"hp": health_bar, "hp_text": health_label, "gold": gold_label,
+		"layout_key": _map_layout_key()}
+	currencies.add_child(gold_pill)
+	run_stats.add_child(currencies)
+	var toolbar_spacer := Control.new()
+	toolbar_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	toolbar_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	toolbar.add_child(toolbar_spacer)
+	var actions_box := HBoxContainer.new()
+	actions_box.add_theme_constant_override("separation", MapHudStyle.button_separation(tid))
+	actions_box.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	actions_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	toolbar.add_child(actions_box)
+	var search_button := _button("검색", Callable(self, "_open_map_search"), MapHudStyle.button_size(tid, "search"))
+	active_map_search_button = search_button
+	MapHudStyle.style_action_button(search_button, tid, "search", map_control_font)
+	search_button.disabled = auto_travel_active or map_travel_active
+	actions_box.add_child(search_button)
+	actions_box.add_child(_map_restart_button())
+	var inventory_button := _button("인벤토리", Callable(self, "_show_deck"), MapHudStyle.button_size(tid, "inventory"))
+	MapHudStyle.style_action_button(inventory_button, tid, "inventory", map_control_font)
+	actions_box.add_child(inventory_button)
+	var settings_button := _button("설정", Callable(self, "_open_map_settings"), MapHudStyle.button_size(tid, "settings"))
+	MapHudStyle.style_action_button(settings_button, tid, "settings", map_control_font)
+	actions_box.add_child(settings_button)
+	return toolbar_frame
+
+
+func _rebuild_map_top_hud() -> void:
+	if screen_name != "map" or run_state.is_empty() or not is_instance_valid(active_map_surface):
+		return
+	var target_index := active_map_surface.get_child_count()
+	if is_instance_valid(active_map_top_hud):
+		target_index = active_map_top_hud.get_index()
+		active_map_surface.remove_child(active_map_top_hud)
+		active_map_top_hud.queue_free()
+	var next_hud := _build_map_top_hud()
+	active_map_top_hud = next_hud
+	active_map_surface.add_child(next_hud)
+	active_map_surface.move_child(next_hud, clampi(target_index, 0, active_map_surface.get_child_count() - 1))
+
+
 func _map_restart_button() -> Button:
-	var button := _button("다시하기", Callable(), Vector2(104, 52))
-	_style_map_control_button(button, Color("#783a35"), Color("#8e3935"), Color("#fff4eb"))
+	var tid := MapHudStyle.normalize_theme(map_hud_theme)
+	var button := _button("다시하기", Callable(), MapHudStyle.button_size(tid, "restart"))
+	MapHudStyle.style_action_button(button, tid, "restart", map_control_font)
 	button.focus_mode = Control.FOCUS_ALL
+	var ins := MapHudStyle.restart_progress_insets(tid)
+	var progress_clip := Control.new()
+	progress_clip.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	progress_clip.offset_left = ins.x
+	progress_clip.offset_top = ins.y
+	progress_clip.offset_right = -ins.z
+	progress_clip.offset_bottom = -ins.w
+	progress_clip.clip_contents = true
+	progress_clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	button.add_child(progress_clip)
 	var progress := ColorRect.new()
-	progress.color = Color(248.0 / 255.0, 196.0 / 255.0, 129.0 / 255.0, 0.35)
+	progress.color = Color(248.0 / 255.0, 196.0 / 255.0, 129.0 / 255.0, 0.38)
 	progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	progress.anchor_left = 0.0
 	progress.anchor_right = 0.0
@@ -5048,7 +4988,7 @@ func _map_restart_button() -> Button:
 	progress.offset_top = 0.0
 	progress.offset_right = 0.0
 	progress.offset_bottom = 0.0
-	button.add_child(progress)
+	progress_clip.add_child(progress)
 	active_restart_progress = progress
 	button.gui_input.connect(func(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
@@ -5202,6 +5142,7 @@ func _clear_screen() -> void:
 	battle_turn_presentation.on_view_cleared(self)
 	map_debug_controller.on_view_cleared()
 	battle_free_play_drop.finish()
+	active_battle_cosmos_material = null
 	active_battle_hand_area = null
 	active_battle_play_area = null
 	active_battle_end_button = null
@@ -5218,6 +5159,7 @@ func _clear_screen() -> void:
 	active_map_view = null
 	_map_hud.clear()
 	active_map_surface = null
+	active_map_top_hud = null
 	active_map_wait_button = null
 	active_map_search_button = null
 	active_map_minimap = null
@@ -5229,10 +5171,9 @@ func _clear_screen() -> void:
 	sticker_service_controller.on_view_cleared()
 	special_terrain_controller.on_view_cleared()
 	for child in get_children():
-		if map_debug_controller.owns_persistent_control(child):
+		if map_debug_controller.owns_persistent_control(child) or child == _ui_glyph_warm_box:
 			continue
-		if screen_name == "map" and child in [active_map_wait_notice, active_vault_release_notice,
-				active_map_deck_selector_host]:
+		if screen_name == "map" and child in [active_map_wait_notice, active_map_deck_selector_host]:
 			continue
 		if screen_name == "battle" and (child == battle_turn_presentation.popup_host \
 				or child == battle_forge_presentation._host or child == battle_play_queue.view):
@@ -5243,7 +5184,6 @@ func _clear_screen() -> void:
 		active_map_deck_selector_host = null
 		active_map_deck_selector = null
 		active_map_wait_notice = null
-		active_vault_release_notice = null
 
 
 func _sync_build_stamp_visibility() -> void:

@@ -17,6 +17,7 @@ var _toolbar_placeholder: WeakRef
 var _toolbar_trace_file: FileAccess
 var _toolbar_trace_path := ""
 var _toolbar_trace_entries: Array[String] = []
+var _deferred_save_pending := false
 
 
 func reset() -> void:
@@ -57,11 +58,9 @@ func count_activation(game) -> void:
 		game.map_camera_center = Vector2(game.run_state["position"]) + Vector2(0.5, 0.5)
 		game.pending_map_camera_duration_ms = 0.0
 		game.map_visual_motion.snap_camera(game.map_camera_center)
-		game.notice = "디버그 모드를 종료했습니다."
 	else:
 		game.run_state = session.enter(game.run_state)
 		_start_toolbar_trace()
-		game.notice = "디버그 모드에 진입했습니다."
 	game._save_run()
 	game._show_map()
 
@@ -240,25 +239,13 @@ func handle_action(game, action: String, payload: Dictionary) -> void:
 		"open_card_catalog":
 			_open_card_catalog(game)
 			return
-		"add_debug_keys":
-			game.run_state["keys"] = int(game.run_state.get("keys", 0)) + 10
 		"add_debug_gold":
 			game.run_state["gold"] = int(game.run_state.get("gold", 0)) + 999
 		"spawn_item", "generate_region_decks", "create_sticker_test_deck", "create_all_cards_deck":
 			if action == "generate_region_decks" and not _valid_deck_request(payload):
-				game.notice = "지역·생성 개수를 올바르게 입력하세요."
-				if is_instance_valid(game.active_map_notice_label):
-					game.active_map_notice_label.text = game.notice
 				return
 			game._sync_active_deck()
 			game.run_state = DebugActions.apply(game.run_state, action, payload)
-			if action == "generate_region_decks":
-				game.notice = "디버그 %s지역 덱 %s개를 바닥에 생성했습니다." % [
-					str(payload["region_number"]), str(payload["deck_count"])]
-			elif action == "create_all_cards_deck":
-				game.notice = "모든 카드가 든 ALL 덱을 바닥에 생성했습니다."
-			elif action == "create_sticker_test_deck":
-				game.notice = "스티커 도감 덱 생성: 스티커 %d종을 확인할 수 있습니다." % game.run_state["deck"].size()
 		_:
 			return
 	game._save_run()
@@ -268,7 +255,8 @@ func handle_action(game, action: String, payload: Dictionary) -> void:
 func teleport(game, destination: Vector2i) -> void:
 	if not session.active or game.screen_name != "map" or not MapRules.is_walkable(game.run_state["map"], destination):
 		return
-	game._update_safe_area_unlock_animation(game.run_state["map"], game.run_state["position"], destination)
+	var origin: Vector2i = game.run_state["position"]
+	game._update_safe_area_unlock_animation(game.run_state["map"], origin, destination)
 	game.run_state["position"] = destination
 	MapRules.reveal_visible(game.run_state["map"], destination)
 	var gold_piles: Dictionary = game.run_state["map"].get("gold_piles", {})
@@ -277,14 +265,25 @@ func teleport(game, destination: Vector2i) -> void:
 		game.run_state["gold"] = int(game.run_state.get("gold", 0)) + amount
 		gold_piles.erase(destination)
 		game.gold_popup_pending = amount
-	game.notice = ""
 	game.map_camera_center = Vector2(destination) + Vector2(0.5, 0.5)
 	game.pending_map_camera_duration_ms = 0.0
-	game.map_visual_motion.retarget_camera(game.map_camera_center, 360.0, "focus")
+	var jump_dist := Vector2(origin).distance_to(Vector2(destination))
+	if float(game.map_zoom) < 32.0 or jump_dist > 22.0:
+		game.map_visual_motion.snap_camera(game.map_camera_center)
+	else:
+		game.map_visual_motion.retarget_camera(game.map_camera_center, 260.0, "focus")
 	# The browser's activateRoomFeature callback is currently a no-op here.
 	# Teleport neither advances enemy turns nor automatically uses a service/portal.
-	game._save_run()
-	game._show_map()
+	game._refresh_map_after_turn()
+	if not _deferred_save_pending:
+		_deferred_save_pending = true
+		call_deferred("_flush_deferred_save", game)
+
+
+func _flush_deferred_save(game) -> void:
+	_deferred_save_pending = false
+	if is_instance_valid(game) and not game.is_queued_for_deletion():
+		game._save_run()
 
 
 func on_view_cleared() -> void:

@@ -10,19 +10,23 @@ const HEIGHT := REGION_COUNT * REGION_HEIGHT + (REGION_COUNT - 1) * ROCK_BARRIER
 const START := Vector2i(106, 23)
 const TIME_ROOM_ORIGIN := Vector2i(0, 0)
 const TIME_ROOM_LENGTH := 8
-const MAP_VERSION := 26
-const DECK_VAULTS_ENABLED := false
-const FUTURE_VAULTS_ENABLED := false
+const MAP_VERSION := 31
 const ENEMY_MIN_MANHATTAN_DIST := 4
-const START_COMPONENT_MIN_TILES := 35
-const START_COMPONENT_MAX_TILES := 80
-const REGION_COMPONENT_MAX_TILES := 135
-const PRUNE_MERGE_MAX_TILES := 175
-const MIN_SPLIT_FRAGMENT_TILES := 14
+const START_COMPONENT_MIN_TILES := 45
+const START_COMPONENT_MAX_TILES := 105
+const REGION_COMPONENT_MAX_TILES := 172
+const PRUNE_MERGE_MAX_TILES := 220
+const MIN_SPLIT_FRAGMENT_TILES := 17
+const LOOSE_CARD_STICKER_CHANCE := 0.10
+const CHOICE_ALTAR_COUNT_PER_REGION := 3
+const CHOICE_ALTAR_RARE_CHANCE := 0.20
+const REGION_LOOSE_CARD_COUNTS := [
+	{"basic": 6, "special": 14, "rare": 2},
+	{"basic": 4, "special": 15, "rare": 3},
+	{"basic": 2, "special": 16, "rare": 4},
+]
 const PLAYER_VISION_RADIUS := 6
 const DEBUG_VISION_RADIUS := 18 # Player-centered 37x37 square; walls do not occlude it.
-const ENEMY_DETECTION_ONE_TILE_CHANCE := 1.0
-const ENEMY_DETECTION_TWO_TILE_CHANCE := 0.20
 const ENEMY_PERCEPTION_RANGE := 2
 const ENEMY_ACTIVE_RADIUS := 4
 const ENEMY_START_SAFE_RADIUS := 4
@@ -54,6 +58,7 @@ static func create_empty_map(seed_value: int) -> Dictionary:
 		"version": MAP_VERSION,
 		"seed": seed_value,
 		"walkable": {},
+		"chasms": {},
 		"room_types": {},
 		"protected_cells": {},
 		"gold_piles": {},
@@ -67,6 +72,10 @@ static func create_empty_map(seed_value: int) -> Dictionary:
 		"floor_deck_spawn_positions": [],
 		"pregenerated_floor_decks": {},
 		"spawned_floor_deck_positions": {},
+		"floor_card_spawns": [],
+		"spawned_floor_card_regions": {},
+		"choice_altar_tiles": {},
+		"consumed_choice_altars": {},
 		"generated_regions": {},
 		"seen": {},
 		"visible_now": {},
@@ -101,8 +110,9 @@ static func next_ungenerated_region(map_data: Dictionary) -> int:
 static func merge_region_chunk(target_map: Dictionary, chunk: Dictionary, region_index: int) -> void:
 	if is_region_generated(target_map, region_index):
 		return
-	for dict_key in ["walkable", "room_types", "protected_cells", "gold_piles",
-			"enemy_encounters", "safe_area_entries", "safe_portals", "region_zero_vault_presets"]:
+	for dict_key in ["walkable", "chasms", "room_types", "protected_cells", "gold_piles",
+			"enemy_encounters", "safe_area_entries", "safe_portals", "region_zero_vault_presets",
+			"choice_altar_tiles"]:
 		if not target_map.has(dict_key):
 			target_map[dict_key] = {}
 		var dst: Dictionary = target_map[dict_key]
@@ -121,6 +131,10 @@ static func merge_region_chunk(target_map: Dictionary, chunk: Dictionary, region
 	for dp in chunk.get("floor_deck_spawn_positions", []):
 		dst_floor_decks.append(dp)
 	target_map["floor_deck_spawn_positions"] = dst_floor_decks
+	var dst_floor_cards: Array = target_map.get("floor_card_spawns", [])
+	for fc in chunk.get("floor_card_spawns", []):
+		dst_floor_cards.append(fc)
+	target_map["floor_card_spawns"] = dst_floor_cards
 	var dst_pregen: Dictionary = target_map.get("pregenerated_floor_decks", {})
 	var src_pregen: Dictionary = chunk.get("pregenerated_floor_decks", {})
 	for pk in src_pregen.keys():
@@ -218,6 +232,18 @@ static func generate_region(map_data: Dictionary, region_index: int, map_seed: i
 		map_data["room_types"][pos] = str(ordinary_locations[pos_key])
 
 	_add_region_gold(map_data, region_index, map_seed, layout["main"])
+	var floor_card_spawns: Array = map_data.get("floor_card_spawns", [])
+	var choice_altar_tiles: Dictionary = map_data.get("choice_altar_tiles", {})
+	var gold_piles_ref: Dictionary = map_data.get("gold_piles", {})
+	for spawn in post_features.get("floor_card_spawns", []):
+		floor_card_spawns.append(spawn)
+		var sp_pos: Vector2i = spawn.get("pos", Vector2i(-1, -1))
+		gold_piles_ref.erase(sp_pos)
+	for altar_pos in post_features.get("choice_altar_tiles", {}).keys():
+		choice_altar_tiles[altar_pos] = post_features["choice_altar_tiles"][altar_pos]
+	map_data["floor_card_spawns"] = floor_card_spawns
+	map_data["choice_altar_tiles"] = choice_altar_tiles
+	map_data["gold_piles"] = gold_piles_ref
 	if content_region < 3:
 		for enemy_position in enemy_cells:
 			map_data["enemy_positions"].append(enemy_position)
@@ -227,14 +253,14 @@ static func generate_region(map_data: Dictionary, region_index: int, map_seed: i
 		var boss_position := Vector2i(safe_center_x - 7, safe_center_y)
 		map_data["enemy_positions"].append(boss_position)
 		map_data["enemy_encounters"][boss_position] = 14 + content_region
-	if not DECK_VAULTS_ENABLED:
-		var floor_spawns: Array = map_data.get("floor_deck_spawn_positions", [])
-		for pos_key in ordinary_locations.keys():
-			if str(ordinary_locations[pos_key]) == "deckVault":
-				var pos: Vector2i = pos_key
-				map_data["room_types"].erase(pos)
-				floor_spawns.append(pos)
-		map_data["floor_deck_spawn_positions"] = floor_spawns
+	var floor_spawns: Array = map_data.get("floor_deck_spawn_positions", [])
+	for pos_key in ordinary_locations.keys():
+		if str(ordinary_locations[pos_key]) == "deckVault":
+			var pos: Vector2i = pos_key
+			map_data["room_types"].erase(pos)
+			floor_spawns.append(pos)
+	map_data["floor_deck_spawn_positions"] = floor_spawns
+	_place_region_chasms(map_data, start_y, safe_area_blocked, map_seed, content_region, post_features, enemy_cells)
 	if not map_data.has("generated_regions"):
 		map_data["generated_regions"] = {}
 	map_data["generated_regions"][region_index] = true
@@ -266,10 +292,7 @@ static func _generate_region_zero(map_data: Dictionary, map_seed: int) -> void:
 	var zero_floor_spawns: Array = map_data.get("floor_deck_spawn_positions", [])
 	for idx in range(deck_positions.size()):
 		var vpos := deck_positions[idx]
-		if DECK_VAULTS_ENABLED:
-			map_data["room_types"][vpos] = "deckVault"
-		else:
-			zero_floor_spawns.append(vpos)
+		zero_floor_spawns.append(vpos)
 		preset_map["%d,%d" % [vpos.x, vpos.y]] = presets[idx]
 	map_data["region_zero_vault_presets"] = preset_map
 	map_data["floor_deck_spawn_positions"] = zero_floor_spawns
@@ -440,6 +463,12 @@ static func _place_region_enemy_positions(
 		if cut.x < 0 and target_comp.size() > 160:
 			cut = _pick_component_split_chokepoint(
 				target_comp, safe_start, target_is_start,
+				eligible_chokepoints, selected, corridor_chains, used_chains,
+				map_seed, 3
+			)
+		if cut.x < 0 and target_is_start and target_comp.size() > REGION_COMPONENT_MAX_TILES:
+			cut = _pick_component_split_chokepoint(
+				target_comp, safe_start, false,
 				eligible_chokepoints, selected, corridor_chains, used_chains,
 				map_seed, 3
 			)
@@ -1067,8 +1096,10 @@ static func _place_post_enemy_features(
 					var d := Vector2(comp_centroids[c].x - float(sp.x), comp_centroids[c].y - float(sp.y - start_y)).length()
 					min_sep = minf(min_sep, d)
 				var deg := (comp_adj[c] as Array).size()
-				var role_bonus := 14.0 if deg == 1 else (7.0 if deg >= 3 else 0.0)
-				var score := minf(min_sep, 75.0) * 1.2 + role_bonus + float(comp_dist[c]) * 2.5 + MapGenerationRules.next_random(rng) * 8.0
+				var role_bonus := 6.0 if deg >= 3 else (4.0 if deg == 1 else 0.0)
+				var center_dist_x := absf(comp_centroids[c].x - float(WIDTH) * 0.5)
+				var depth_penalty := float(maxi(0, comp_dist[c] - 3)) * 2.2
+				var score := minf(min_sep, 45.0) * 0.90 + role_bonus - center_dist_x * 0.22 - depth_penalty + MapGenerationRules.next_random(rng) * 14.0
 				if score > best_score:
 					best_score = score
 					best_c = c
@@ -1170,7 +1201,210 @@ static func _place_post_enemy_features(
 		decks_in_comp[best_c] += 1
 		placed_decks += 1
 
-	return {"portals": portals, "locations": locations}
+	# 4. Place Choice Altars (3 per region, each 20% rare / 80% special, 3 adjacent tiles, no stickers).
+	var floor_card_spawns: Array = []
+	var choice_altar_tiles: Dictionary = {}
+	var altar_comps: Dictionary = {}
+	var altar_centers: Array[Vector2] = []
+	for altar_idx in range(CHOICE_ALTAR_COUNT_PER_REGION):
+		var is_rare := MapGenerationRules.next_random(rng) < CHOICE_ALTAR_RARE_CHANCE
+		var tier := "rare" if is_rare else "special"
+		var rarity := tier
+		var group_id := "altar-r%d-%d" % [content_region + 1, altar_idx + 1]
+		var chosen_c := -1
+		var chosen_trio: Array[Vector2i] = []
+		var best_score := -INF
+		for pass_idx in range(3):
+			for c in range(comp_count):
+				if c == start_comp or comp_dist[c] < 1:
+					continue
+				if pass_idx == 0 and (altar_comps.has(c) or service_comps.has(c) or portal_comps.has(c)):
+					continue
+				if pass_idx == 1 and (altar_comps.has(c) or portal_comps.has(c)):
+					continue
+				if (comp_tiles[c] as Array).size() < 12:
+					continue
+				var trio := _pick_choice_altar_trio(comp_tiles[c], comp_centroids[c], start_y, used_tiles, locations, enemy_cells)
+				if trio.size() < 3:
+					continue
+				var min_sep := 45.0
+				for prev_center in altar_centers:
+					min_sep = minf(min_sep, comp_centroids[c].distance_to(prev_center))
+				var center_dist_x := absf(comp_centroids[c].x - float(WIDTH) * 0.5)
+				var depth_penalty := float(maxi(0, comp_dist[c] - 4)) * 2.2
+				var deg := (comp_adj[c] as Array).size()
+				var role_bonus := 4.0 if deg >= 3 else (3.0 if deg == 1 else 0.0)
+				var score := minf(min_sep, 45.0) * 0.65 + float(mini((comp_tiles[c] as Array).size(), 120)) * 0.10 \
+					+ role_bonus - center_dist_x * 0.18 - depth_penalty + MapGenerationRules.next_random(rng) * 14.0
+				if score > best_score:
+					best_score = score
+					chosen_c = c
+					chosen_trio = trio
+			if chosen_c >= 0:
+				break
+		if chosen_c >= 0 and chosen_trio.size() == 3:
+			altar_comps[chosen_c] = true
+			altar_centers.append(comp_centroids[chosen_c])
+			for tile in chosen_trio:
+				used_tiles[tile] = true
+				choice_altar_tiles[tile] = {"group_id": group_id, "tier": tier}
+				floor_card_spawns.append({
+					"pos": tile,
+					"region": content_region + 1,
+					"rarity": rarity,
+					"sticker_chance": 0.0,
+					"choice_group": group_id,
+					"altar_tier": tier,
+				})
+
+	# 5. Place Loose Floor Cards (fixed per-region basic/special/rare counts, 10% sticker chance).
+	var counts_cfg: Dictionary = REGION_LOOSE_CARD_COUNTS[mini(content_region, REGION_LOOSE_CARD_COUNTS.size() - 1)]
+	var loose_rarities: Array[String] = []
+	for _i in range(int(counts_cfg.get("rare", 0))):
+		loose_rarities.append("rare")
+	for _i in range(int(counts_cfg.get("special", 0))):
+		loose_rarities.append("special")
+	for _i in range(int(counts_cfg.get("basic", 0))):
+		loose_rarities.append("basic")
+	var cards_in_comp := PackedInt32Array()
+	cards_in_comp.resize(comp_count)
+	cards_in_comp.fill(0)
+	var depth1_card_comps: Array[int] = []
+	for c in range(comp_count):
+		if c != start_comp and comp_dist[c] == 1 and not portal_comps.has(c) and not altar_comps.has(c) and (comp_tiles[c] as Array).size() >= 10:
+			depth1_card_comps.append(c)
+	MapGenerationRules._shuffle_ints(depth1_card_comps, rng)
+	var guaranteed_d1_remaining := mini(2, depth1_card_comps.size())
+	var d1_cursor := 0
+	for rarity in loose_rarities:
+		var chosen_c := -1
+		if rarity != "rare" and guaranteed_d1_remaining > 0 and d1_cursor < depth1_card_comps.size():
+			chosen_c = depth1_card_comps[d1_cursor]
+			d1_cursor += 1
+			guaranteed_d1_remaining -= 1
+		else:
+			var best_score := -INF
+			for c in range(comp_count):
+				if c == start_comp or comp_dist[c] < 1:
+					continue
+				var sz := (comp_tiles[c] as Array).size()
+				if sz < 10:
+					continue
+				var cap := 1 if (portal_comps.has(c) or altar_comps.has(c) or sz < 32) else (3 if sz >= 110 else 2)
+				if cards_in_comp[c] >= cap:
+					continue
+				var score := 0.0
+				if cards_in_comp[c] == 0:
+					score += 9.0
+				if rarity == "rare":
+					score += minf(float(comp_dist[c]), 4.0) * 2.5
+					if (comp_adj[c] as Array).size() == 1 and not portal_comps.has(c):
+						score += 6.0
+				else:
+					score += minf(float(comp_dist[c]), 3.0) * 1.2
+				if altar_comps.has(c):
+					score -= 6.0
+				if service_comps.has(c):
+					score -= 2.0
+				if portal_comps.has(c):
+					score -= 4.0
+				score += MapGenerationRules.next_random(rng) * 16.0
+				if score > best_score:
+					best_score = score
+					chosen_c = c
+		if chosen_c < 0:
+			continue
+		var tile := _pick_post_enemy_tile(comp_tiles[chosen_c], comp_centroids[chosen_c], start_y, used_tiles, locations, enemy_cells, 2, 2)
+		if tile.x < 0:
+			tile = _pick_post_enemy_tile(comp_tiles[chosen_c], comp_centroids[chosen_c], start_y, used_tiles, locations, enemy_cells, 1, 1)
+		if tile.x < 0:
+			continue
+		used_tiles[tile] = true
+		cards_in_comp[chosen_c] += 1
+		floor_card_spawns.append({
+			"pos": tile,
+			"region": content_region + 1,
+			"rarity": rarity,
+			"sticker_chance": LOOSE_CARD_STICKER_CHANCE,
+			"choice_group": "",
+			"altar_tier": "",
+		})
+
+	return {
+		"portals": portals,
+		"locations": locations,
+		"floor_card_spawns": floor_card_spawns,
+		"choice_altar_tiles": choice_altar_tiles,
+		"comp_of": comp_of,
+		"comp_dist": comp_dist,
+		"service_comps": service_comps,
+		"altar_comps": altar_comps,
+		"decks_in_comp": decks_in_comp,
+	}
+
+
+static func _pick_choice_altar_trio(
+	tiles: Array,
+	centroid: Vector2,
+	start_y: int,
+	used_tiles: Dictionary,
+	locations: Dictionary,
+	enemy_cells: Array[Vector2i]
+) -> Array[Vector2i]:
+	var free_set: Dictionary = {}
+	for raw_t in tiles:
+		var t: Vector2i = raw_t
+		if used_tiles.has(t):
+			continue
+		var near_enemy := false
+		for ep in enemy_cells:
+			if absi(t.x - ep.x) + absi(t.y - ep.y) < 2:
+				near_enemy = true
+				break
+		if near_enemy:
+			continue
+		free_set[t] = true
+	var patterns: Array = [
+		[Vector2i(-1, 0), Vector2i(0, 0), Vector2i(1, 0)],
+		[Vector2i(0, -1), Vector2i(0, 0), Vector2i(0, 1)],
+		[Vector2i(-1, 0), Vector2i(0, 0), Vector2i(0, 1)],
+		[Vector2i(1, 0), Vector2i(0, 0), Vector2i(0, 1)],
+		[Vector2i(-1, 0), Vector2i(0, 0), Vector2i(0, -1)],
+		[Vector2i(1, 0), Vector2i(0, 0), Vector2i(0, -1)],
+	]
+	for pat_idx in range(patterns.size()):
+		var offsets: Array = patterns[pat_idx]
+		var best_trio: Array[Vector2i] = []
+		var best_score := -INF
+		for raw_c in free_set.keys():
+			var center: Vector2i = raw_c
+			var ok := true
+			var trio: Array[Vector2i] = []
+			var min_ld := 999
+			for off in offsets:
+				var cell: Vector2i = center + (off as Vector2i)
+				if not free_set.has(cell):
+					ok = false
+					break
+				for raw_loc in locations.keys():
+					var lp: Vector2i = raw_loc
+					min_ld = mini(min_ld, absi(cell.x - lp.x) + absi(cell.y - lp.y))
+				trio.append(cell)
+			if not ok:
+				continue
+			var open_neighbors := 0
+			for dy in range(-1, 2):
+				for dx in range(-1, 2):
+					if free_set.has(center + Vector2i(dx, dy)):
+						open_neighbors += 1
+			var cd := Vector2(float(center.x) - centroid.x, float(center.y - start_y) - centroid.y).length()
+			var score := float(open_neighbors) * 3.0 + minf(float(min_ld), 5.0) * 1.5 - cd * 0.9
+			if score > best_score:
+				best_score = score
+				best_trio = trio
+		if best_trio.size() == 3:
+			return best_trio
+	return []
 
 
 static func _pick_post_enemy_tile(
@@ -1212,6 +1446,515 @@ static func _pick_post_enemy_tile(
 		if best.x >= 0:
 			return best
 	return Vector2i(-1, -1)
+
+
+static func _place_region_chasms(
+	map_data: Dictionary,
+	start_y: int,
+	safe_area_blocked: PackedByteArray,
+	map_seed: int,
+	content_region: int,
+	post_features: Dictionary = {},
+	enemy_cells: Array[Vector2i] = []
+) -> void:
+	var walkable: Dictionary = map_data.get("walkable", {})
+	if not map_data.has("chasms"):
+		map_data["chasms"] = {}
+	var chasms: Dictionary = map_data["chasms"]
+	var rng := MapGenerationRules.create_rng(map_seed ^ ((content_region + 1) * 0x5bd1e995))
+
+	var comp_of: Dictionary = post_features.get("comp_of", {})
+	var comp_dist: PackedInt32Array = post_features.get("comp_dist", PackedInt32Array())
+	var service_comps: Dictionary = post_features.get("service_comps", {})
+	var altar_comps: Dictionary = post_features.get("altar_comps", {})
+	var decks_in_comp: PackedInt32Array = post_features.get("decks_in_comp", PackedInt32Array())
+	var locations: Dictionary = post_features.get("locations", {})
+	var choice_altar_tiles: Dictionary = post_features.get("choice_altar_tiles", {})
+	var floor_card_spawns: Array = post_features.get("floor_card_spawns", [])
+
+	var enemy_set: Dictionary = {}
+	for ep in enemy_cells:
+		enemy_set[ep] = true
+	var feature_positions: Array[Vector2i] = []
+	var feature_set: Dictionary = {}
+	for raw_p in locations.keys():
+		var p: Vector2i = raw_p
+		feature_positions.append(p)
+		feature_set[p] = true
+	for raw_p in choice_altar_tiles.keys():
+		var p: Vector2i = raw_p
+		feature_positions.append(p)
+		feature_set[p] = true
+	for raw_spawn in floor_card_spawns:
+		var sp_dict: Dictionary = raw_spawn
+		var sp_pos: Vector2i = sp_dict.get("pos", Vector2i(-1, -1))
+		if sp_pos.x >= 0:
+			feature_positions.append(sp_pos)
+			feature_set[sp_pos] = true
+
+	# Mark ineligible cells (region outer rim + padded safe-area/gateway zone).
+	var ineligible := PackedByteArray()
+	ineligible.resize(WIDTH * REGION_HEIGHT)
+	ineligible.fill(0)
+	for ly in range(REGION_HEIGHT):
+		for x in range(WIDTH):
+			var idx := ly * WIDTH + x
+			if x <= 3 or x >= WIDTH - 4 or ly <= 3 or ly >= REGION_HEIGHT - 4:
+				ineligible[idx] = 1
+				continue
+			if safe_area_blocked[idx] != 0:
+				ineligible[idx] = 1
+				continue
+			for dy in range(-2, 3):
+				for dx in range(-2, 3):
+					var nx := x + dx
+					var ny := ly + dy
+					if nx >= 0 and nx < WIDTH and ny >= 0 and ny < REGION_HEIGHT and safe_area_blocked[ny * WIDTH + nx] != 0:
+						ineligible[idx] = 1
+						break
+				if ineligible[idx] != 0:
+					break
+
+	var placed_centers: Array[Vector2] = []
+	var bridge_centers: Array[Vector2] = []
+
+	# ------------------------------------------------------------------
+	# Method B (FIRST priority): Cross-Zone Sightline Overlooks — wide
+	# chasm windows (span 2..6, rock thickness 2..5, following natural
+	# stepped room edges) STRICTLY between different enemy-gated zones
+	# comp_a != comp_b, prioritizing altars/specials/decks.
+	# ------------------------------------------------------------------
+	var overlook_candidates: Array = []
+
+	# Horizontal dividing rock barriers (north comp_a <-> south comp_b, stepped gaps 2..5)
+	var h_pair_runs: Dictionary = {} # Vector2i(ca, cb) -> Array of {x, y0, y1}
+	for x in range(4, WIDTH - 4):
+		var ly := 4
+		while ly <= REGION_HEIGHT - 5:
+			var p := Vector2i(x, start_y + ly)
+			if walkable.has(p) or chasms.has(p) or ineligible[ly * WIDTH + x] != 0:
+				ly += 1
+				continue
+			var r0 := ly
+			while ly <= REGION_HEIGHT - 5:
+				var rp := Vector2i(x, start_y + ly)
+				if walkable.has(rp) or chasms.has(rp) or ineligible[ly * WIDTH + x] != 0:
+					break
+				ly += 1
+			var r1 := ly - 1
+			var thick := r1 - r0 + 1
+			if thick >= 2 and thick <= 5:
+				var pn := Vector2i(x, start_y + r0 - 1)
+				var ps := Vector2i(x, start_y + r1 + 1)
+				if comp_of.has(pn) and comp_of.has(ps):
+					var ca := int(comp_of[pn])
+					var cb := int(comp_of[ps])
+					if ca != cb:
+						var key := Vector2i(ca, cb)
+						if not h_pair_runs.has(key):
+							h_pair_runs[key] = []
+						(h_pair_runs[key] as Array).append({"x": x, "r0": r0, "r1": r1})
+
+	for raw_key in h_pair_runs.keys():
+		var pair_key: Vector2i = raw_key
+		var cols: Array = h_pair_runs[raw_key]
+		cols.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["x"]) < int(b["x"]))
+		var ci := 0
+		while ci < cols.size():
+			var run: Array = [cols[ci]]
+			ci += 1
+			while ci < cols.size():
+				var prev_col: Dictionary = run[run.size() - 1]
+				var cur_col: Dictionary = cols[ci]
+				if int(cur_col["x"]) == int(prev_col["x"]) + 1 \
+					and mini(int(prev_col["r1"]), int(cur_col["r1"])) >= maxi(int(prev_col["r0"]), int(cur_col["r0"])):
+					run.append(cur_col)
+					ci += 1
+				else:
+					break
+			if run.size() >= 2:
+				var span := mini(run.size(), 6)
+				var s0 := (run.size() - span) / 2
+				var cells: Array[Vector2i] = []
+				var sum_x := 0.0
+				var sum_y := 0.0
+				var avg_gap := 0.0
+				for k in range(s0, s0 + span):
+					var col_d: Dictionary = run[k]
+					var cx: int = int(col_d["x"])
+					var cr0: int = int(col_d["r0"])
+					var cr1: int = int(col_d["r1"])
+					avg_gap += float(cr1 - cr0 + 1)
+					for ry in range(cr0, cr1 + 1):
+						cells.append(Vector2i(cx, start_y + ry))
+						sum_x += float(cx)
+						sum_y += float(ry)
+				var center := Vector2(sum_x / float(cells.size()), sum_y / float(cells.size()))
+				var gap_i := clampi(roundi(avg_gap / float(span)), 2, 5)
+				var ca := pair_key.x
+				var cb := pair_key.y
+				var score := _score_overlook_candidate(
+					ca, cb, span, gap_i, center, start_y,
+					comp_dist, altar_comps, service_comps, decks_in_comp, feature_positions, rng
+				)
+				overlook_candidates.append({
+					"cells": cells,
+					"center": center,
+					"pair": Vector2i(mini(ca, cb), maxi(ca, cb)),
+					"score": score,
+				})
+
+	# Vertical dividing rock barriers (west comp_a <-> east comp_b, stepped gaps 2..5)
+	var v_pair_runs: Dictionary = {} # Vector2i(ca, cb) -> Array of {ly, r0, r1}
+	for ly in range(4, REGION_HEIGHT - 4):
+		var x := 4
+		while x <= WIDTH - 5:
+			var p := Vector2i(x, start_y + ly)
+			if walkable.has(p) or chasms.has(p) or ineligible[ly * WIDTH + x] != 0:
+				x += 1
+				continue
+			var r0 := x
+			while x <= WIDTH - 5:
+				var rp := Vector2i(x, start_y + ly)
+				if walkable.has(rp) or chasms.has(rp) or ineligible[ly * WIDTH + x] != 0:
+					break
+				x += 1
+			var r1 := x - 1
+			var thick := r1 - r0 + 1
+			if thick >= 2 and thick <= 5:
+				var pw := Vector2i(r0 - 1, start_y + ly)
+				var pe := Vector2i(r1 + 1, start_y + ly)
+				if comp_of.has(pw) and comp_of.has(pe):
+					var ca := int(comp_of[pw])
+					var cb := int(comp_of[pe])
+					if ca != cb:
+						var key := Vector2i(ca, cb)
+						if not v_pair_runs.has(key):
+							v_pair_runs[key] = []
+						(v_pair_runs[key] as Array).append({"ly": ly, "r0": r0, "r1": r1})
+
+	for raw_key in v_pair_runs.keys():
+		var pair_key: Vector2i = raw_key
+		var rows: Array = v_pair_runs[raw_key]
+		rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["ly"]) < int(b["ly"]))
+		var ri := 0
+		while ri < rows.size():
+			var run: Array = [rows[ri]]
+			ri += 1
+			while ri < rows.size():
+				var prev_row: Dictionary = run[run.size() - 1]
+				var cur_row: Dictionary = rows[ri]
+				if int(cur_row["ly"]) == int(prev_row["ly"]) + 1 \
+					and mini(int(prev_row["r1"]), int(cur_row["r1"])) >= maxi(int(prev_row["r0"]), int(cur_row["r0"])):
+					run.append(cur_row)
+					ri += 1
+				else:
+					break
+			if run.size() >= 2:
+				var span := mini(run.size(), 6)
+				var s0 := (run.size() - span) / 2
+				var cells: Array[Vector2i] = []
+				var sum_x := 0.0
+				var sum_y := 0.0
+				var avg_gap := 0.0
+				for k in range(s0, s0 + span):
+					var row_d: Dictionary = run[k]
+					var cy: int = int(row_d["ly"])
+					var cr0: int = int(row_d["r0"])
+					var cr1: int = int(row_d["r1"])
+					avg_gap += float(cr1 - cr0 + 1)
+					for rx in range(cr0, cr1 + 1):
+						cells.append(Vector2i(rx, start_y + cy))
+						sum_x += float(rx)
+						sum_y += float(cy)
+				var center := Vector2(sum_x / float(cells.size()), sum_y / float(cells.size()))
+				var gap_i := clampi(roundi(avg_gap / float(span)), 2, 5)
+				var ca := pair_key.x
+				var cb := pair_key.y
+				var score := _score_overlook_candidate(
+					ca, cb, span, gap_i, center, start_y,
+					comp_dist, altar_comps, service_comps, decks_in_comp, feature_positions, rng
+				)
+				overlook_candidates.append({
+					"cells": cells,
+					"center": center,
+					"pair": Vector2i(mini(ca, cb), maxi(ca, cb)),
+					"score": score,
+				})
+
+	overlook_candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["score"]) > float(b["score"]))
+	var used_pairs: Dictionary = {}
+	var target_overlooks := 24
+	var overlooks_placed := 0
+	var card_dirs: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
+	for raw_cand in overlook_candidates:
+		if overlooks_placed >= target_overlooks:
+			break
+		var cand: Dictionary = raw_cand
+		var pair: Vector2i = cand["pair"]
+		if int(used_pairs.get(pair, 0)) >= 2:
+			continue
+		var center: Vector2 = cand["center"]
+		var too_close := false
+		for prev in placed_centers:
+			if center.distance_to(prev) < 7.5:
+				too_close = true
+				break
+		if too_close:
+			continue
+		var cells: Array = cand["cells"]
+		var overlaps := false
+		for raw_c in cells:
+			var cp: Vector2i = raw_c
+			if walkable.has(cp) or chasms.has(cp):
+				overlaps = true
+				break
+			for d in card_dirs:
+				if chasms.has(cp + d):
+					overlaps = true
+					break
+			if overlaps:
+				break
+		if overlaps:
+			continue
+		for raw_c in cells:
+			var cp: Vector2i = raw_c
+			chasms[cp] = true
+		used_pairs[pair] = int(used_pairs.get(pair, 0)) + 1
+		placed_centers.append(center)
+		overlooks_placed += 1
+
+	# ------------------------------------------------------------------
+	# Method A (SECOND, scenic accent): 2..3 dramatic Canyon Bridge Corridors
+	# kept as occasional architectural spice (prioritizing bridges that also
+	# overlook another room rather than dead rock walls).
+	# ------------------------------------------------------------------
+	var bridge_candidates: Array = []
+
+	# Horizontal bridges
+	for ly in range(6, REGION_HEIGHT - 6):
+		var x := 5
+		while x <= WIDTH - 6:
+			var run_start := x
+			while x <= WIDTH - 6:
+				var p := Vector2i(x, start_y + ly)
+				if not walkable.has(p) or enemy_set.has(p) or feature_set.has(p) or ineligible[ly * WIDTH + x] != 0:
+					break
+				var flank_ok := true
+				for d in [1, 2]:
+					var pn := Vector2i(x, start_y + ly - d)
+					var ps := Vector2i(x, start_y + ly + d)
+					if walkable.has(pn) or walkable.has(ps) or chasms.has(pn) or chasms.has(ps) \
+						or ineligible[(ly - d) * WIDTH + x] != 0 or ineligible[(ly + d) * WIDTH + x] != 0:
+						flank_ok = false
+						break
+				if not flank_ok:
+					break
+				x += 1
+			var run_len := x - run_start
+			if run_len >= 3:
+				var span := mini(run_len, 5)
+				var s0 := run_start + (run_len - span) / 2
+				var left_exit := Vector2i(s0 - 1, start_y + ly)
+				var right_exit := Vector2i(s0 + span, start_y + ly)
+				if walkable.has(left_exit) and walkable.has(right_exit):
+					var n_depth := 2
+					var s_depth := 2
+					var sees_other_room := false
+					for test_d in [3]:
+						if ly - test_d >= 3:
+							var ok_n := true
+							for bx in range(s0, s0 + span):
+								var pnt := Vector2i(bx, start_y + ly - test_d)
+								if walkable.has(pnt) or chasms.has(pnt) or ineligible[(ly - test_d) * WIDTH + bx] != 0:
+									ok_n = false
+									if walkable.has(pnt):
+										sees_other_room = true
+							if ok_n:
+								n_depth = test_d
+						if ly + test_d < REGION_HEIGHT - 3:
+							var ok_s := true
+							for bx in range(s0, s0 + span):
+								var pst := Vector2i(bx, start_y + ly + test_d)
+								if walkable.has(pst) or chasms.has(pst) or ineligible[(ly + test_d) * WIDTH + bx] != 0:
+									ok_s = false
+									if walkable.has(pst):
+										sees_other_room = true
+							if ok_s:
+								s_depth = test_d
+					for bx in range(s0, s0 + span):
+						if ly - n_depth - 1 >= 0 and walkable.has(Vector2i(bx, start_y + ly - n_depth - 1)):
+							sees_other_room = true
+						if ly + s_depth + 1 < REGION_HEIGHT and walkable.has(Vector2i(bx, start_y + ly + s_depth + 1)):
+							sees_other_room = true
+					var cells: Array[Vector2i] = []
+					for bx in range(s0, s0 + span):
+						for d in range(1, n_depth + 1):
+							cells.append(Vector2i(bx, start_y + ly - d))
+						for d in range(1, s_depth + 1):
+							cells.append(Vector2i(bx, start_y + ly + d))
+					var score := float(span) * 4.5 + float(n_depth + s_depth) * 1.5 \
+						+ (24.0 if sees_other_room else 0.0) + MapGenerationRules.next_random(rng) * 5.0
+					bridge_candidates.append({
+						"cells": cells,
+						"center": Vector2(float(s0) + float(span) * 0.5, float(ly)),
+						"score": score,
+					})
+			x += 1
+
+	# Vertical bridges
+	for x in range(6, WIDTH - 6):
+		var ly := 5
+		while ly <= REGION_HEIGHT - 6:
+			var run_start := ly
+			while ly <= REGION_HEIGHT - 6:
+				var p := Vector2i(x, start_y + ly)
+				if not walkable.has(p) or enemy_set.has(p) or feature_set.has(p) or ineligible[ly * WIDTH + x] != 0:
+					break
+				var flank_ok := true
+				for d in [1, 2]:
+					var pw := Vector2i(x - d, start_y + ly)
+					var pe := Vector2i(x + d, start_y + ly)
+					if walkable.has(pw) or walkable.has(pe) or chasms.has(pw) or chasms.has(pe) \
+						or ineligible[ly * WIDTH + (x - d)] != 0 or ineligible[ly * WIDTH + (x + d)] != 0:
+						flank_ok = false
+						break
+				if not flank_ok:
+					break
+				ly += 1
+			var run_len := ly - run_start
+			if run_len >= 3:
+				var span := mini(run_len, 5)
+				var s0 := run_start + (run_len - span) / 2
+				var top_exit := Vector2i(x, start_y + s0 - 1)
+				var bot_exit := Vector2i(x, start_y + s0 + span)
+				if walkable.has(top_exit) and walkable.has(bot_exit):
+					var w_depth := 2
+					var e_depth := 2
+					var sees_other_room := false
+					for test_d in [3]:
+						if x - test_d >= 3:
+							var ok_w := true
+							for by in range(s0, s0 + span):
+								var pwt := Vector2i(x - test_d, start_y + by)
+								if walkable.has(pwt) or chasms.has(pwt) or ineligible[by * WIDTH + (x - test_d)] != 0:
+									ok_w = false
+									if walkable.has(pwt):
+										sees_other_room = true
+							if ok_w:
+								w_depth = test_d
+						if x + test_d < WIDTH - 3:
+							var ok_e := true
+							for by in range(s0, s0 + span):
+								var pet := Vector2i(x + test_d, start_y + by)
+								if walkable.has(pet) or chasms.has(pet) or ineligible[by * WIDTH + (x + test_d)] != 0:
+									ok_e = false
+									if walkable.has(pet):
+										sees_other_room = true
+							if ok_e:
+								e_depth = test_d
+					for by in range(s0, s0 + span):
+						if x - w_depth - 1 >= 0 and walkable.has(Vector2i(x - w_depth - 1, start_y + by)):
+							sees_other_room = true
+						if x + e_depth + 1 < WIDTH and walkable.has(Vector2i(x + e_depth + 1, start_y + by)):
+							sees_other_room = true
+					var cells: Array[Vector2i] = []
+					for by in range(s0, s0 + span):
+						for d in range(1, w_depth + 1):
+							cells.append(Vector2i(x - d, start_y + by))
+						for d in range(1, e_depth + 1):
+							cells.append(Vector2i(x + d, start_y + by))
+					var score := float(span) * 4.5 + float(w_depth + e_depth) * 1.5 \
+						+ (24.0 if sees_other_room else 0.0) + MapGenerationRules.next_random(rng) * 5.0
+					bridge_candidates.append({
+						"cells": cells,
+						"center": Vector2(float(x), float(s0) + float(span) * 0.5),
+						"score": score,
+					})
+			ly += 1
+
+	bridge_candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["score"]) > float(b["score"]))
+	var target_bridges := 3
+	var bridges_placed := 0
+	for raw_cand in bridge_candidates:
+		if bridges_placed >= target_bridges:
+			break
+		var cand: Dictionary = raw_cand
+		var center: Vector2 = cand["center"]
+		var too_close := false
+		for prev in bridge_centers:
+			if center.distance_to(prev) < 26.0:
+				too_close = true
+				break
+		if not too_close:
+			for prev in placed_centers:
+				if center.distance_to(prev) < 10.0:
+					too_close = true
+					break
+		if too_close:
+			continue
+		var cells: Array = cand["cells"]
+		var overlaps := false
+		for raw_c in cells:
+			var cp: Vector2i = raw_c
+			if chasms.has(cp) or walkable.has(cp):
+				overlaps = true
+				break
+			for d in card_dirs:
+				if chasms.has(cp + d):
+					overlaps = true
+					break
+			if overlaps:
+				break
+		if overlaps:
+			continue
+		for raw_c in cells:
+			var cp: Vector2i = raw_c
+			chasms[cp] = true
+		bridge_centers.append(center)
+		placed_centers.append(center)
+		bridges_placed += 1
+
+	map_data["chasms"] = chasms
+
+
+static func _score_overlook_candidate(
+	ca: int,
+	cb: int,
+	span: int,
+	gap: int,
+	center: Vector2,
+	start_y: int,
+	comp_dist: PackedInt32Array,
+	altar_comps: Dictionary,
+	service_comps: Dictionary,
+	decks_in_comp: PackedInt32Array,
+	feature_positions: Array[Vector2i],
+	rng: Dictionary
+) -> float:
+	var gap_bonus := 6.0 if gap == 2 else (3.5 if gap == 3 else 1.0)
+	var score := float(mini(span, 5)) * 4.5 + gap_bonus
+	if altar_comps.has(ca) or altar_comps.has(cb):
+		score += 30.0
+	if service_comps.has(ca) or service_comps.has(cb):
+		score += 22.0
+	if (ca >= 0 and ca < decks_in_comp.size() and decks_in_comp[ca] > 0) \
+		or (cb >= 0 and cb < decks_in_comp.size() and decks_in_comp[cb] > 0):
+		score += 10.0
+	if ca >= 0 and ca < comp_dist.size() and cb >= 0 and cb < comp_dist.size():
+		var da := comp_dist[ca]
+		var db := comp_dist[cb]
+		if da >= 0 and db >= 0:
+			score += float(mini(absi(da - db), 3)) * 5.0
+			if mini(da, db) <= 2 and maxi(da, db) >= 2:
+				score += 10.0
+	var world_center := Vector2(center.x, float(start_y) + center.y)
+	for fp in feature_positions:
+		if Vector2(float(fp.x), float(fp.y)).distance_to(world_center) <= 5.5:
+			score += 18.0
+			break
+	score += MapGenerationRules.next_random(rng) * 6.0
+	return score
 
 
 static func _is_local_enemy_chokepoint(map_data: Dictionary, position: Vector2i, pattern_cache: Dictionary = {}) -> bool:
@@ -1535,6 +2278,7 @@ static func create_time_room_map(seed_value: int) -> Dictionary:
 		"seed": seed_value,
 		"is_time_room_map": true,
 		"walkable": {},
+		"chasms": {},
 		"room_types": {},
 		"seen": {},
 		"visible_now": {},
@@ -1583,6 +2327,24 @@ static func ensure_time_room(map_data: Dictionary, entry_region: int) -> Vector2
 	return portal_tile
 
 
+static func _is_sight_transparent(map_data: Dictionary, cell: Vector2i) -> bool:
+	if is_time_room_map(map_data):
+		return true
+	return is_in_map_bounds(cell) and (is_walkable(map_data, cell) or is_chasm(map_data, cell))
+
+
+static func _fov_quadrant_cell(origin: Vector2i, quadrant: int, depth: int, col: int) -> Vector2i:
+	match quadrant:
+		0: # North
+			return Vector2i(origin.x + col, origin.y - depth)
+		1: # South
+			return Vector2i(origin.x + col, origin.y + depth)
+		2: # East
+			return Vector2i(origin.x + depth, origin.y + col)
+		_: # West
+			return Vector2i(origin.x - depth, origin.y + col)
+
+
 static func _reveal_visible(map_data: Dictionary, position: Vector2i) -> void:
 	var visible_now: Dictionary = {}
 	var seen: Dictionary = map_data.get("seen", {})
@@ -1594,33 +2356,94 @@ static func _reveal_visible(map_data: Dictionary, position: Vector2i) -> void:
 		map_data["seen"] = seen
 		map_data["visible_now"] = visible_now
 		return
-	var traversed: Dictionary = {position: true}
-	var distance_by_position: Dictionary = {position: 0}
-	var queue: Array[Vector2i] = [position]
+
+	# 4-Quadrant Inclusive Shadowcasting (intuitive straight-line FOV; walkable & chasm transparent, rock opaque).
+	# Step 1: Collect straight-line-visible transparent cells (exact cell-midpoint slopes, zero wall-punching).
+	var max_dist_sq := PLAYER_VISION_RADIUS * PLAYER_VISION_RADIUS + PLAYER_VISION_RADIUS + 3 # 45 for r=6
+	var raw_open: Dictionary = {position: true}
+	for quadrant in range(4):
+		var stack: Array = [[1, -1.0, 1.0]]
+		while not stack.is_empty():
+			var row: Array = stack.pop_back()
+			var depth: int = int(row[0])
+			var start_slope: float = float(row[1])
+			var end_slope: float = float(row[2])
+			if depth > PLAYER_VISION_RADIUS or start_slope > end_slope + 1e-6:
+				continue
+			var min_col := int(floor(float(depth) * start_slope + 0.5))
+			var max_col := int(ceil(float(depth) * end_slope - 0.5))
+			var prev_state := 0 # 0 = none, 1 = opaque, 2 = transparent
+			for col in range(min_col, max_col + 1):
+				var tile := _fov_quadrant_cell(position, quadrant, depth, col)
+				var in_bounds := is_in_map_bounds(tile)
+				var in_radius := depth * depth + col * col <= max_dist_sq
+				var transparent := in_bounds and _is_sight_transparent(map_data, tile)
+				# Prevent diagonal sight leaks through a 0-width pinhole between two orthogonal walls at origin.
+				var pinched_diag := false
+				if depth == 1 and absi(col) == 1 and transparent:
+					var orth_a := Vector2i(tile.x, position.y)
+					var orth_b := Vector2i(position.x, tile.y)
+					if not _is_sight_transparent(map_data, orth_a) and not _is_sight_transparent(map_data, orth_b):
+						transparent = false
+						pinched_diag = true
+				var is_wall := not transparent
+				if in_bounds and in_radius and not pinched_diag and transparent:
+					raw_open[tile] = true
+				var left_slope := (2.0 * float(col) - 1.0) / (2.0 * float(depth))
+				if prev_state == 1 and not is_wall:
+					start_slope = maxf(start_slope, left_slope)
+				elif prev_state == 2 and is_wall:
+					if depth < PLAYER_VISION_RADIUS:
+						var child_end := minf(end_slope, left_slope)
+						if start_slope <= child_end + 1e-6:
+							stack.append([depth + 1, start_slope, child_end])
+				prev_state = 1 if is_wall else 2
+			if prev_state == 2 and depth < PLAYER_VISION_RADIUS:
+				stack.append([depth + 1, start_slope, end_slope])
+
+	# Step 2: Keep only the 4-connected open component containing the player so detached rooms or
+	# diagonal corner-grazing islands can NEVER appear floating behind walls.
+	var card_offsets: Array[Vector2i] = [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
+	var open_visible: Array[Vector2i] = [position]
 	visible_now[position] = true
-	var queue_index := 0
-	while queue_index < queue.size():
-		var current: Vector2i = queue[queue_index]
-		queue_index += 1
-		var current_distance := int(distance_by_position[current])
-		if current_distance >= PLAYER_VISION_RADIUS:
-			continue
-		for y_offset in range(-1, 2):
-			for x_offset in range(-1, 2):
-				if x_offset == 0 and y_offset == 0:
-					continue
-				var next_position := current + Vector2i(x_offset, y_offset)
-				if next_position.x < 0 or next_position.x >= WIDTH \
-					or next_position.y < -ROCK_BARRIER_HEIGHT or next_position.y >= HEIGHT \
-					or absi(next_position.x - position.x) > PLAYER_VISION_RADIUS \
-					or absi(next_position.y - position.y) > PLAYER_VISION_RADIUS:
-					continue
-				visible_now[next_position] = true
-				if not is_walkable(map_data, next_position) or traversed.has(next_position):
-					continue
-				traversed[next_position] = true
-				distance_by_position[next_position] = current_distance + 1
-				queue.append(next_position)
+	var bfs_idx := 0
+	while bfs_idx < open_visible.size():
+		var cur := open_visible[bfs_idx]
+		bfs_idx += 1
+		for card_off in card_offsets:
+			var nxt: Vector2i = cur + card_off
+			if raw_open.has(nxt) and not visible_now.has(nxt):
+				visible_now[nxt] = true
+				open_visible.append(nxt)
+
+	# Step 3: Cardinal wall framing — every solid rock wall directly touching a visible floor/chasm tile
+	# is revealed (walls render subjectively from seen cells only, so nothing behind the wall leaks),
+	# ensuring blurry unexplored fog ONLY appears where open dungeon space truly continues!
+	for cell in open_visible:
+		for card_off in card_offsets:
+			var adj: Vector2i = cell + card_off
+			if is_in_map_bounds(adj) and not visible_now.has(adj) and not _is_sight_transparent(map_data, adj):
+				visible_now[adj] = true
+
+	# Step 4: Inner-corner rock polish — reveal any solid corner brick flanked by two visible orthogonal walls
+	# so 90-degree room corners never show a missing notch.
+	var corner_rocks: Array[Vector2i] = []
+	var diag_offsets: Array[Vector2i] = [Vector2i(-1, -1), Vector2i(1, -1), Vector2i(-1, 1), Vector2i(1, 1)]
+	for cell in open_visible:
+		for diag_off in diag_offsets:
+			var c1 := Vector2i(cell.x + diag_off.x, cell.y)
+			var c2 := Vector2i(cell.x, cell.y + diag_off.y)
+			var diag: Vector2i = cell + diag_off
+			if not is_in_map_bounds(diag) or visible_now.has(diag):
+				continue
+			if visible_now.has(c1) and visible_now.has(c2) \
+				and not _is_sight_transparent(map_data, c1) \
+				and not _is_sight_transparent(map_data, c2) \
+				and not _is_sight_transparent(map_data, diag):
+				corner_rocks.append(diag)
+	for cr in corner_rocks:
+		visible_now[cr] = true
+
 	for visible_position in visible_now.keys():
 		seen[visible_position] = true
 	map_data["seen"] = seen
@@ -1666,9 +2489,22 @@ static func display_visibility(map_data: Dictionary, position: Vector2i, debug_m
 static func remember_visible_vaults(map_data: Dictionary, position: Vector2i, debug_mode: bool = false) -> bool:
 	var known: Dictionary = map_data.get("known_deck_vaults", {})
 	var changed := false
-	var visibility := display_visibility(map_data, position, debug_mode)
-	for cell in visibility.visible_now:
-		if room_type_at(map_data, cell) == "deckVault" and not known.has(cell):
+	var room_types: Dictionary = map_data.get("room_types", {})
+	var visible_now: Dictionary = map_data.get("visible_now", {})
+	for raw_cell in room_types.keys():
+		if not (raw_cell is Vector2i):
+			continue
+		if str(room_types[raw_cell]) != "deckVault":
+			continue
+		var cell: Vector2i = raw_cell
+		if known.has(cell):
+			continue
+		if debug_mode:
+			if absi(cell.x - position.x) > DEBUG_VISION_RADIUS or absi(cell.y - position.y) > DEBUG_VISION_RADIUS:
+				continue
+		elif not visible_now.has(cell):
+			continue
+		if room_type_at(map_data, cell) == "deckVault":
 			known[cell] = true
 			changed = true
 	if changed:
@@ -1787,9 +2623,15 @@ static func forget_enemy_memory_at(map_data: Dictionary, position: Vector2i) -> 
 	map_data["enemy_memory_states"] = memory_states
 
 
+static func is_chasm(map_data: Dictionary, position: Vector2i) -> bool:
+	if is_time_room_map(map_data):
+		return not is_walkable(map_data, position)
+	return map_data.get("chasms", {}).has(position)
+
+
 static func room_type_at(map_data: Dictionary, position: Vector2i) -> String:
 	if not is_walkable(map_data, position):
-		return "rock"
+		return "chasm" if is_chasm(map_data, position) else "rock"
 	var room_type := _room_type(map_data, position)
 	if room_type == "deckVault":
 		var room_key := "%d,%d" % [position.x, position.y]

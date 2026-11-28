@@ -1,14 +1,12 @@
 extends RefCounted
 
-const KarmaRules = preload("res://scripts/karma_rules.gd")
 
-
-static func prepare_encounter(encounter: Dictionary, karma_stage: int, lament_charges: int) -> Dictionary:
+static func prepare_encounter(encounter: Dictionary, lament_charges: int) -> Dictionary:
 	# Catalog entries may contain one enemy directly or an array of enemies.
 	var source: Array = encounter.get("enemies", [encounter])
 	var enemies: Array = []
 	for enemy in source:
-		var prepared := KarmaRules.apply_to_enemy(enemy, karma_stage)
+		var prepared: Dictionary = enemy.duplicate(true)
 		if lament_charges > 0:
 			prepared["hp"] = floori(float(prepared.get("hp", 0)) * 0.7)
 			prepared["summon_hp_multiplier"] = 0.7

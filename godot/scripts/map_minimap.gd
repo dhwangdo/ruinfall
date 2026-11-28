@@ -32,8 +32,18 @@ var _resize_dragging := false
 var _move_dragging := false
 var _resize_origin := Vector2.ZERO
 
+static var _debug_tex_bytes: PackedByteArray
+static var _debug_tex: ImageTexture
+static var _debug_tex_sig: Array = []
+
+var _normal_img: Image
+var _normal_tex: ImageTexture
+var _normal_sig: Array = []
+var _normal_painted_seen: Dictionary = {}
+
 
 func _ready() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	panel_style = StyleBoxFlat.new()
 	panel_style.bg_color = TileAppearance.MINIMAP_BACKGROUND
 	panel_style.border_color = Color("#52615b")
@@ -64,9 +74,128 @@ func configure(data: Dictionary, player: Vector2i, _region: int, marker: String,
 	queue_redraw()
 
 
+func _ensure_debug_terrain_texture() -> ImageTexture:
+	var cur_seed := int(map_data.get("seed", 0))
+	var walkable: Dictionary = map_data.get("walkable", {})
+	var chasms: Dictionary = map_data.get("chasms", {})
+	var opened_count := (map_data.get("opened_deck_vaults", {}) as Dictionary).size()
+	var defeated_bosses := _count_defeated_bosses()
+	var sig := [cur_seed, walkable.size(), chasms.size(), opened_count, defeated_bosses]
+	if _debug_tex != null and _debug_tex_sig == sig:
+		return _debug_tex
+
+	var width := MapRules.WIDTH
+	var barrier_h := MapRules.ROCK_BARRIER_HEIGHT
+	var total_h := MapRules.HEIGHT + barrier_h
+	var tmp := Image.create(width, total_h, false, Image.FORMAT_RGBA8)
+	tmp.fill(TileAppearance.MINIMAP_WALL)
+	_debug_tex_bytes = tmp.get_data()
+
+	var fl := TileAppearance.MINIMAP_FLOOR
+	var fl_r := fl.r8
+	var fl_g := fl.g8
+	var fl_b := fl.b8
+	for raw_pos in walkable.keys():
+		var pos: Vector2i = raw_pos
+		var iy := pos.y + barrier_h
+		if pos.x >= 0 and pos.x < width and iy >= 0 and iy < total_h:
+			var off := (iy * width + pos.x) * 4
+			_debug_tex_bytes[off] = fl_r
+			_debug_tex_bytes[off + 1] = fl_g
+			_debug_tex_bytes[off + 2] = fl_b
+			_debug_tex_bytes[off + 3] = 255
+
+	var ch := TileAppearance.MINIMAP_CHASM
+	var ch_r := ch.r8
+	var ch_g := ch.g8
+	var ch_b := ch.b8
+	for raw_pos in chasms.keys():
+		var pos: Vector2i = raw_pos
+		var iy := pos.y + barrier_h
+		if pos.x >= 0 and pos.x < width and iy >= 0 and iy < total_h:
+			var off := (iy * width + pos.x) * 4
+			_debug_tex_bytes[off] = ch_r
+			_debug_tex_bytes[off + 1] = ch_g
+			_debug_tex_bytes[off + 2] = ch_b
+			_debug_tex_bytes[off + 3] = 255
+
+	var room_types: Dictionary = map_data.get("room_types", {})
+	for raw_pos in room_types.keys():
+		if not (raw_pos is Vector2i):
+			continue
+		var pos: Vector2i = raw_pos
+		if not walkable.has(pos):
+			continue
+		var iy := pos.y + barrier_h
+		if pos.x >= 0 and pos.x < width and iy >= 0 and iy < total_h:
+			var rt := MapRules.room_type_at(map_data, pos)
+			var col := TileAppearance.minimap_color(rt)
+			var off := (iy * width + pos.x) * 4
+			_debug_tex_bytes[off] = col.r8
+			_debug_tex_bytes[off + 1] = col.g8
+			_debug_tex_bytes[off + 2] = col.b8
+			_debug_tex_bytes[off + 3] = 255
+
+	var img := Image.create_from_data(width, total_h, false, Image.FORMAT_RGBA8, _debug_tex_bytes)
+	if _debug_tex == null:
+		_debug_tex = ImageTexture.create_from_image(img)
+	else:
+		_debug_tex.update(img)
+	_debug_tex_sig = sig
+	return _debug_tex
+
+
+func _ensure_normal_terrain_texture() -> ImageTexture:
+	var cur_seed := int(map_data.get("seed", 0))
+	var seen: Dictionary = map_data.get("seen", {})
+	var opened_count := (map_data.get("opened_deck_vaults", {}) as Dictionary).size()
+	var defeated_bosses := _count_defeated_bosses()
+	var base_sig := [cur_seed, opened_count, defeated_bosses]
+	var width := MapRules.WIDTH
+	var barrier_h := MapRules.ROCK_BARRIER_HEIGHT
+	var total_h := MapRules.HEIGHT + barrier_h
+	var full_rebuild := _normal_img == null or _normal_tex == null \
+		or _normal_sig != base_sig or seen.size() < _normal_painted_seen.size()
+	if full_rebuild:
+		_normal_img = Image.create(width, total_h, false, Image.FORMAT_RGBA8)
+		_normal_img.fill(Color(0.0, 0.0, 0.0, 0.0))
+		_normal_painted_seen.clear()
+		_normal_sig = base_sig
+	var changed := full_rebuild
+	if full_rebuild or seen.size() != _normal_painted_seen.size():
+		for raw_pos in seen.keys():
+			if _normal_painted_seen.has(raw_pos):
+				continue
+			var pos: Vector2i = raw_pos
+			_normal_painted_seen[raw_pos] = true
+			var iy := pos.y + barrier_h
+			if pos.x >= 0 and pos.x < width and iy >= 0 and iy < total_h:
+				var rt := MapRules.room_type_at(map_data, pos)
+				_normal_img.set_pixel(pos.x, iy, TileAppearance.minimap_color(rt))
+				changed = true
+	if _normal_tex == null:
+		_normal_tex = ImageTexture.create_from_image(_normal_img)
+	elif changed:
+		_normal_tex.update(_normal_img)
+	return _normal_tex
+
+
+func _count_defeated_bosses() -> int:
+	var count := 0
+	var enemy_states: Array = map_data.get("enemy_states", [])
+	for st in enemy_states:
+		if bool(st.get("is_boss", false)) and bool(st.get("defeated", false)):
+			count += 1
+	return count
+
+
 func _draw() -> void:
 	if panel_style:
 		draw_style_box(panel_style, Rect2(Vector2.ZERO, size))
+	if map_data.is_empty():
+		_draw_move_handle()
+		_draw_resize_handle()
+		return
 	var tile_pixels := BASE_TILE_PIXELS * zoom
 	var columns_rows := _columns_rows(tile_pixels)
 	var columns := columns_rows.x
@@ -76,40 +205,68 @@ func _draw() -> void:
 	var center := Vector2(player_position) + view_offset
 	var first_x := floori(center.x) - floori(float(columns) * 0.5)
 	var first_y := floori(center.y) - floori(float(rows) * 0.5)
+	var last_x := first_x + columns - 1
+	var last_y := first_y + rows - 1
 	var seen: Dictionary = map_data.get("seen", {})
 	var visible_now: Dictionary = map_data.get("visible_now", {})
-	var enemies: Dictionary = {}
+
+	# 1) Blit cached terrain texture in ONE single draw call (replaces 6,500-26,500 draw_rect calls!).
+	var terrain_tex := _ensure_debug_terrain_texture() if debug_mode else _ensure_normal_terrain_texture()
+	var bx0 := maxi(0, first_x)
+	var bx1 := mini(MapRules.WIDTH, first_x + columns)
+	var by0 := maxi(-MapRules.ROCK_BARRIER_HEIGHT, first_y)
+	var by1 := mini(MapRules.HEIGHT, first_y + rows)
+	if terrain_tex != null and bx1 > bx0 and by1 > by0:
+		var src := Rect2(float(bx0), float(by0 + MapRules.ROCK_BARRIER_HEIGHT), float(bx1 - bx0), float(by1 - by0))
+		var dst := Rect2(origin + Vector2(float(bx0 - first_x), float(by0 - first_y)) * tile_pixels,
+			Vector2(float(bx1 - bx0), float(by1 - by0)) * tile_pixels)
+		draw_texture_rect_region(terrain_tex, dst, src)
+
+	# 2) Sparse overlays for items, decks, and enemies inside the minimap viewport.
+	var cell_size := Vector2.ONE * tile_pixels
+	for raw_pos in item_positions.keys():
+		var pos: Vector2i = raw_pos
+		if pos.x < first_x or pos.x > last_x or pos.y < first_y or pos.y > last_y:
+			continue
+		if not debug_mode and not seen.has(pos):
+			continue
+		if deck_positions.has(pos):
+			continue
+		if MapRules.room_type_at(map_data, pos) == "empty":
+			draw_rect(Rect2(origin + Vector2(float(pos.x - first_x), float(pos.y - first_y)) * tile_pixels, cell_size),
+				TileAppearance.MINIMAP_ITEM)
+
+	for raw_pos in deck_positions.keys():
+		var pos: Vector2i = raw_pos
+		if pos.x < first_x or pos.x > last_x or pos.y < first_y or pos.y > last_y:
+			continue
+		if not debug_mode and not seen.has(pos):
+			continue
+		if MapRules.room_type_at(map_data, pos) == "empty":
+			draw_rect(Rect2(origin + Vector2(float(pos.x - first_x), float(pos.y - first_y)) * tile_pixels, cell_size),
+				TileAppearance.MINIMAP_VAULT)
+
 	var enemy_positions: Array = map_data.get("enemy_positions", [])
 	var enemy_states: Array = map_data.get("enemy_states", [])
 	for enemy_index in range(enemy_positions.size()):
-		var enemy_position: Vector2i = enemy_positions[enemy_index]
+		var ep: Vector2i = enemy_positions[enemy_index]
+		if ep.x < first_x or ep.x > last_x or ep.y < first_y or ep.y > last_y:
+			continue
 		var defeated := false
 		if enemy_index < enemy_states.size():
 			defeated = bool(enemy_states[enemy_index].get("defeated", false))
-		if not defeated and (debug_mode or visible_now.has(enemy_position)):
-			enemies[enemy_position] = true
+		if not defeated and (debug_mode or visible_now.has(ep)):
+			draw_rect(Rect2(origin + Vector2(float(ep.x - first_x), float(ep.y - first_y)) * tile_pixels, cell_size),
+				TileAppearance.MINIMAP_ENEMY)
+
 	if not debug_mode:
 		for remembered_position in map_data.get("enemy_memory", {}).values():
-			var last_position: Vector2i = remembered_position
-			if seen.has(last_position) and not visible_now.has(last_position):
-				enemies[last_position] = false
-
-	for row in range(rows):
-		for column in range(columns):
-			var position := Vector2i(first_x + column, first_y + row)
-			if not (MapRules.is_in_map_bounds(position) if debug_mode else seen.has(position)):
+			var lp: Vector2i = remembered_position
+			if lp.x < first_x or lp.x > last_x or lp.y < first_y or lp.y > last_y:
 				continue
-			var rect := Rect2(origin + Vector2(column, row) * tile_pixels, Vector2.ONE * tile_pixels)
-			var room_type := MapRules.room_type_at(map_data, position)
-			var tile_color := TileAppearance.minimap_color(room_type)
-			if room_type == "empty":
-				if deck_positions.has(position):
-					tile_color = TileAppearance.MINIMAP_VAULT
-				elif item_positions.has(position):
-					tile_color = TileAppearance.MINIMAP_ITEM
-			if enemies.has(position):
-				tile_color = TileAppearance.MINIMAP_ENEMY if bool(enemies[position]) else TileAppearance.MINIMAP_REMEMBERED_ENEMY
-			draw_rect(rect, tile_color)
+			if seen.has(lp) and not visible_now.has(lp):
+				draw_rect(Rect2(origin + Vector2(float(lp.x - first_x), float(lp.y - first_y)) * tile_pixels, cell_size),
+					TileAppearance.MINIMAP_REMEMBERED_ENEMY)
 
 	_draw_player_marker(origin, first_x, first_y, tile_pixels)
 	_draw_move_handle()

@@ -31,6 +31,22 @@ const MAP_ART_TRANSLATION := {
 }
 
 
+# Exact non-transparent bounds (+3px safe pad) in sticker-atlas.png (1983x793),
+# avoiding the uniform 5x2 grid clipping comet/anchor/parachute left edges & glowDinosaur right edge.
+const TIGHT_ATLAS_RECTS := {
+	"bookmark": Rect2(126, 48, 232, 311),
+	"moonstone": Rect2(468, 36, 302, 332),
+	"clockwork": Rect2(847, 42, 315, 318),
+	"kite": Rect2(1235, 23, 264, 364),
+	"anchor": Rect2(1569, 25, 348, 362),
+	"glowDinosaur": Rect2(45, 428, 365, 320),
+	"bluebird": Rect2(457, 427, 340, 325),
+	"hook": Rect2(831, 419, 278, 342),
+	"parachute": Rect2(1179, 416, 336, 344),
+	"comet": Rect2(1569, 448, 355, 298),
+}
+
+
 static func draw_map_sticker(canvas: CanvasItem, sticker_id: String, slot_rect: Rect2) -> void:
 	var info: Dictionary = CardStickers.STICKERS.get(sticker_id, {})
 	if info.is_empty() or slot_rect.size.x <= 0.0 or slot_rect.size.y <= 0.0:
@@ -38,19 +54,14 @@ static func draw_map_sticker(canvas: CanvasItem, sticker_id: String, slot_rect: 
 	var atlas := linear_sticker_texture(sticker_id)
 	if atlas == null or atlas.diffuse_texture == null:
 		return
-	var crop_right := sticker_id == "parachute"
-
-	var art_size := minf(slot_rect.size.x, slot_rect.size.y)
-	var adjustment: Vector2 = CARD_ART_ADJUSTMENT.get(sticker_id, Vector2.ONE)
-	var map_translation: Vector2 = MAP_ART_TRANSLATION.get(sticker_id, Vector2.ZERO)
-	var rendered_size := art_size * adjustment.x
-	var translation := art_size * Vector2(adjustment.y + map_translation.x, map_translation.y) / 100.0
-	var draw_size := Vector2(rendered_size * (0.92 if crop_right else 1.0), rendered_size)
-	var draw_origin := slot_rect.get_center() - Vector2(rendered_size, rendered_size) * 0.5 + translation
-	var source_rect := atlas_cell_rect(sticker_id)
-	if crop_right:
-		source_rect.size.x *= 0.92
-	# CanvasTexture uses the atlas RID; supply the cell UVs explicitly.
+	var source_rect: Rect2 = TIGHT_ATLAS_RECTS.get(sticker_id, atlas_cell_rect(sticker_id))
+	if source_rect.size.x <= 0.0 or source_rect.size.y <= 0.0:
+		return
+	# Aspect-preserving optical centering inside slot_rect with zero clipping.
+	var max_side := minf(slot_rect.size.x, slot_rect.size.y)
+	var scale_fit := minf(max_side / source_rect.size.x, max_side / source_rect.size.y)
+	var draw_size := source_rect.size * scale_fit
+	var draw_origin := slot_rect.get_center() - draw_size * 0.5
 	canvas.draw_texture_rect_region(atlas, Rect2(draw_origin, draw_size), source_rect, Color.WHITE, false, true)
 
 
@@ -62,8 +73,16 @@ static func atlas_cell_rect(sticker_id: String) -> Rect2:
 	if texture == null:
 		return Rect2()
 	var cell: Vector2i = info["cell"]
-	var cell_size := Vector2(float(texture.get_width()) / 5.0, float(texture.get_height()) / 2.0)
-	return Rect2(Vector2(cell) * cell_size, cell_size)
+	var tex_w := float(texture.get_width())
+	var cell_size := Vector2(tex_w / 5.0, float(texture.get_height()) / 2.0)
+	var origin := Vector2(cell) * cell_size
+	if TIGHT_ATLAS_RECTS.has(sticker_id):
+		var tight: Rect2 = TIGHT_ATLAS_RECTS[sticker_id]
+		if tight.position.x < origin.x:
+			origin.x = maxf(0.0, tight.position.x - 4.0)
+		elif tight.end.x > origin.x + cell_size.x:
+			origin.x = minf(tex_w - cell_size.x, tight.end.x - cell_size.x + 4.0)
+	return Rect2(origin, cell_size)
 
 
 static func linear_sticker_texture(sticker_id: String) -> CanvasTexture:

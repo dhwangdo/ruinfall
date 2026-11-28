@@ -149,8 +149,6 @@ func _generate_streaming(seed_value: int, start_region: int) -> void:
 
 
 func _pregenerate_chunk_floor_decks(chunk: Dictionary) -> void:
-	if MapRules.DECK_VAULTS_ENABLED:
-		return
 	var pregen: Dictionary = {}
 	for raw_pos in chunk.get("floor_deck_spawn_positions", []):
 		if _is_cancelled():

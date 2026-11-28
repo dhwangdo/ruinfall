@@ -8,10 +8,31 @@ uniform vec2 room_origin = vec2(0.0, 0.0);
 uniform float cosmos_time = 0.0;
 uniform float paradox_blend = 0.0;
 
+uint uhash(uint x) {
+	x ^= x >> 16u;
+	x *= 0x7feb352du;
+	x ^= x >> 15u;
+	x *= 0x846ca68bu;
+	x ^= x >> 16u;
+	return x;
+}
+
 float hash21(vec2 p) {
-	p = fract(p * vec2(127.1, 311.7));
-	p += dot(p, p + 34.53);
-	return fract(p.x * p.y);
+	ivec2 ip = ivec2(floor(p));
+	uint h = uhash(uint(ip.x) * 374761393u ^ uhash(uint(ip.y) * 668265263u + 0x9e3779b9u));
+	return float(h & 0x00ffffffu) / 16777216.0;
+}
+
+vec3 hash23(vec2 p, uint salt) {
+	ivec2 ip = ivec2(floor(p));
+	uint h1 = uhash(uint(ip.x) * 374761393u ^ uhash(uint(ip.y) * 668265263u + salt));
+	uint h2 = uhash(h1 ^ 0x27d4eb2du);
+	uint h3 = uhash(h2 ^ 0x165667b1u);
+	return vec3(
+		float(h1 & 0x00ffffffu) / 16777216.0,
+		float(h2 & 0x00ffffffu) / 16777216.0,
+		float(h3 & 0x00ffffffu) / 16777216.0
+	);
 }
 
 float value_noise(vec2 p) {
@@ -71,17 +92,37 @@ void fragment() {
 	float wisp = smoothstep(0.68, 0.92, density) * smoothstep(0.32, 0.78, length(r - vec2(0.5)));
 	col = mix(col, c_glow, clamp(wisp * mix(0.62, 0.78, paradox_blend), 0.0, 0.78));
 
-	// Subtle world-space stardust speckles with gentle twinkle.
-	vec2 star_cell = floor(world_tile * 2.6);
-	vec2 star_local = fract(world_tile * 2.6) - 0.5;
-	float star_rnd = hash21(star_cell);
-	if (star_rnd > 0.948) {
-		vec2 jitter = (vec2(hash21(star_cell + 17.0), hash21(star_cell + 31.0)) - 0.5) * 0.64;
-		float d = length(star_local - jitter);
-		float twinkle = 0.50 + 0.50 * sin(active_time * (1.6 + star_rnd * 2.8) + star_rnd * 40.0);
-		float star = smoothstep(0.15, 0.02, d) * twinkle * smoothstep(0.948, 0.996, star_rnd);
-		vec3 star_col = mix(vec3(0.65, 0.82, 1.0), vec3(1.0, 0.62, 0.58), paradox_blend);
-		col += star_col * star * 0.52;
+	// Multi-layer non-periodic world-space starfield (rotated irrational grids + true 32-bit integer hash).
+	mat2 star_rot1 = mat2(vec2(0.9171, 0.3986), vec2(-0.3986, 0.9171));
+	vec2 sp1 = star_rot1 * world_tile * 2.15 + vec2(37.4, -19.8);
+	vec2 cell1 = floor(sp1);
+	vec2 local1 = fract(sp1) - 0.5;
+	vec3 r1 = hash23(cell1, 0x9e3779b9u);
+	if (r1.x > 0.946) {
+		vec2 jitter1 = (r1.yz - 0.5) * 0.76;
+		float d1 = length(local1 - jitter1);
+		vec3 r1b = hash23(cell1, 0x85ebca6bu);
+		float radius1 = mix(0.085, 0.165, r1b.x);
+		float twinkle1 = 0.42 + 0.58 * sin(active_time * (1.3 + r1b.y * 2.6) + r1b.z * 62.83);
+		float star1 = smoothstep(radius1, 0.015, d1) * twinkle1 * smoothstep(0.946, 0.996, r1.x);
+		vec3 cool_star = mix(vec3(0.64, 0.82, 1.0), vec3(0.96, 0.93, 0.84), smoothstep(0.62, 0.96, r1b.x));
+		vec3 star_col1 = mix(cool_star, vec3(1.0, 0.62, 0.58), paradox_blend);
+		col += star_col1 * star1 * 0.56;
+	}
+
+	mat2 star_rot2 = mat2(vec2(0.6448, -0.7643), vec2(0.7643, 0.6448));
+	vec2 sp2 = star_rot2 * world_tile * 4.35 + vec2(-83.1, 51.7);
+	vec2 cell2 = floor(sp2);
+	vec2 local2 = fract(sp2) - 0.5;
+	vec3 r2 = hash23(cell2, 0xc2b2ae35u);
+	if (r2.x > 0.968) {
+		vec2 jitter2 = (r2.yz - 0.5) * 0.78;
+		float d2 = length(local2 - jitter2);
+		vec3 r2b = hash23(cell2, 0x27d4eb2fu);
+		float twinkle2 = 0.35 + 0.65 * sin(active_time * (1.8 + r2b.x * 3.1) + r2b.y * 62.83);
+		float star2 = smoothstep(0.11, 0.02, d2) * twinkle2 * smoothstep(0.968, 0.998, r2.x);
+		vec3 star_col2 = mix(vec3(0.55, 0.74, 0.98), vec3(0.96, 0.58, 0.56), paradox_blend);
+		col += star_col2 * star2 * 0.34;
 	}
 
 	COLOR = vec4(col, 1.0);
