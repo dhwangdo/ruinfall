@@ -19,7 +19,7 @@ from scipy.special import logsumexp
 ROOT = Path(__file__).resolve().parents[2]
 A = np.array([12., 8., 6., 15., 5.])
 A_INT = [12, 8, 6, 15, 5]
-MEAN_BASE = np.array([1.2, 1.125, .375, .5, 1.])
+MEAN_BASE = np.array([1.0, 1.125, .375, .5, 1.])
 MEAN_GROWTH = np.array([.5, .375, .125, .5, .5])
 SIGMA_BASE, SIGMA_GROWTH = 6., 2.
 CAP_SIGMA_BASE, CAP_SIGMA_GROWTH = 3.5, .35

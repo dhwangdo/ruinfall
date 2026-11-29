@@ -14,6 +14,7 @@ const HEAL_TEXTURE = preload("res://assets/terrain/dcss/sparkling_fountain2.png"
 const WAYFINDER_TEXTURE = preload("res://assets/terrain/dcss/hepliaklqana.png")
 const DEMOLITION_SITE_TEXTURE = preload("res://assets/terrain/dcss/kikubaaqudgha.png")
 const TIME_ROOM_GATE_TEXTURE = preload("res://assets/terrain/dcss/cheibriados.png")
+const LEAP_OF_FAITH_TEXTURE = preload("res://assets/terrain/dcss/xom.png")
 const GATE_TEXTURE = preload("res://assets/terrain/dcss/runed_clear_door.png")
 const ROOM_TEXTURES := {
 	"stickerAltar": ALTAR_TEXTURE,
@@ -25,6 +26,7 @@ const ROOM_TEXTURES := {
 	"heal": HEAL_TEXTURE,
 	"wayfinder": WAYFINDER_TEXTURE,
 	"demolitionSite": DEMOLITION_SITE_TEXTURE,
+	"leapOfFaith": LEAP_OF_FAITH_TEXTURE,
 	"timeRoomGate": TIME_ROOM_GATE_TEXTURE,
 }
 
@@ -42,6 +44,7 @@ const ROOM_BADGES := {
 	"cardTransmuter": "변환기",
 	"wayfinder": "길잡이",
 	"demolitionSite": "파괴소",
+	"leapOfFaith": "신뢰의 도약",
 	"timeRoomGate": "시간의 방 관문",
 	"boss": "보스",
 	"blessing": "축복",

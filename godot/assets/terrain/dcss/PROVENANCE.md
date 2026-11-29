@@ -22,4 +22,5 @@ cheibriados.png (time room gate): releases/Nov-2015/dngn/altars/cheibriados.png
 hepliaklqana.png (wayfinder): crawl-ref/source/rltiles/dngn/altars/hep0.png
 runed_door.png (gate alt): crawl-ref/source/rltiles/dngn/doors/runed_door.png
 runed_clear_door.png (gate): crawl-ref/source/rltiles/dngn/doors/runed_clear_door.png
+xom.png (leap of faith): crawl-ref/source/rltiles/dngn/altars/xom2.png
 All are unmodified CC0 PNGs from the official DCSS tiles repository.

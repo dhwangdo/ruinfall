@@ -9,7 +9,7 @@ func _initialize() -> void:
 	for region in range(1, 11):
 		var random := RandomNumberGenerator.new()
 		random.seed = 2026111800 + region
-		var means := [0.7 + region / 2.0, 0.75 + 0.375 * region, 0.25 + 0.125 * region, region / 2.0, 0.5 + region / 2.0]
+		var means := [0.5 + region / 2.0, 0.75 + 0.375 * region, 0.25 + 0.125 * region, region / 2.0, 0.5 + region / 2.0]
 		var sigma := 6.0 + 2.0 * (region - 1)
 		var cap_sigma_target := 3.5 + 0.35 * (region - 1)
 		var sums := [0.0,0.0,0.0,0.0,0.0]

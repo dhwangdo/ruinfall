@@ -90,6 +90,7 @@ const COLOR_RED := Color("#b43f4a")
 const COLOR_CARD := Color("#e1dfd8")
 const WEB_UI_FONT: FontFile = preload("res://assets/fonts/PretendardVariable.woff2")
 const RUN_SAVE_PATH := "user://run_state.save"
+const SKIP_REGION_ZERO := true
 const SETTINGS_PATH := "user://settings.cfg"
 const INVENTORY_CAPACITY := 15
 const MAX_OWNED_DECKS := 3
@@ -1191,18 +1192,55 @@ func _start_run() -> void:
 	var map_seed := seed_generator.randi()
 	var starter_rng := RandomNumberGenerator.new()
 	starter_rng.seed = map_seed ^ 0x2b7e1516
-	var starter_deck := CardCatalog.create_starter_deck(starter_rng)
-	var starter_deck_name := _random_deck_name(20)
 	var initial_map := MapRules.create_empty_map(map_seed)
-	MapRules.generate_region(initial_map, 0, map_seed)
-	MapRules.finish_map(initial_map)
+	var start_pos := MapRules.START
+	var owned_decks_init: Array[Dictionary] = []
+	var active_cards_init: Array[Dictionary] = []
+	var next_card_id_init := 1
+	var initial_lament_charges := 0
+	var bg_start_region := 1
+
+	if SKIP_REGION_ZERO:
+		var deck_a_cards := CardCatalog.create_region_one_starter_deck_a(1)
+		var deck_b_cards := CardCatalog.create_region_one_starter_deck_b(deck_a_cards.size() + 1)
+		var deck_a_name := _random_deck_name(20)
+		var deck_b_name := _random_deck_name(15)
+		for _retry in range(8):
+			if deck_b_name != deck_a_name:
+				break
+			deck_b_name = _random_deck_name(15)
+		owned_decks_init = [
+			{"id": "starter", "name": deck_a_name, "capacity": 20, "rare_slot_capacity": 0,
+				"cards": deck_a_cards.duplicate(true), "editions": []},
+			{"id": "starter_b", "name": deck_b_name, "capacity": 15, "rare_slot_capacity": 0,
+				"cards": deck_b_cards.duplicate(true), "editions": []},
+		]
+		active_cards_init = deck_a_cards
+		next_card_id_init = deck_a_cards.size() + deck_b_cards.size() + 1
+		initial_map["generated_regions"][0] = true
+		MapRules.generate_region(initial_map, 1, map_seed)
+		start_pos = Vector2i(MapRules.START.x, 1 * MapRules.REGION_STRIDE)
+		MapRules.ensure_enemy_states(initial_map)
+		MapRules.reveal_visible(initial_map, start_pos)
+		initial_lament_charges = 2
+		bg_start_region = 2
+	else:
+		var starter_deck := CardCatalog.create_starter_deck(starter_rng)
+		var starter_deck_name := _random_deck_name(20)
+		owned_decks_init = [{"id": "starter", "name": starter_deck_name, "capacity": 20,
+			"rare_slot_capacity": 0, "cards": starter_deck.duplicate(true), "editions": []}]
+		active_cards_init = starter_deck
+		next_card_id_init = starter_deck.size() + 1
+		MapRules.generate_region(initial_map, 0, map_seed)
+		MapRules.finish_map(initial_map)
+
 	var next_run_state := {
-		"position": MapRules.START,
+		"position": start_pos,
 		"map_seed": map_seed,
 		"map_turn": 0,
 		"player_hp": 70,
 		"max_hp": 70,
-		"gods_lament_charges": 0,
+		"gods_lament_charges": initial_lament_charges,
 		"region_battle_wins": 0,
 		"gate_next_battle_debuffs": 0,
 		"gate_next_battle_enemy_strength": 0,
@@ -1216,11 +1254,10 @@ func _start_run() -> void:
 		"floor_cards": [],
 		"floor_deck_drops": [],
 		"floor_consumable_drops": [],
-		"deck": starter_deck,
-		"owned_decks": [{"id": "starter", "name": starter_deck_name, "capacity": 20,
-			"rare_slot_capacity": 0, "cards": starter_deck.duplicate(true), "editions": []}],
+		"deck": active_cards_init,
+		"owned_decks": owned_decks_init,
 		"active_deck_id": "starter",
-		"next_card_id": starter_deck.size() + 1,
+		"next_card_id": next_card_id_init,
 		"next_consumable_id": 1,
 		"sticker_service_uses": {},
 		"map": initial_map,
@@ -1231,7 +1268,7 @@ func _start_run() -> void:
 	_materialize_pending_floor_cards()
 	safe_area_unlock_pending_animation = false
 	battle_state = {}
-	map_camera_center = Vector2(MapRules.START) + Vector2(0.5, 0.5)
+	map_camera_center = Vector2(start_pos) + Vector2(0.5, 0.5)
 	map_zoom = 85.0
 	minimap_zoom = 1.0
 	minimap_view_offset = Vector2.ZERO
@@ -1240,7 +1277,7 @@ func _start_run() -> void:
 	_show_map()
 	call_deferred("_focus_map_on_player")
 	_open_player_name_setup()
-	_start_background_map_generation(map_seed, 1)
+	_start_background_map_generation(map_seed, bg_start_region)
 
 
 func _stop_background_map_generation() -> void:
@@ -2209,7 +2246,7 @@ func _on_map_tile_pressed(destination: Vector2i) -> void:
 		+ _floor_consumable_drop_count_at(current) + _floor_deck_drop_count_at(current) > 0:
 		var current_room_type := MapRules.room_type_at(run_state["map"], current)
 		var room_has_click_action := current_room_type in ["stickerAltar", "tinkerer", "cardTransmuter",
-			"demolitionSite",
+			"demolitionSite", "leapOfFaith", "wayfinder", "timeRoomGate", "timeReturnPortal",
 			"extractionShrine", "recoveryShrine", "vitalityShrine", "mindEyeShrine", "transformShrine",
 			"treasureChest", "deckVault", "blessing", "portal", "safePortal", "heal", "partialHeal"]
 		if not room_has_click_action:
@@ -2390,6 +2427,8 @@ func _use_current_map_tile() -> void:
 		map_data["room_types"][current] = "safeArea" if MapRules.is_safe_area_tile(map_data, current) else "empty"
 	elif room_type == "wayfinder":
 		special_terrain_controller.use_wayfinder(self, current)
+	elif room_type == "leapOfFaith":
+		special_terrain_controller.use_leap_of_faith(self, current)
 	elif room_type == "timeRoomGate":
 		special_terrain_controller.enter_time_room(self, current)
 	elif room_type == "timeReturnPortal":
@@ -5231,6 +5270,7 @@ func _room_name(room_type: String) -> String:
 		"cardTransmuter": "변환기",
 		"wayfinder": "길잡이",
 		"demolitionSite": "파괴소",
+		"leapOfFaith": "신뢰의 도약",
 		"timeRoomGate": "시간의 방 관문",
 		"timeReturnPortal": "귀환 포탈",
 		"boss": "보스",

@@ -66,7 +66,7 @@ static func normalize_loaded_run(run_state: Dictionary, random_player_name: Call
 			run_state["active_deck_id"] = str(fallback_deck.get("id", ""))
 			run_state["deck"] = fallback_deck.get("cards", []).duplicate(true)
 	for deck in run_state.get("owned_decks", []):
-		if str(deck.get("id", "")) == "starter":
+		if str(deck.get("id", "")) in ["starter", "starter_b"]:
 			deck["rare_slot_capacity"] = 0
 	deduplicate_deck_ids(run_state)
 	var highest_id := highest_saved_card_id(run_state)

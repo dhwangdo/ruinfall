@@ -10,7 +10,7 @@ const HEIGHT := REGION_COUNT * REGION_HEIGHT + (REGION_COUNT - 1) * ROCK_BARRIER
 const START := Vector2i(106, 23)
 const TIME_ROOM_ORIGIN := Vector2i(0, 0)
 const TIME_ROOM_LENGTH := 8
-const MAP_VERSION := 34
+const MAP_VERSION := 35
 const GATE_REPLACEMENT_RATIO := 0.15
 const ENEMY_MIN_MANHATTAN_DIST := 4
 const START_COMPONENT_MIN_TILES := 45
@@ -1277,7 +1277,7 @@ static func _place_post_enemy_features(
 			if budget.cancelled:
 				return {}
 		service_list.append("wayfinder")
-	for kind in ["stickerAltar", "demolitionSite", "tinkerer", "cardTransmuter", "timeRoomGate"]:
+	for kind in ["stickerAltar", "demolitionSite", "tinkerer", "cardTransmuter", "leapOfFaith", "timeRoomGate"]:
 		if budget != null and budget.should_yield():
 			await budget.next_frame()
 			if budget.cancelled:

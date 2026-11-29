@@ -24,6 +24,7 @@ const ROOM_LABELS := {
 	"cardTransmuter": "변환기",
 	"wayfinder": "길잡이",
 	"demolitionSite": "파괴소",
+	"leapOfFaith": "신뢰의 도약",
 	"timeRoomGate": "시간의 방 관문",
 	"boss": "보스",
 }

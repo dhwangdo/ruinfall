@@ -211,7 +211,7 @@ func use_wayfinder(host: Node, position: Vector2i) -> void:
 				deck_candidates.append(pos)
 	var portal_candidates: Array[Vector2i] = []
 	var special_candidates: Array[Vector2i] = []
-	var special_kinds := ["stickerAltar", "tinkerer", "cardTransmuter", "demolitionSite", "timeRoomGate", "wayfinder"]
+	var special_kinds := ["stickerAltar", "tinkerer", "cardTransmuter", "demolitionSite", "leapOfFaith", "timeRoomGate", "wayfinder"]
 	var room_types: Dictionary = map_data.get("room_types", {})
 	for raw_pos in room_types.keys():
 		if not (raw_pos is Vector2i):
@@ -249,6 +249,115 @@ func use_wayfinder(host: Node, position: Vector2i) -> void:
 	map_data["known_deck_vaults"] = known_vaults
 	map_data["seen"] = seen
 	map_data["room_types"][position] = "empty"
+
+
+## Leap of Faith (신뢰의 도약): teleports the player to an empty tile on the same region's
+## main continent (never isolated islands, never inside safe areas or closed gates),
+## preferring unseen tiles and weighted toward distant destinations; consumed on use.
+func use_leap_of_faith(host: Node, origin: Vector2i) -> Vector2i:
+	var run_state: Dictionary = host.run_state
+	var map_data: Dictionary = run_state.get("map", {})
+	var region_index := MapRules.region_index_at(origin)
+	var dest := pick_leap_of_faith_destination(run_state, origin)
+	map_data["room_types"][origin] = "empty"
+	if dest.x >= 0:
+		run_state["position"] = dest
+	return dest
+
+
+static func pick_leap_of_faith_destination(run_state: Dictionary, origin: Vector2i, rng_override: RandomNumberGenerator = null) -> Vector2i:
+	var map_data: Dictionary = run_state.get("map", {})
+	var walkable: Dictionary = map_data.get("walkable", {})
+	var seen: Dictionary = map_data.get("seen", {})
+	var gold_piles: Dictionary = map_data.get("gold_piles", {})
+	var choice_altars: Dictionary = map_data.get("choice_altar_tiles", {})
+	var service_slots: Dictionary = map_data.get("service_slot_tiles", {})
+	var region_index := MapRules.region_index_at(origin)
+	var start_y := region_index * MapRules.REGION_STRIDE
+	var end_y := start_y + MapRules.REGION_HEIGHT - 1
+
+	# Collect live enemy positions and floor item positions to guarantee strictly empty landing tiles.
+	var blocked_items: Dictionary = {}
+	var defeated_set: Dictionary = {}
+	for raw_dp in run_state.get("defeated_enemies", []):
+		if raw_dp is Vector2i:
+			defeated_set[raw_dp] = true
+	for raw_ep in map_data.get("enemy_positions", []):
+		if raw_ep is Vector2i and not defeated_set.has(raw_ep):
+			blocked_items[raw_ep] = true
+	for drop_key in ["floor_cards", "floor_deck_drops", "floor_consumable_drops"]:
+		for raw_d in run_state.get(drop_key, []):
+			if raw_d is Dictionary:
+				var d: Dictionary = raw_d
+				blocked_items[Vector2i(int(d.get("x", -9999)), int(d.get("y", -9999)))] = true
+
+	# 8-way BFS from origin restricted to the same region's main continent, refusing to cross
+	# closed gates, safe areas, or vault interiors.
+	var visited: Dictionary = {origin: true}
+	var queue: Array[Vector2i] = [origin]
+	var head := 0
+	while head < queue.size():
+		var cur: Vector2i = queue[head]
+		head += 1
+		for dy in range(-1, 2):
+			for dx in range(-1, 2):
+				if dx == 0 and dy == 0:
+					continue
+				var nxt := Vector2i(cur.x + dx, cur.y + dy)
+				if visited.has(nxt) or nxt.y < start_y or nxt.y > end_y:
+					continue
+				if not walkable.has(nxt):
+					continue
+				if MapRules.is_closed_gate_tile(map_data, nxt):
+					continue
+				if MapRules.is_safe_area_tile(map_data, nxt):
+					continue
+				var nrt := MapRules.room_type_at(map_data, nxt)
+				if nrt in ["safeArea", "safeEntry", "vaultInterior"]:
+					continue
+				visited[nxt] = true
+				queue.append(nxt)
+
+	var unseen_candidates: Array[Vector2i] = []
+	var seen_candidates: Array[Vector2i] = []
+	for raw_p in visited.keys():
+		var p: Vector2i = raw_p
+		if p == origin:
+			continue
+		if MapRules.room_type_at(map_data, p) != "empty":
+			continue
+		if blocked_items.has(p) or gold_piles.has(p) or choice_altars.has(p) or service_slots.has(p):
+			continue
+		if not seen.has(p):
+			unseen_candidates.append(p)
+		else:
+			seen_candidates.append(p)
+
+	var pool: Array[Vector2i] = unseen_candidates if not unseen_candidates.is_empty() else seen_candidates
+	if pool.is_empty():
+		return Vector2i(-1, -1)
+
+	var rng := rng_override
+	if rng == null:
+		rng = RandomNumberGenerator.new()
+		rng.randomize()
+
+	# Quadratic distance weighting so farther destinations are strongly favored.
+	var weights: Array[float] = []
+	weights.resize(pool.size())
+	var total_w := 0.0
+	for i in range(pool.size()):
+		var dist := maxf(1.0, Vector2(pool[i] - origin).length())
+		var w := dist * dist
+		weights[i] = w
+		total_w += w
+	var roll := rng.randf() * total_w
+	var acc := 0.0
+	for i in range(pool.size()):
+		acc += weights[i]
+		if roll <= acc:
+			return pool[i]
+	return pool[pool.size() - 1]
 
 
 static func _pick_weighted_by_inverse_distance(candidates: Array[Vector2i], origin: Vector2i,

@@ -232,6 +232,30 @@ static func create_starter_deck(_random: RandomNumberGenerator = null) -> Array[
 	return deck
 
 
+## Direct Region-1 Start Deck A: capacity 20, 0 rare slots, 1 of every BASIC_CARDS (11) + 3 Strike + 3 Defend = 17 cards.
+static func create_region_one_starter_deck_a(first_id: int = 1) -> Array[Dictionary]:
+	var deck: Array[Dictionary] = []
+	var next_id := first_id
+	for blueprint in BASIC_CARDS:
+		deck.append(_make_card(blueprint, next_id))
+		next_id += 1
+	for blueprint in STARTER_CARDS:
+		for _copy_index in range(3):
+			deck.append(_make_card(blueprint, next_id))
+			next_id += 1
+	return deck
+
+
+## Direct Region-1 Start Deck B: capacity 15, 0 rare slots, single Special card '묵직한 한 방'.
+static func create_region_one_starter_deck_b(first_id: int = 1) -> Array[Dictionary]:
+	var deck: Array[Dictionary] = []
+	for blueprint in SPECIAL_CARDS:
+		if str(blueprint.get("name", "")) == "묵직한 한 방":
+			deck.append(_make_card(blueprint, first_id))
+			break
+	return deck
+
+
 static func create_reward_cards(first_id: int, random: RandomNumberGenerator, force_rare: bool = false,
 		rare_chance: float = 0.05, count_override: int = -1) -> Array[Dictionary]:
 	var rewards: Array[Dictionary] = []
