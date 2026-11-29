@@ -74,6 +74,8 @@ const CardKeywords = preload("res://scripts/card_keywords.gd")
 const CardDescriptionText = preload("res://scripts/card_description_text.gd")
 const CardHoverPreview = preload("res://scripts/card_hover_preview.gd")
 const BattleCardPreview = preload("res://scripts/battle_card_preview.gd")
+const CurrencyGlyphArt = preload("res://scripts/currency_glyph_art.gd")
+const NonmodalTerrainRules = preload("res://scripts/nonmodal_terrain_rules.gd")
 
 const COLOR_BG := Color("#111512")
 const COLOR_PANEL := Color("#1b201d")
@@ -231,8 +233,14 @@ var run_map_generation_job: RefCounted
 const VaultRules = preload("res://scripts/deck_vault_rules.gd")
 const SafeAreaLockBadge = preload("res://scripts/safe_area_lock_badge.gd")
 const PlayerTileArt = preload("res://scripts/player_tile_art.gd")
+const MapGateRules = preload("res://scripts/map_gate_rules.gd")
+const GateGlyphArt = preload("res://scripts/gate_glyph_art.gd")
+const GateBodyFont: FontFile = preload("res://assets/fonts/MaruBuri-SemiBold.ttf")
+const GateBoldFont: FontFile = preload("res://assets/fonts/MaruBuri-Bold.ttf")
 var active_portal_warning_modal: Control
 var active_battle_deck_check_modal: Control
+var active_gate_modal: Control
+var active_gate_hover_tooltip: Control
 var pending_safe_leave_confirmed := false
 var _ui_glyph_warm_chars: Array[String] = []
 var _ui_glyph_warm_index := 0
@@ -484,6 +492,7 @@ func _input(event: InputEvent) -> void:
 	if (event is InputEventMouseButton and event.pressed) \
 			or (event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE):
 		card_info_tooltip.clear()
+		_hide_gate_hover_tooltip()
 	if event is InputEventMouseMotion or event is InputEventMouseButton:
 		pointer_position = event.position
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
@@ -585,6 +594,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if key_event == null:
 		return
 	if is_instance_valid(player_name_setup_overlay):
+		get_viewport().set_input_as_handled()
+		return
+	if is_instance_valid(active_gate_modal):
+		if key_event.pressed and key_event.keycode == KEY_ESCAPE:
+			_close_gate_modal()
 		get_viewport().set_input_as_handled()
 		return
 	if is_instance_valid(map_settings_overlay):
@@ -954,7 +968,7 @@ func _auto_explore_capture_has_stall_cycle() -> bool:
 func _capture_unseen_special_terrain_nearby(map_data: Dictionary, center: Vector2i) -> Dictionary:
 	var seen: Dictionary = map_data.get("seen", {})
 	var unseen_special: Dictionary = {}
-	var radius := MapRules.PLAYER_VISION_RADIUS
+	var radius := _player_vision_radius()
 	for y in range(center.y - radius, center.y + radius + 1):
 		for x in range(center.x - radius, center.x + radius + 1):
 			var position := Vector2i(x, y)
@@ -1190,6 +1204,9 @@ func _start_run() -> void:
 		"max_hp": 70,
 		"gods_lament_charges": 0,
 		"region_battle_wins": 0,
+		"gate_next_battle_debuffs": 0,
+		"gate_next_battle_enemy_strength": 0,
+		"gate_vision_penalty": 0,
 		"gold": 0,
 		"player_name": "탐험가",
 		"player_avatar": PlayerTileArt.random_avatar_id(),
@@ -1337,16 +1354,23 @@ func _poll_background_map_generation() -> void:
 			and not map_travel_active and not auto_travel_active:
 		run_map_generation_job.advance()
 	var chunks: Array[Dictionary] = run_map_generation_job.poll_ready_chunks()
+	var publish_started := Time.get_ticks_usec()
 	for item in chunks:
 		MapRules.merge_region_chunk(map_data, item["chunk"], int(item["region"]))
+	var merged_at := Time.get_ticks_usec()
 	var spawned_decks := false if in_time_room else _materialize_pending_floor_decks()
 	var spawned_cards := false if in_time_room else _materialize_pending_floor_cards()
+	var materialized_at := Time.get_ticks_usec()
 	if run_map_generation_job.is_finished():
 		run_map_generation_job.finish_if_done()
 		run_map_generation_job = null
 		_save_run()
 	elif not chunks.is_empty() or spawned_decks or spawned_cards:
 		_save_run()
+	if OS.has_feature("web") and not chunks.is_empty():
+		print("[Map publish] ", JSON.stringify({"merge_ms": (merged_at - publish_started) / 1000.0,
+			"drops_ms": (materialized_at - merged_at) / 1000.0,
+			"save_ms": (Time.get_ticks_usec() - materialized_at) / 1000.0}))
 
 
 func _wait_for_region_and_enter_portal(target_region: int) -> void:
@@ -1384,9 +1408,10 @@ func _wait_for_region_and_enter_portal(target_region: int) -> void:
 		return
 	run_state["position"] = Vector2i(MapRules.START.x, target_region * MapRules.REGION_STRIDE)
 	safe_area_unlock_pending_animation = false
-	run_state["gods_lament_charges"] = 3
+	run_state["gods_lament_charges"] = 2
 	run_state["region_battle_wins"] = 0
-	MapRules.reveal_visible(run_state["map"], run_state["position"])
+	run_state["gate_vision_penalty"] = 0
+	MapRules.reveal_visible(run_state["map"], run_state["position"], _player_vision_radius())
 	map_camera_center = Vector2(run_state["position"]) + Vector2(0.5, 0.5)
 	pending_map_camera_duration_ms = 0.0
 	screen_name = "map"
@@ -1671,6 +1696,7 @@ func _refresh_map_after_turn() -> void:
 		run_state.get("floor_cards", []), run_state.get("floor_deck_drops", []),
 		run_state.get("floor_consumable_drops", []), map_ping_position, map_ping_label,
 		map_visual_motion, pending_map_camera_duration_ms)
+	active_map_view.set_nonmodal_evals(_compute_nonmodal_terrain_evals())
 	pending_map_camera_duration_ms = 0.0
 	active_map_minimap.visible = minimap_enabled
 	active_map_minimap.configure(run_state["map"], current, region, minimap_player_marker,
@@ -1680,7 +1706,7 @@ func _refresh_map_after_turn() -> void:
 	var low_hp := float(run_state["player_hp"]) <= float(run_state["max_hp"]) * 0.30
 	MapHudStyle.style_hp_fill_only(_map_hud.hp, map_hud_theme, low_hp)
 	_map_hud.hp_text.text = "%d / %d" % [run_state["player_hp"], run_state["max_hp"]]
-	_map_hud.gold.text = "$ %d" % int(run_state["gold"])
+	_map_hud.gold.text = "%d" % int(run_state["gold"])
 	_refresh_map_travel_controls()
 	if gold_popup_pending > 0:
 		active_map_view.show_gold_popup(gold_popup_pending)
@@ -1765,6 +1791,9 @@ func _show_map() -> void:
 	map_view.deck_vault_preview_clear_requested.connect(_request_map_vault_preview_clear)
 	map_view.floor_card_hover_requested.connect(_show_map_card_hover_preview)
 	map_view.floor_card_hover_clear_requested.connect(_hide_card_hover_preview)
+	map_view.gate_hover_requested.connect(_show_map_gate_hover_tooltip)
+	map_view.gate_hover_clear_requested.connect(_hide_gate_hover_tooltip)
+	map_view.set_nonmodal_evals(_compute_nonmodal_terrain_evals())
 	map_viewport.add_child(map_view)
 	var minimap := MapMinimap.new()
 	minimap.debug_mode = map_debug_controller.session.active
@@ -1811,6 +1840,24 @@ func _show_map() -> void:
 		paradox_badge.configure("time_paradox", 0, "타임 패러독스",
 			"순리를 거스르고 인과를 뒤틀었습니다.")
 		top_right_badges.add_child(paradox_badge)
+	var gate_debuffs := int(run_state.get("gate_next_battle_debuffs", 0))
+	if gate_debuffs > 0:
+		var debuff_badge := SafeAreaLockBadge.new()
+		debuff_badge.configure("gate_debuff", gate_debuffs, "외상: 무작위 디버프(%d)" % gate_debuffs,
+			"다음 전투 시작 시 무작위 디버프 2를 %d회 받습니다." % gate_debuffs)
+		top_right_badges.add_child(debuff_badge)
+	var gate_enemy_str := int(run_state.get("gate_next_battle_enemy_strength", 0))
+	if gate_enemy_str > 0:
+		var str_badge := SafeAreaLockBadge.new()
+		str_badge.configure("gate_strength", gate_enemy_str, "외상: 적 힘 +%d" % gate_enemy_str,
+			"다음 전투의 모든 적이 힘 +%d 상태로 시작합니다." % gate_enemy_str)
+		top_right_badges.add_child(str_badge)
+	var gate_vision_pen := int(run_state.get("gate_vision_penalty", 0))
+	if gate_vision_pen > 0:
+		var vis_badge := SafeAreaLockBadge.new()
+		vis_badge.configure("gate_vision", gate_vision_pen, "외상: 시야 -%d" % gate_vision_pen,
+			"다음 지역 포탈을 타기 전까지 시야 거리가 %d로 감소합니다. (최소 1)" % _player_vision_radius())
+		top_right_badges.add_child(vis_badge)
 	if top_right_badges.get_child_count() > 0:
 		map_surface.add_child(top_right_badges)
 	active_map_surface = map_surface
@@ -1896,7 +1943,7 @@ func _show_inventory() -> void:
 	var page := _new_page("인벤토리", "%d / %d 사용 중" % [_inventory_item_count(), INVENTORY_CAPACITY])
 	var inv_items: Array[String] = [
 		"체력 %d / %d" % [run_state.get("player_hp", 0), run_state.get("max_hp", 0)],
-		"골드 $%d" % run_state.get("gold", 0),
+		"GOLD:%d" % int(run_state.get("gold", 0)),
 	]
 	var status := _status_row(inv_items)
 	page.add_child(status)
@@ -2162,6 +2209,7 @@ func _on_map_tile_pressed(destination: Vector2i) -> void:
 		+ _floor_consumable_drop_count_at(current) + _floor_deck_drop_count_at(current) > 0:
 		var current_room_type := MapRules.room_type_at(run_state["map"], current)
 		var room_has_click_action := current_room_type in ["stickerAltar", "tinkerer", "cardTransmuter",
+			"demolitionSite",
 			"extractionShrine", "recoveryShrine", "vitalityShrine", "mindEyeShrine", "transformShrine",
 			"treasureChest", "deckVault", "blessing", "portal", "safePortal", "heal", "partialHeal"]
 		if not room_has_click_action:
@@ -2209,6 +2257,12 @@ func _try_move(destination: Vector2i) -> void:
 		map_travel_step_interval = 0.0
 		_refresh_map_after_turn()
 		return
+	if MapRules.is_closed_gate_tile(map_data, destination):
+		map_travel_active = false
+		map_travel_path = []
+		auto_travel_active = false
+		_open_gate_modal(destination)
+		return
 	_update_safe_area_unlock_animation(map_data, origin, destination)
 	run_state["position"] = destination
 	map_camera_center = Vector2(destination) + Vector2(0.5, 0.5)
@@ -2221,7 +2275,7 @@ func _try_move(destination: Vector2i) -> void:
 	if destination == map_ping_position:
 		map_ping_position = Vector2i(-1, -1)
 		map_ping_label = ""
-	MapRules.reveal_visible(map_data, destination)
+	MapRules.reveal_visible(map_data, destination, _player_vision_radius())
 	var gold_piles: Dictionary = map_data["gold_piles"]
 	if gold_piles.has(destination):
 		var amount := int(gold_piles[destination])
@@ -2323,14 +2377,8 @@ func _use_current_map_tile() -> void:
 		_show_safe_area_leave_warning()
 		return
 	pending_safe_leave_confirmed = false
-	if ["stickerAltar", "tinkerer", "cardTransmuter"].has(room_type):
-		sticker_service_controller.open(self, room_type, current)
-		return
-	if room_type == "healingSanctuary":
-		special_terrain_controller.open_healing_sanctuary(self, current)
-		return
-	if room_type == "demolitionSite":
-		special_terrain_controller.open_demolition_site(self, current)
+	if NonmodalTerrainRules.is_nonmodal_kind(room_type):
+		_try_execute_nonmodal_terrain(current)
 		return
 	if room_type == "heal":
 		run_state["player_hp"] = int(run_state["max_hp"])
@@ -2364,11 +2412,12 @@ func _use_current_map_tile() -> void:
 			return
 		run_state["position"] = Vector2i(MapRules.START.x, target_region * MapRules.REGION_STRIDE)
 		safe_area_unlock_pending_animation = false
-		run_state["gods_lament_charges"] = 3
+		run_state["gods_lament_charges"] = 2
 		run_state["region_battle_wins"] = 0
+		run_state["gate_vision_penalty"] = 0
 	else:
 		return
-	MapRules.reveal_visible(run_state["map"], run_state["position"])
+	MapRules.reveal_visible(run_state["map"], run_state["position"], _player_vision_radius())
 	map_camera_center = Vector2(run_state["position"]) + Vector2(0.5, 0.5)
 	map_visual_motion.snap_camera(map_camera_center)
 	pending_map_camera_duration_ms = 0.0
@@ -2684,14 +2733,25 @@ func _start_battle_now(enemy_position: Vector2i) -> void:
 	encounter_rng.seed = battle_seed ^ 0x5f3759df
 	var encounter := EnemyCatalog.create_encounter(encounter_index, encounter_rng)
 	var lament_charges := int(run_state.get("gods_lament_charges", 0))
-	var prepared := BattleSetup.prepare_encounter(encounter, lament_charges)
+	var gate_bonus_strength := int(run_state.get("gate_next_battle_enemy_strength", 0))
+	var gate_debuff_stacks := int(run_state.get("gate_next_battle_debuffs", 0))
+	var prepared := BattleSetup.prepare_encounter(encounter, lament_charges, gate_bonus_strength)
 	encounter = prepared["encounter"]
 	run_state["gods_lament_charges"] = prepared["remaining_lament_charges"]
+	run_state["gate_next_battle_enemy_strength"] = 0
+	run_state["gate_next_battle_debuffs"] = 0
 	var initial_draw_view: Dictionary = {}
 	var final_state := BattleRules.start_battle(
 		run_state["deck"], int(run_state["player_hp"]), encounter,
 		int(run_state["max_hp"]), active_editions, active_capacity, initial_draw_view, battle_seed
 	)
+	if gate_debuff_stacks > 0:
+		for _stack in range(gate_debuff_stacks):
+			var debuff_key: String = MapGateRules.DEBUFF_KEYS[encounter_rng.randi_range(0, MapGateRules.DEBUFF_KEYS.size() - 1)]
+			final_state[debuff_key] = int(final_state.get(debuff_key, 0)) + 2
+			if initial_draw_view.get("before", null) is Dictionary:
+				var before_state: Dictionary = initial_draw_view["before"]
+				before_state[debuff_key] = int(before_state.get(debuff_key, 0)) + 2
 	var paradox_triggered := special_terrain_controller.is_time_paradox_upgraded_enemy(run_state, enemy_position)
 	final_state["time_paradox_triggered"] = paradox_triggered
 	if initial_draw_view.get("before", null) is Dictionary:
@@ -2706,6 +2766,313 @@ func _start_battle_now(enemy_position: Vector2i) -> void:
 		_show_battle()
 		return
 	battle_draw_presentation.begin_initial(self, initial_draw_view["before"], final_state)
+
+
+func _player_vision_radius() -> int:
+	return maxi(1, MapRules.PLAYER_VISION_RADIUS - int(run_state.get("gate_vision_penalty", 0)))
+
+
+func _close_gate_modal() -> void:
+	if is_instance_valid(active_gate_modal):
+		active_gate_modal.queue_free()
+		active_gate_modal = null
+
+
+func _make_gate_glyph_control(icon_size: float) -> Control:
+	var glyph := Control.new()
+	glyph.custom_minimum_size = Vector2(icon_size, icon_size)
+	glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	glyph.draw.connect(func() -> void:
+		GateGlyphArt.draw(glyph, Rect2(Vector2.ZERO, glyph.size), COLOR_GOLD)
+	)
+	return glyph
+
+
+func _build_gate_panel(gate: Dictionary, interactive: bool, gate_pos: Vector2i) -> PanelContainer:
+	var viewport_size := get_viewport_rect().size
+	var panel_w := minf(660.0 if interactive else 580.0, viewport_size.x - 48.0)
+	var font_sz := 18 if interactive else 16
+	var row_h := 56.0 if interactive else 48.0
+	var sticker_px := 26.0 if interactive else 22.0
+
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(panel_w, 0.0)
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP if interactive else Control.MOUSE_FILTER_IGNORE
+	# Palette D: Neutral stone obsidian + warm bronze border + shadow
+	var panel_style: StyleBoxFlat = _button_style(Color("#141415", 0.96), Color("#d09540"))
+	panel_style.set_border_width_all(2)
+	panel_style.shadow_color = Color(0.0, 0.0, 0.0, 0.62)
+	panel_style.shadow_size = 16
+	panel_style.content_margin_left = 22 if interactive else 16
+	panel_style.content_margin_top = 18 if interactive else 14
+	panel_style.content_margin_right = 22 if interactive else 16
+	panel_style.content_margin_bottom = 18 if interactive else 14
+	panel.add_theme_stylebox_override("panel", panel_style)
+
+	var body := VBoxContainer.new()
+	body.add_theme_constant_override("separation", 12 if interactive else 8)
+	body.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(body)
+
+	var glyph_row := HBoxContainer.new()
+	glyph_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	glyph_row.add_child(_make_gate_glyph_control(44.0 if interactive else 38.0))
+	body.add_child(glyph_row)
+
+	var options_box := VBoxContainer.new()
+	options_box.add_theme_constant_override("separation", 9 if interactive else 7)
+	options_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	body.add_child(options_box)
+
+	for raw_opt in gate.get("options", []):
+		if not (raw_opt is Dictionary):
+			continue
+		var option: Dictionary = raw_opt
+		var eval := MapGateRules.evaluate_option(run_state, option)
+		var can_choose := bool(eval.get("ok", false))
+		var parts := MapGateRules.option_display_parts(option, eval)
+		var fg := Color.WHITE if can_choose else Color("#e46e76")
+
+		var row_host: Control
+		if interactive:
+			var opt_btn := Button.new()
+			opt_btn.custom_minimum_size = Vector2(0.0, row_h)
+			opt_btn.disabled = not can_choose
+			opt_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if can_choose else Control.CURSOR_ARROW
+			var normal_style: StyleBoxFlat = _button_style(Color("#2d2d30"), Color("#6c6c72")) if can_choose else _button_style(Color("#1a1819"), Color("#562d30"))
+			normal_style.set_border_width_all(1)
+			var hover_style: StyleBoxFlat = _button_style(Color("#3e3e42"), Color.WHITE)
+			hover_style.set_border_width_all(2)
+			opt_btn.add_theme_stylebox_override("normal", normal_style)
+			opt_btn.add_theme_stylebox_override("hover", hover_style)
+			opt_btn.add_theme_stylebox_override("pressed", hover_style)
+			opt_btn.add_theme_stylebox_override("disabled", normal_style)
+			opt_btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+			if can_choose:
+				opt_btn.pressed.connect(_on_gate_option_selected.bind(gate_pos, option))
+			row_host = opt_btn
+		else:
+			var opt_panel := PanelContainer.new()
+			opt_panel.custom_minimum_size = Vector2(0.0, row_h)
+			opt_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			var row_style: StyleBoxFlat = _button_style(Color("#2d2d30"), Color("#6c6c72")) if can_choose else _button_style(Color("#1a1819"), Color("#562d30"))
+			row_style.set_border_width_all(1)
+			row_style.content_margin_left = 14
+			row_style.content_margin_right = 14
+			row_style.content_margin_top = 8
+			row_style.content_margin_bottom = 8
+			opt_panel.add_theme_stylebox_override("panel", row_style)
+			row_host = opt_panel
+		options_box.add_child(row_host)
+
+		var line := HBoxContainer.new()
+		line.add_theme_constant_override("separation", 4)
+		line.alignment = BoxContainer.ALIGNMENT_BEGIN
+		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		if interactive:
+			line.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			line.offset_left = 16.0
+			line.offset_right = -16.0
+			line.offset_top = 4.0
+			line.offset_bottom = -4.0
+		row_host.add_child(line)
+
+		var tag_lbl := _label(str(parts["tag"]), font_sz, fg)
+		tag_lbl.add_theme_font_override("font", GateBoldFont)
+		tag_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		tag_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		tag_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		line.add_child(tag_lbl)
+
+		var dash_lbl := _label(" - ", font_sz, fg)
+		dash_lbl.add_theme_font_override("font", GateBodyFont)
+		dash_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		dash_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		dash_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		line.add_child(dash_lbl)
+
+		var before_text := str(parts.get("before", ""))
+		if not before_text.is_empty():
+			var before_lbl := _label(before_text, font_sz, fg)
+			before_lbl.add_theme_font_override("font", GateBodyFont)
+			before_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			before_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			before_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			line.add_child(before_lbl)
+
+		if bool(parts.get("currency", false)):
+			line.add_child(CurrencyGlyphArt.make_control(float(font_sz) + 6.0, Color("#f2cf69")))
+
+		var sid := str(parts.get("sticker_id", ""))
+		if not sid.is_empty():
+			var icon_wrap := CenterContainer.new()
+			icon_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			icon_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			var icon = StickerArtScript.new()
+			icon.configure(sid, sticker_px)
+			icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			icon_wrap.add_child(icon)
+			line.add_child(icon_wrap)
+
+		var after_text := str(parts.get("after", ""))
+		if not after_text.is_empty():
+			var after_lbl := _label(after_text, font_sz, fg)
+			after_lbl.add_theme_font_override("font", GateBodyFont)
+			after_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			after_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			after_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			line.add_child(after_lbl)
+
+	return panel
+
+
+func _open_gate_modal(gate_pos: Vector2i) -> void:
+	_close_gate_modal()
+	_clear_map_vault_preview()
+	_hide_card_hover_preview()
+	_hide_gate_hover_tooltip()
+	var map_data: Dictionary = run_state.get("map", {})
+	var gate := MapRules.gate_at(map_data, gate_pos)
+	if gate.is_empty() or bool(gate.get("opened", false)):
+		return
+
+	var overlay := Control.new()
+	overlay.name = "GateModal"
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	overlay.z_index = 120
+	active_gate_modal = overlay
+	add_child(overlay)
+
+	# Transparent click-outside catcher (no map dimming).
+	var click_catcher := Control.new()
+	click_catcher.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	click_catcher.mouse_filter = Control.MOUSE_FILTER_STOP
+	click_catcher.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+			_close_gate_modal()
+	)
+	overlay.add_child(click_catcher)
+
+	var panel := _build_gate_panel(gate, true, gate_pos)
+	var panel_w := panel.custom_minimum_size.x
+	panel.anchor_left = 0.5
+	panel.anchor_right = 0.5
+	panel.anchor_top = 1.0
+	panel.anchor_bottom = 1.0
+	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	panel.offset_left = -panel_w * 0.5
+	panel.offset_right = panel_w * 0.5
+	panel.offset_bottom = -28.0
+	panel.offset_top = -28.0
+	overlay.add_child(panel)
+
+
+func _on_gate_option_selected(gate_pos: Vector2i, option: Dictionary) -> void:
+	if MapGateRules.requires_card_selection(option):
+		_open_gate_card_picker(gate_pos, option)
+		return
+	_complete_gate_open(gate_pos, option, -1)
+
+
+func _open_gate_card_picker(gate_pos: Vector2i, option: Dictionary) -> void:
+	_close_gate_modal()
+	var candidates := MapGateRules.matching_inventory_cards(run_state, option)
+	if candidates.is_empty():
+		_open_gate_modal(gate_pos)
+		return
+
+	var overlay := Control.new()
+	overlay.name = "GateCardPickerModal"
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	overlay.z_index = 120
+	active_gate_modal = overlay
+	add_child(overlay)
+
+	var click_catcher := Control.new()
+	click_catcher.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	click_catcher.mouse_filter = Control.MOUSE_FILTER_STOP
+	click_catcher.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+			_close_gate_modal()
+	)
+	overlay.add_child(click_catcher)
+
+	var panel := PanelContainer.new()
+	var viewport_size := get_viewport_rect().size
+	var panel_w := minf(760.0, viewport_size.x - 48.0)
+	panel.custom_minimum_size = Vector2(panel_w, 0.0)
+	panel.anchor_left = 0.5
+	panel.anchor_right = 0.5
+	panel.anchor_top = 1.0
+	panel.anchor_bottom = 1.0
+	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	panel.offset_left = -panel_w * 0.5
+	panel.offset_right = panel_w * 0.5
+	panel.offset_bottom = -26.0
+	panel.offset_top = -26.0
+	var panel_style: StyleBoxFlat = _button_style(Color("#141415", 0.96), Color("#d09540"))
+	panel_style.set_border_width_all(2)
+	panel_style.shadow_color = Color(0.0, 0.0, 0.0, 0.62)
+	panel_style.shadow_size = 16
+	panel_style.content_margin_left = 22
+	panel_style.content_margin_top = 18
+	panel_style.content_margin_right = 22
+	panel_style.content_margin_bottom = 18
+	panel.add_theme_stylebox_override("panel", panel_style)
+	overlay.add_child(panel)
+
+	var body := VBoxContainer.new()
+	body.add_theme_constant_override("separation", 12)
+	panel.add_child(body)
+
+	var heading := HBoxContainer.new()
+	heading.add_theme_constant_override("separation", 10)
+	heading.add_child(_make_gate_glyph_control(40.0))
+	var header_spacer := Control.new()
+	header_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	heading.add_child(header_spacer)
+	heading.add_child(_button("뒤로", _open_gate_modal.bind(gate_pos), Vector2(84.0, 36.0)))
+	body.add_child(heading)
+
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0.0, minf(340.0, viewport_size.y * 0.48))
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	body.add_child(scroll)
+
+	var grid := HFlowContainer.new()
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 14)
+	grid.add_theme_constant_override("v_separation", 14)
+	scroll.add_child(grid)
+
+	for card in candidates:
+		var card_id := int(card.get("id", -1))
+		var holder := MarginContainer.new()
+		holder.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		var widget := _card_widget(card, false)
+		widget.mouse_filter = Control.MOUSE_FILTER_PASS
+		widget.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		widget.gui_input.connect(func(ev: InputEvent) -> void:
+			if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+				_complete_gate_open(gate_pos, option, card_id)
+		)
+		holder.add_child(widget)
+		grid.add_child(holder)
+
+
+func _complete_gate_open(gate_pos: Vector2i, option: Dictionary, selected_card_id: int) -> void:
+	if not MapGateRules.apply_option(run_state, option, selected_card_id):
+		return
+	var map_data: Dictionary = run_state.get("map", {})
+	MapRules.open_gate_at(map_data, gate_pos)
+	MapRules.reveal_visible(map_data, run_state["position"], _player_vision_radius())
+	_close_gate_modal()
+	_save_run()
+	_show_map()
 
 
 func _close_battle_deck_check_modal() -> void:
@@ -4305,32 +4672,20 @@ func _finish_battle_win() -> void:
 		body.add_child(card_row)
 		for reward_card in reward_cards:
 			card_row.add_child(_card_widget(reward_card, false))
-	var button_spacer := Control.new()
-	button_spacer.custom_minimum_size.y = 24 if reward_cards.is_empty() else 22
-	body.add_child(button_spacer)
-	var button_row := CenterContainer.new()
-	body.add_child(button_row)
-	var continue_button := _button("다음", Callable(self, "_return_to_map"), Vector2(96, 40))
-	continue_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	continue_button.focus_mode = Control.FOCUS_ALL
-	var button_normal := StyleBoxFlat.new()
-	button_normal.bg_color = Color.WHITE
-	button_normal.border_color = Color("#5e5547")
-	button_normal.set_border_width_all(1)
-	button_normal.set_corner_radius_all(3)
-	var button_hover := button_normal.duplicate() as StyleBoxFlat
-	button_hover.bg_color = Color("#eeeae1")
-	continue_button.add_theme_stylebox_override("normal", button_normal)
-	continue_button.add_theme_stylebox_override("hover", button_hover)
-	continue_button.add_theme_stylebox_override("pressed", button_hover)
-	continue_button.add_theme_color_override("font_color", Color("#24241f"))
-	continue_button.add_theme_color_override("font_hover_color", Color("#24241f"))
-	continue_button.add_theme_color_override("font_pressed_color", Color("#24241f"))
-	continue_button.add_theme_color_override("font_focus_color", Color("#24241f"))
-	continue_button.add_theme_font_override("font", DeckEditorHeadingFont)
-	continue_button.add_theme_font_size_override("font_size", 14)
-	button_row.add_child(continue_button)
-	continue_button.call_deferred("grab_focus")
+	var win_generation := battle_session_generation
+	var close_timer := Timer.new()
+	close_timer.one_shot = true
+	close_timer.ignore_time_scale = true
+	close_timer.process_mode = Node.PROCESS_MODE_ALWAYS
+	close_timer.timeout.connect(_on_victory_auto_close.bind(win_generation))
+	center.add_child(close_timer)
+	close_timer.start(0.5)
+
+
+func _on_victory_auto_close(win_generation: int) -> void:
+	if screen_name != "reward" or win_generation != battle_session_generation:
+		return
+	_return_to_map()
 
 
 func _return_to_map() -> void:
@@ -4527,6 +4882,62 @@ func _show_map_card_hover_preview(anchor_rect: Rect2, card: Dictionary) -> void:
 	_request_info_tooltip("keyword", card, active_map_view)
 
 
+func _compute_nonmodal_terrain_evals() -> Dictionary:
+	var evals: Dictionary = {}
+	var map_data: Dictionary = run_state.get("map", {})
+	var room_types: Dictionary = map_data.get("room_types", {})
+	for raw_pos in room_types.keys():
+		if not (raw_pos is Vector2i):
+			continue
+		var pos: Vector2i = raw_pos
+		var rt := str(room_types[pos])
+		if NonmodalTerrainRules.is_nonmodal_kind(rt):
+			evals[pos] = NonmodalTerrainRules.evaluate_terrain(run_state, pos)
+	return evals
+
+
+func _try_execute_nonmodal_terrain(terrain_pos: Vector2i) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	var res := NonmodalTerrainRules.execute_terrain(run_state, terrain_pos, rng)
+	if not bool(res.get("ok", false)):
+		return
+	_hide_card_hover_preview()
+	_save_run()
+	_refresh_map_after_turn()
+	if is_instance_valid(active_map_view):
+		active_map_view.trigger_nonmodal_flash(res.get("affected_positions", [terrain_pos]))
+
+
+func _hide_gate_hover_tooltip() -> void:
+	if is_instance_valid(active_gate_hover_tooltip):
+		active_gate_hover_tooltip.queue_free()
+		active_gate_hover_tooltip = null
+
+
+func _show_map_gate_hover_tooltip(anchor_rect: Rect2, gate: Dictionary) -> void:
+	_hide_gate_hover_tooltip()
+	if screen_name != "map" or is_instance_valid(active_gate_modal) or get_viewport().gui_is_dragging() \
+			or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or gate.is_empty():
+		return
+	var view := _build_gate_panel(gate, false, Vector2i(-1, -1))
+	view.z_index = 140
+	view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(view)
+	var pref := view.get_combined_minimum_size()
+	var vp := get_viewport_rect().size
+	var gap := 12.0
+	var margin := 12.0
+	var x := anchor_rect.end.x + gap
+	if x + pref.x > vp.x - margin:
+		x = anchor_rect.position.x - gap - pref.x
+	x = clampf(x, margin, maxf(margin, vp.x - margin - pref.x))
+	var y := clampf(anchor_rect.position.y, margin, maxf(margin, vp.y - margin - pref.y))
+	view.position = Vector2(roundf(x), roundf(y))
+	view.size = pref
+	active_gate_hover_tooltip = view
+
+
 func _hide_card_hover_preview() -> void:
 	if card_info_tooltip.current_kind == "keyword":
 		card_info_tooltip.clear()
@@ -4611,8 +5022,16 @@ func _status_row(values: Array) -> PanelContainer:
 	row.add_theme_constant_override("separation", 24)
 	panel.add_child(row)
 	for value in values:
-		var label := _label(value, 16, COLOR_GOLD if value.contains("$") else COLOR_TEXT)
-		row.add_child(label)
+		var text_val := str(value)
+		if text_val.begins_with("GOLD:"):
+			var gold_box := HBoxContainer.new()
+			gold_box.add_theme_constant_override("separation", 6)
+			gold_box.add_child(CurrencyGlyphArt.make_control(22.0, Color("#f2cf69")))
+			gold_box.add_child(_label(text_val.substr(5), 16, COLOR_GOLD))
+			row.add_child(gold_box)
+		else:
+			var label := _label(text_val, 16, COLOR_TEXT)
+			row.add_child(label)
 	return panel
 
 
@@ -4810,7 +5229,6 @@ func _room_name(room_type: String) -> String:
 		"stickerAltar": "제단",
 		"tinkerer": "땜장이",
 		"cardTransmuter": "변환기",
-		"healingSanctuary": "치유소",
 		"wayfinder": "길잡이",
 		"demolitionSite": "파괴소",
 		"timeRoomGate": "시간의 방 관문",
@@ -4909,9 +5327,15 @@ func _build_map_top_hud() -> Control:
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
 			map_debug_controller.count_activation(self)
 	)
-	var gold_label := _label("$ %d" % int(run_state["gold"]), 16, Color("#f2cf69"))
+	var gold_row := HBoxContainer.new()
+	gold_row.add_theme_constant_override("separation", 6)
+	gold_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	gold_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	gold_row.add_child(CurrencyGlyphArt.make_control(22.0, Color("#f2cf69")))
+	var gold_label := _label("%d" % int(run_state["gold"]), 16, Color("#f2cf69"))
 	gold_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	gold_pill.add_child(gold_label)
+	gold_row.add_child(gold_label)
+	gold_pill.add_child(gold_row)
 	MapHudStyle.style_gold_container(gold_pill, gold_label, tid, map_currency_font)
 	_map_hud = {"hp": health_bar, "hp_text": health_label, "gold": gold_label,
 		"layout_key": _map_layout_key()}
@@ -5146,6 +5570,8 @@ func _clear_screen() -> void:
 	active_battle_defense_strip = null
 	battle_enemy_widgets.clear()
 	_clear_map_vault_preview()
+	_close_gate_modal()
+	_hide_gate_hover_tooltip()
 	map_encounter_generation += 1
 	_hide_card_hover_preview()
 	_hide_card_mechanic_preview()

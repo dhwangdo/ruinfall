@@ -11,6 +11,7 @@ const DeckVaultCardView = preload("res://scripts/deck_vault_card_view.gd")
 const StickerServiceSlotDropTarget = preload("res://scripts/sticker_service_slot_drop_target.gd")
 const ResultArrowScript = preload("res://scripts/result_arrow.gd")
 const ServiceCardRemovalDropAreaScript = preload("res://scripts/service_card_removal_drop_area.gd")
+const CurrencyGlyphArt = preload("res://scripts/currency_glyph_art.gd")
 const STICKER_SERVICE_FONT: FontFile = preload("res://assets/fonts/PretendardVariable.woff2")
 
 var active_service_kind := ""
@@ -22,6 +23,7 @@ var service_preview_host: Container
 var service_apply_button: Button
 var sticker_service_overlay: Control
 var service_feedback := ""
+var service_feedback_missing_gold := 0
 
 
 func on_view_cleared() -> void:
@@ -37,6 +39,7 @@ func open(host: Node, kind: String, position: Vector2i) -> void:
 	service_transmuter_preview = {}
 	service_preview_elapsed = 0.0
 	service_feedback = ""
+	service_feedback_missing_gold = 0
 	show(host)
 
 
@@ -81,7 +84,12 @@ func show(host: Node) -> void:
 	var header_spacer := Control.new()
 	header_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	heading.add_child(header_spacer)
-	heading.add_child(_service_label(host, "$%d 보유" % int(host.run_state.get("gold", 0)), 20, host.COLOR_GOLD, 700))
+	var gold_header := HBoxContainer.new()
+	gold_header.add_theme_constant_override("separation", 6)
+	gold_header.alignment = BoxContainer.ALIGNMENT_CENTER
+	gold_header.add_child(CurrencyGlyphArt.make_control(24.0, Color("#f2cf69")))
+	gold_header.add_child(_service_label(host, "%d 보유" % int(host.run_state.get("gold", 0)), 20, host.COLOR_GOLD, 700))
+	heading.add_child(gold_header)
 	var close_button: Button = host._button("나가기", Callable(host, "_show_map"), Vector2(92, 40))
 	_style_service_button(close_button, 14, 600)
 	heading.add_child(close_button)
@@ -90,13 +98,16 @@ func show(host: Node) -> void:
 	var instruction := HBoxContainer.new()
 	instruction.add_theme_constant_override("separation", 4)
 	if active_service_kind == "tinkerer":
-		instruction.add_child(_service_label(host, "$를 소모하여 카드 한 장에", 15, host.COLOR_TEXT))
+		instruction.add_child(CurrencyGlyphArt.make_control(21.0, Color("#f2cf69")))
+		instruction.add_child(_service_label(host, "를 소모하여 카드 한 장에", 15, host.COLOR_TEXT))
 		instruction.add_child(_sticker_icon(host, fixed_sticker, 28))
 		instruction.add_child(_service_label(host, "를 부여합니다.", 15, host.COLOR_TEXT))
 	elif active_service_kind == "stickerAltar":
-		instruction.add_child(_service_label(host, "$를 소모하여 제물 카드의 스티커를 대상 카드에 붙입니다.", 15, host.COLOR_TEXT))
+		instruction.add_child(CurrencyGlyphArt.make_control(21.0, Color("#f2cf69")))
+		instruction.add_child(_service_label(host, "를 소모하여 제물 카드의 스티커를 대상 카드에 붙입니다.", 15, host.COLOR_TEXT))
 	else:
-		instruction.add_child(_service_label(host, "$를 소모하여 같은 희귀도의 다른 카드로 변환합니다.", 15, host.COLOR_TEXT))
+		instruction.add_child(CurrencyGlyphArt.make_control(21.0, Color("#f2cf69")))
+		instruction.add_child(_service_label(host, "를 소모하여 같은 희귀도의 다른 카드로 변환합니다.", 15, host.COLOR_TEXT))
 	page.add_child(instruction)
 	var content := HBoxContainer.new()
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -132,11 +143,28 @@ func show(host: Node) -> void:
 	service_preview_host.add_theme_constant_override("separation", 8)
 	details.add_child(service_preview_host)
 	_render_preview(host)
-	if not service_feedback.is_empty():
+	if service_feedback_missing_gold > 0:
+		var fb_row := HBoxContainer.new()
+		fb_row.add_theme_constant_override("separation", 4)
+		fb_row.add_child(CurrencyGlyphArt.make_control(19.0, Color("#f2cf69")))
+		fb_row.add_child(_service_label(host, "%d가 부족합니다." % service_feedback_missing_gold, 14, host.COLOR_RED))
+		details.add_child(fb_row)
+	elif not service_feedback.is_empty():
 		details.add_child(_service_label(host, service_feedback, 14, host.COLOR_RED))
-	service_apply_button = host._button("$%d" % price, Callable(self, "_apply").bind(host), Vector2(210, 48))
+	var can_apply := _selection_is_complete() and int(host.run_state.get("gold", 0)) >= price
+	service_apply_button = host._button("", Callable(self, "_apply").bind(host), Vector2(210, 48))
 	_style_service_button(service_apply_button, 17, 800)
-	service_apply_button.disabled = not _selection_is_complete() or int(host.run_state.get("gold", 0)) < price
+	service_apply_button.disabled = not can_apply
+	var btn_content := HBoxContainer.new()
+	btn_content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	btn_content.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_content.add_theme_constant_override("separation", 6)
+	btn_content.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	btn_content.add_child(CurrencyGlyphArt.make_control(22.0, Color("#f2cf69")))
+	var btn_lbl := _service_label(host, "%d" % price, 17, Color.WHITE if can_apply else Color("#8a8d92"), 800)
+	btn_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	btn_content.add_child(btn_lbl)
+	service_apply_button.add_child(btn_content)
 	details.add_child(service_apply_button)
 
 
@@ -508,9 +536,11 @@ func _apply(host: Node) -> void:
 		return
 	var price := int(result.get("price", 0))
 	if int(run_state.get("gold", 0)) < price:
-		service_feedback = "$%d가 부족합니다." % (price - int(run_state.get("gold", 0)))
+		service_feedback = ""
+		service_feedback_missing_gold = price - int(run_state.get("gold", 0))
 		show(host)
 		return
+	service_feedback_missing_gold = 0
 	run_state["inventory_cards"] = _apply_cards(run_state.get("inventory_cards", []), result)
 	var active_deck_id := str(run_state.get("active_deck_id", "starter"))
 	var decks: Array = run_state.get("owned_decks", [])

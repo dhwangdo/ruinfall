@@ -22,7 +22,6 @@ const ROOM_LABELS := {
 	"stickerAltar": "제단",
 	"tinkerer": "땜장이",
 	"cardTransmuter": "변환기",
-	"healingSanctuary": "치유소",
 	"wayfinder": "길잡이",
 	"demolitionSite": "파괴소",
 	"timeRoomGate": "시간의 방 관문",

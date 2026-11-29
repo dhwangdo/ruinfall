@@ -246,6 +246,19 @@ func _draw() -> void:
 			draw_rect(Rect2(origin + Vector2(float(pos.x - first_x), float(pos.y - first_y)) * tile_pixels, cell_size),
 				TileAppearance.MINIMAP_VAULT)
 
+	var gates: Dictionary = map_data.get("gates", {})
+	for raw_pos in gates.keys():
+		if not (raw_pos is Vector2i):
+			continue
+		var pos: Vector2i = raw_pos
+		if pos.x < first_x or pos.x > last_x or pos.y < first_y or pos.y > last_y:
+			continue
+		if not debug_mode and not seen.has(pos):
+			continue
+		if MapRules.is_closed_gate_tile(map_data, pos):
+			draw_rect(Rect2(origin + Vector2(float(pos.x - first_x), float(pos.y - first_y)) * tile_pixels, cell_size),
+				TileAppearance.MINIMAP_GATE)
+
 	var enemy_positions: Array = map_data.get("enemy_positions", [])
 	var enemy_states: Array = map_data.get("enemy_states", [])
 	for enemy_index in range(enemy_positions.size()):

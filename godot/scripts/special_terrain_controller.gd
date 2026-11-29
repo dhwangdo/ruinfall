@@ -24,12 +24,6 @@ func on_view_cleared() -> void:
 	overlay = null
 
 
-static func healing_sanctuary_price(uses: int) -> int:
-	if uses <= 0:
-		return 0
-	return StickerServices.service_price("healingSanctuary", uses - 1)
-
-
 static func is_time_paradox_active(run_state: Dictionary) -> bool:
 	if not bool(run_state.get("time_room_generated", false)):
 		return false
@@ -217,7 +211,7 @@ func use_wayfinder(host: Node, position: Vector2i) -> void:
 				deck_candidates.append(pos)
 	var portal_candidates: Array[Vector2i] = []
 	var special_candidates: Array[Vector2i] = []
-	var special_kinds := ["stickerAltar", "tinkerer", "cardTransmuter", "healingSanctuary", "demolitionSite", "timeRoomGate", "wayfinder"]
+	var special_kinds := ["stickerAltar", "tinkerer", "cardTransmuter", "demolitionSite", "timeRoomGate", "wayfinder"]
 	var room_types: Dictionary = map_data.get("room_types", {})
 	for raw_pos in room_types.keys():
 		if not (raw_pos is Vector2i):
@@ -282,90 +276,6 @@ static func _pick_weighted_by_inverse_distance(candidates: Array[Vector2i], orig
 		picked.append(pool[chosen_idx])
 		pool.remove_at(chosen_idx)
 	return picked
-
-
-func open_healing_sanctuary(host: Node, position: Vector2i) -> void:
-	active_kind = "healingSanctuary"
-	active_position = position
-	feedback = ""
-	_show_healing_sanctuary(host)
-
-
-func _show_healing_sanctuary(host: Node) -> void:
-	host._clear_map_vault_preview()
-	host.screen_name = "specialTerrain"
-	var run_state: Dictionary = host.run_state
-	var uses := _tile_uses(run_state, active_position)
-	var price := healing_sanctuary_price(uses)
-	var cur_hp := int(run_state.get("player_hp", 0))
-	var max_hp := int(run_state.get("max_hp", 70))
-	var gold := int(run_state.get("gold", 0))
-	var modal := _create_overlay(host, 640.0, 380.0)
-	var page := VBoxContainer.new()
-	page.add_theme_constant_override("separation", 12)
-	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	page.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	modal.add_child(page)
-
-	var heading := HBoxContainer.new()
-	heading.add_theme_constant_override("separation", 12)
-	heading.add_child(_label(host, "치유소", 30, host.COLOR_TEXT, 800))
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	heading.add_child(spacer)
-	heading.add_child(_label(host, "$%d 보유" % gold, 20, host.COLOR_GOLD, 700))
-	var close_btn: Button = host._button("나가기", Callable(host, "_show_map"), Vector2(92, 40))
-	_style_button(close_btn, 14, 600)
-	heading.add_child(close_btn)
-	page.add_child(heading)
-	page.add_child(HSeparator.new())
-
-	var desc := _label(host, "엘리빌론의 성소에서 상처를 치유합니다. 첫 회복은 무료이며, 이후 사용할 때마다 비용이 증가합니다.", 15, host.COLOR_TEXT)
-	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	page.add_child(desc)
-	page.add_child(_label(host, "현재 체력: %d / %d" % [cur_hp, max_hp], 20, Color("#72c882") if cur_hp >= max_hp else host.COLOR_TEXT, 700))
-
-	if not feedback.is_empty():
-		page.add_child(_label(host, feedback, 15, host.COLOR_GOLD, 600))
-
-	var body_spacer := Control.new()
-	body_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	page.add_child(body_spacer)
-
-	var cost_text := "무료" if price == 0 else "$%d" % price
-	var heal_btn: Button = host._button("체력 10 회복 (%s)" % cost_text, Callable(self, "_apply_healing_sanctuary").bind(host), Vector2(260, 50))
-	_style_button(heal_btn, 17, 800)
-	heal_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	heal_btn.disabled = cur_hp >= max_hp or gold < price
-	page.add_child(heal_btn)
-
-
-func _apply_healing_sanctuary(host: Node) -> void:
-	var run_state: Dictionary = host.run_state
-	var uses := _tile_uses(run_state, active_position)
-	var price := healing_sanctuary_price(uses)
-	var cur_hp := int(run_state.get("player_hp", 0))
-	var max_hp := int(run_state.get("max_hp", 70))
-	var gold := int(run_state.get("gold", 0))
-	if cur_hp >= max_hp:
-		feedback = "이미 체력이 최대입니다."
-		_show_healing_sanctuary(host)
-		return
-	if gold < price:
-		feedback = "골드가 부족합니다."
-		_show_healing_sanctuary(host)
-		return
-	run_state["gold"] = gold - price
-	var next_hp := mini(max_hp, cur_hp + 10)
-	var healed := next_hp - cur_hp
-	run_state["player_hp"] = next_hp
-	var use_counts: Dictionary = run_state.get("sticker_service_uses", {})
-	var use_key := "%d,%d" % [active_position.x, active_position.y]
-	use_counts[use_key] = uses + 1
-	run_state["sticker_service_uses"] = use_counts
-	feedback = "체력을 %d 회복했습니다." % healed
-	host._save_run()
-	_show_healing_sanctuary(host)
 
 
 func open_demolition_site(host: Node, position: Vector2i) -> void:

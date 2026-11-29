@@ -295,8 +295,8 @@ static func get_floor_atlas_rect(region_index: int, position: Vector2i = Vector2
 	return _pack_tile_into_atlas(pal_idx, slot_key, img)
 
 
-static func get_floor_shadow_atlas_rect(region_index: int, wall_mask_4bit: int) -> Rect2:
-	var mask := wall_mask_4bit & 15
+static func get_floor_shadow_atlas_rect(region_index: int, wall_mask_8bit: int) -> Rect2:
+	var mask := wall_mask_8bit & 255
 	if mask == 0:
 		return Rect2()
 	var pal_idx := region_index if region_index >= 0 and region_index < REGION_PALETTES.size() else 0
@@ -350,23 +350,39 @@ static func get_chasm_atlas_rect(region_index: int, edge_mask_9bit: int, positio
 	return _pack_tile_into_atlas(pal_idx, slot_key, img)
 
 
-static func get_special_atlas_rect(region_index: int, kind: String) -> Rect2:
+static func get_special_atlas_rect(region_index: int, kind: String, position: Vector2i = Vector2i.ZERO) -> Rect2:
 	var pal_idx := region_index if region_index >= 0 and region_index < REGION_PALETTES.size() else 0
-	var kind_id := 0
-	if kind == "choice_altar":
-		kind_id = 1
-	elif kind == "safe_area":
-		kind_id = 2
-	elif kind == "enemy_tile":
-		kind_id = 3
+	var slot_key := 0
+	var variant := 0
+	var tone_idx := 0
+	if kind == "safe_area":
+		var h := _pos_hash(position, 5)
+		variant = h & 3
+		tone_idx = (h >> 2) & 3
+		slot_key = 0x51000 | (variant << 2) | tone_idx
+	elif kind == "choice_altar":
+		var h := _pos_hash(position, 7)
+		variant = h & 3
+		tone_idx = (h >> 2) & 3
+		slot_key = 0x52000 | (variant << 2) | tone_idx
 	else:
-		kind_id = 4
-	var slot_key := 0x50000 | kind_id
+		var kind_id := 0
+		if kind == "enemy_tile":
+			kind_id = 3
+		else:
+			kind_id = 4
+		slot_key = 0x50000 | kind_id
 	var atlas := _get_or_create_atlas(pal_idx)
 	var slots: Dictionary = atlas["slots"]
 	if slots.has(slot_key):
 		return slots[slot_key]
-	var img := _build_special_tile_image(pal_idx, kind)
+	var img: Image
+	if kind == "safe_area":
+		img = _build_safe_area_image(pal_idx, variant, tone_idx)
+	elif kind == "choice_altar":
+		img = _build_choice_altar_image(pal_idx, variant, tone_idx)
+	else:
+		img = _build_special_tile_image(pal_idx, kind)
 	return _pack_tile_into_atlas(pal_idx, slot_key, img)
 
 
@@ -385,12 +401,12 @@ static func get_floor_texture(region_index: int, position: Vector2i = Vector2i.Z
 	return tex
 
 
-static func get_floor_shadow_texture(region_index: int, wall_mask_4bit: int) -> ImageTexture:
-	var mask := wall_mask_4bit & 15
+static func get_floor_shadow_texture(region_index: int, wall_mask_8bit: int) -> ImageTexture:
+	var mask := wall_mask_8bit & 255
 	if mask == 0:
 		return null
 	var pal_idx := region_index if region_index >= 0 and region_index < REGION_PALETTES.size() else 0
-	var key := pal_idx * 16 + mask
+	var key := (pal_idx << 8) | mask
 	if _floor_shadow_cache.has(key):
 		return _floor_shadow_cache[key]
 	var tex := ImageTexture.create_from_image(_build_floor_shadow_image(pal_idx, mask))
@@ -434,8 +450,18 @@ static func get_chasm_ledge_overlay_texture(region_index: int, position: Vector2
 	return tex
 
 
-static func get_special_tile_texture(region_index: int, kind: String) -> ImageTexture:
+static func get_special_tile_texture(region_index: int, kind: String, position: Vector2i = Vector2i.ZERO) -> ImageTexture:
 	var pal_idx := region_index if region_index >= 0 and region_index < REGION_PALETTES.size() else 0
+	if kind == "safe_area":
+		var h := _pos_hash(position, 5)
+		var variant := h & 3
+		var tone_idx := (h >> 2) & 3
+		var skey := "%d:safe_area:%d:%d" % [pal_idx, variant, tone_idx]
+		if _special_cache.has(skey):
+			return _special_cache[skey]
+		var stex := ImageTexture.create_from_image(_build_safe_area_image(pal_idx, variant, tone_idx))
+		_special_cache[skey] = stex
+		return stex
 	var key := "%d:%s" % [pal_idx, kind]
 	if _special_cache.has(key):
 		return _special_cache[key]
@@ -553,6 +579,10 @@ static func _build_floor_shadow_image(pal_idx: int, mask: int) -> Image:
 	var wall_e := (mask & 2) != 0
 	var wall_s := (mask & 4) != 0
 	var wall_w := (mask & 8) != 0
+	var thresh_n := (mask & 16) != 0
+	var thresh_e := (mask & 32) != 0
+	var thresh_s := (mask & 64) != 0
+	var thresh_w := (mask & 128) != 0
 
 	if wall_n:
 		var s0 := Color(ink.r, ink.g, ink.b, 0.52)
@@ -581,11 +611,29 @@ static func _build_floor_shadow_image(pal_idx: int, mask: int) -> Image:
 	if wall_s:
 		var ss := Color(ink.r, ink.g, ink.b, 0.32)
 		for x in range(TILE_PX):
-			img.set_pixel(x, TILE_PX - 1, ss)
+			if img.get_pixel(x, TILE_PX - 1).a < ss.a:
+				img.set_pixel(x, TILE_PX - 1, ss)
 	if wall_n and wall_w:
 		img.set_pixel(0, 0, Color(ink.r, ink.g, ink.b, 0.64))
 		img.set_pixel(1, 0, Color(ink.r, ink.g, ink.b, 0.50))
 		img.set_pixel(0, 1, Color(ink.r, ink.g, ink.b, 0.48))
+
+	# 1px crisp ink threshold where a normal floor meets a dark safe_area room,
+	# aligning the doorway flush with the adjacent walls' 1px ink outline.
+	if thresh_n or thresh_e or thresh_s or thresh_w:
+		var solid_ink := Color(ink.r, ink.g, ink.b, 1.0)
+		if thresh_n:
+			for x in range(TILE_PX):
+				img.set_pixel(x, 0, solid_ink)
+		if thresh_e:
+			for y in range(TILE_PX):
+				img.set_pixel(TILE_PX - 1, y, solid_ink)
+		if thresh_s:
+			for x in range(TILE_PX):
+				img.set_pixel(x, TILE_PX - 1, solid_ink)
+		if thresh_w:
+			for y in range(TILE_PX):
+				img.set_pixel(0, y, solid_ink)
 
 	return img
 
@@ -602,14 +650,17 @@ static func _wall_palette_bytes(pal_idx: int) -> PackedByteArray:
 		Color(0.0, 0.0, 0.0, 0.0),         # 0: clear
 		ink,                                # 1: ink
 		wall_face.darkened(0.32),           # 2: rim_dark
-		wall_top,                           # 3: wall_top
-		wall_hi,                            # 4: wall_hi
-		wall_top.darkened(0.14),            # 5: rim_worn
+		wall_top,                           # 3: wall_top (lit NW body)
+		wall_hi,                            # 4: wall_hi (lit NW catchlight)
+		wall_top.darkened(0.14),            # 5: rim_worn (lit NW wear)
 		wall_face,                          # 6: wall_face
 		wall_top.lerp(wall_hi, 0.35),       # 7: face_hi
 		wall_face.lerp(wall_top, 0.32),     # 8: face_mid_hi
 		wall_face.darkened(0.28),           # 9: face_crag
 		wall_face.darkened(0.52),           # 10: face_deep
+		wall_top.darkened(0.11),            # 11: rim_shd_hi (shaded SE lip)
+		wall_top.darkened(0.22),            # 12: rim_shd_body (shaded SE body)
+		wall_top.darkened(0.32),            # 13: rim_shd_worn (shaded SE wear)
 	]
 	var bytes := PackedByteArray()
 	bytes.resize(cols.size() * 4)
@@ -678,27 +729,42 @@ static func _get_wall_template(mask: int, variant: int) -> PackedInt32Array:
 				continue
 		var row_off := y * TILE_PX * 4
 		for x in range(TILE_PX):
-			var d := 999
-			if fl_s:
-				d = mini(d, FACE_TOP - y)
+			# Split rim distance into NW-facing (lit: N/W edges catching top-left light) vs
+			# SE-facing (shaded: S/E edges facing away from top-left light), with clean 45-deg miters.
+			var d_lit := 999
+			var d_shd := 999
 			if fl_n:
-				d = mini(d, y + 1)
-			if fl_e:
-				d = mini(d, TILE_PX - x)
+				d_lit = mini(d_lit, y + 1)
 			if fl_w:
-				d = mini(d, x + 1)
+				d_lit = mini(d_lit, x + 1)
+			if fl_nw:
+				d_lit = mini(d_lit, maxi(x + 1, y + 1))
+			if fl_s:
+				d_shd = mini(d_shd, FACE_TOP - y)
+			if fl_e:
+				d_shd = mini(d_shd, TILE_PX - x)
 			if fl_se:
 				var se_y := FACE_TOP - y
-				d = mini(d, maxi(TILE_PX - x, se_y if se_y > 0 else 0))
-			if fl_sw:
-				var sw_y := FACE_TOP - y
-				d = mini(d, maxi(x + 1, sw_y if sw_y > 0 else 0))
+				d_shd = mini(d_shd, maxi(TILE_PX - x, se_y if se_y > 0 else 0))
 			if fl_ne:
-				d = mini(d, maxi(TILE_PX - x, y + 1))
-			if fl_nw:
-				d = mini(d, maxi(x + 1, y + 1))
+				var ne_x := TILE_PX - x
+				var ne_y := y + 1
+				if ne_y >= ne_x:
+					d_lit = mini(d_lit, ne_y)
+				else:
+					d_shd = mini(d_shd, ne_x)
+			if fl_sw:
+				var sw_x := x + 1
+				var sw_y := FACE_TOP - y
+				var sw_yc := sw_y if sw_y > 0 else 0
+				if sw_x >= sw_yc:
+					d_lit = mini(d_lit, sw_x)
+				else:
+					d_shd = mini(d_shd, sw_yc)
+			var d := mini(d_lit, d_shd)
 			if d > 6:
 				continue
+			var is_lit := d_lit <= d_shd
 			var rh := ((x * 29 + y * 47 + variant * 71) ^ (x * 13 + y * 7 + variant * 19)) & 63
 			var cid := 0
 			if d == 1:
@@ -706,19 +772,32 @@ static func _get_wall_template(mask: int, variant: int) -> PackedInt32Array:
 			elif d == 2:
 				cid = 2
 			elif d == 3:
-				cid = 3 if rh < 11 else 4
-			elif d == 4 or d == 5:
-				if rh < 5:
-					cid = 5
-				elif d == 4 and (rh == 17 or rh == 38):
-					cid = 4
-				elif d == 5 and rh == 52:
-					cid = 5
+				if is_lit:
+					cid = 3 if rh < 9 else 4
 				else:
-					cid = 3
+					cid = 3 if rh >= 48 else 11
+			elif d == 4 or d == 5:
+				if is_lit:
+					if rh < 5:
+						cid = 5
+					elif d == 4 and (rh == 17 or rh == 38):
+						cid = 4
+					elif d == 5 and rh == 52:
+						cid = 5
+					else:
+						cid = 3
+				else:
+					if rh < 6:
+						cid = 13
+					elif d == 4 and (rh == 17 or rh == 38):
+						cid = 11
+					elif d == 5 and rh == 52:
+						cid = 13
+					else:
+						cid = 12
 			else:
 				# Irregular weathered outer edge breaks (non-periodic across tiles).
-				cid = 1 if rh < 7 else 2
+				cid = 1 if rh < (7 if is_lit else 10) else 2
 			entries.append(((row_off + x * 4) << 4) | cid)
 
 	_wall_template_cache[tkey] = entries
@@ -940,6 +1019,194 @@ static func _build_chasm_image(pal_idx: int, mask: int, variant: int, transparen
 	return img
 
 
+static func _build_safe_area_image(pal_idx: int, variant: int, tone_idx: int) -> Image:
+	var pal: Dictionary = REGION_PALETTES[pal_idx]
+	var floor_col: Color = pal["floor"]
+	var base := Color("#131519").lerp(floor_col, 0.025)
+	var tone_shift: float = float(FLOOR_TONE_SHIFTS[tone_idx & 3])
+	var slab := base.darkened(-tone_shift) if tone_shift < 0.0 else base.lightened(tone_shift * 0.65)
+
+	var hi_col := slab.lightened(0.08)
+	var grid_col := slab.darkened(0.46)
+	var worn_grid := slab.darkened(0.28)
+	var scuff_col := slab.darkened(0.22)
+	var chip_col := slab.darkened(0.36)
+	var crack_col := slab.darkened(0.55)
+
+	var img := Image.create(TILE_PX, TILE_PX, false, Image.FORMAT_RGBA8)
+	img.fill(slab)
+
+	# Consistent 2.5D top-left directional bevel (matching _build_floor_image):
+	# bright top/left edges, dark bottom/right mortar grooves.
+	for i in range(TILE_PX - 1):
+		if ((i + variant * 5) % 13) != 0:
+			img.set_pixel(i, 0, hi_col)
+		if ((i + variant * 7) % 11) != 0:
+			img.set_pixel(0, i, hi_col)
+
+	for i in range(TILE_PX):
+		var right_mod := (i + variant * 3) % 15
+		var bot_mod := (i + variant * 5) % 17
+		img.set_pixel(TILE_PX - 1, i, worn_grid if (right_mod == 6 or right_mod == 7) else grid_col)
+		img.set_pixel(i, TILE_PX - 1, worn_grid if (bot_mod == 9 or bot_mod == 10) else grid_col)
+	img.set_pixel(TILE_PX - 1, TILE_PX - 1, chip_col)
+
+	# Understated perimeter stone wear (keeps the central padlock glyph clean).
+	match variant & 3:
+		0:
+			img.set_pixel(29, 30, scuff_col)
+			img.set_pixel(30, 29, scuff_col)
+			img.set_pixel(30, 30, chip_col)
+			img.set_pixel(3, 2, scuff_col)
+		1:
+			img.set_pixel(5, 0, scuff_col)
+			img.set_pixel(5, 1, crack_col)
+			img.set_pixel(6, 2, crack_col)
+			img.set_pixel(7, 3, scuff_col)
+			img.set_pixel(26, 30, scuff_col)
+			img.set_pixel(27, 29, chip_col)
+		2:
+			img.set_pixel(3, 26, scuff_col)
+			img.set_pixel(4, 27, crack_col)
+			img.set_pixel(5, 28, crack_col)
+			img.set_pixel(6, 28, scuff_col)
+			img.set_pixel(27, 3, scuff_col)
+			img.set_pixel(28, 3, chip_col)
+		3:
+			img.set_pixel(25, 0, scuff_col)
+			img.set_pixel(25, 1, crack_col)
+			img.set_pixel(26, 2, crack_col)
+			img.set_pixel(27, 3, scuff_col)
+			img.set_pixel(4, 29, scuff_col)
+			img.set_pixel(5, 30, chip_col)
+
+	return img
+
+
+static var _service_groove_lit_texture: ImageTexture = null
+static var _service_groove_unlit_texture: ImageTexture = null
+
+
+## Transparent 32x32 1px inner-groove channel (S1) for non-modal service altar slots.
+## Unlit: subtle powered-off gray channel; Lit: warm golden channel illuminating the exact same line.
+static func get_service_groove_texture(lit: bool) -> ImageTexture:
+	if lit and _service_groove_lit_texture != null:
+		return _service_groove_lit_texture
+	if not lit and _service_groove_unlit_texture != null:
+		return _service_groove_unlit_texture
+
+	var img := Image.create(TILE_PX, TILE_PX, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.0, 0.0, 0.0, 0.0))
+
+	var hi_col := Color("#e4af48", 1.0) if lit else Color("#343945", 0.82)
+	var lo_col := Color("#b28130", 1.0) if lit else Color("#272b35", 0.78)
+
+	for i in range(4, TILE_PX - 4):
+		img.set_pixel(i, 4, lo_col)
+		img.set_pixel(4, i, lo_col)
+		img.set_pixel(i, TILE_PX - 5, hi_col)
+		img.set_pixel(TILE_PX - 5, i, hi_col)
+	img.set_pixel(4, 4, hi_col)
+	img.set_pixel(TILE_PX - 5, 4, hi_col)
+	img.set_pixel(4, TILE_PX - 5, hi_col)
+	img.set_pixel(TILE_PX - 5, TILE_PX - 5, hi_col)
+
+	var tex := ImageTexture.create_from_image(img)
+	if lit:
+		_service_groove_lit_texture = tex
+	else:
+		_service_groove_unlit_texture = tex
+	return tex
+
+
+static func _build_choice_altar_image(pal_idx: int, variant: int, tone_idx: int) -> Image:
+	var pal: Dictionary = REGION_PALETTES[pal_idx]
+	var floor_col: Color = pal["floor"]
+	var dark_floor := floor_col.get_luminance() < 0.18
+	var base := Color("#181b23") if dark_floor else Color("#14161b").lerp(floor_col, 0.03)
+	var tone_shift: float = float(FLOOR_TONE_SHIFTS[tone_idx & 3])
+	var slab := base.darkened(-tone_shift) if tone_shift < 0.0 else base.lightened(tone_shift * 0.65)
+
+	var hi_col := Color("#3a4052") if dark_floor else slab.lightened(0.14)
+	var grid_col := slab.darkened(0.56)
+	var worn_grid := slab.darkened(0.32)
+	var scuff_col := slab.darkened(0.24)
+	var chip_col := slab.darkened(0.42)
+	var crack_col := slab.darkened(0.62)
+
+	var recess_col := slab.darkened(0.24)
+	var recess_shadow := slab.darkened(0.60)
+	var recess_hi := Color("#2c3140") if dark_floor else slab.lightened(0.08)
+
+	var img := Image.create(TILE_PX, TILE_PX, false, Image.FORMAT_RGBA8)
+	img.fill(slab)
+
+	# 1. Outer 2.5D top-left directional bevel (same art rule as floor & safe_area tiles).
+	for i in range(TILE_PX - 1):
+		if ((i + variant * 5) % 13) != 0:
+			img.set_pixel(i, 0, hi_col)
+		if ((i + variant * 7) % 11) != 0:
+			img.set_pixel(0, i, hi_col)
+
+	for i in range(TILE_PX):
+		var right_mod := (i + variant * 3) % 15
+		var bot_mod := (i + variant * 5) % 17
+		img.set_pixel(TILE_PX - 1, i, worn_grid if (right_mod == 6 or right_mod == 7) else grid_col)
+		img.set_pixel(i, TILE_PX - 1, worn_grid if (bot_mod == 9 or bot_mod == 10) else grid_col)
+	img.set_pixel(TILE_PX - 1, TILE_PX - 1, chip_col)
+
+	# 2. Carved sunken altar bed (inset 4..27) with inverted 2.5D recess lighting:
+	# dark carved shadow on inner top/left walls, subtle caught-light lip on inner bottom/right.
+	for y in range(5, TILE_PX - 5):
+		for x in range(5, TILE_PX - 5):
+			img.set_pixel(x, y, recess_col)
+	for i in range(4, TILE_PX - 4):
+		if ((i + variant * 3) % 11) != 0:
+			img.set_pixel(i, 4, recess_shadow)
+		else:
+			img.set_pixel(i, 4, scuff_col)
+		if ((i + variant * 5) % 13) != 0:
+			img.set_pixel(4, i, recess_shadow)
+		else:
+			img.set_pixel(4, i, scuff_col)
+	for i in range(5, TILE_PX - 4):
+		if ((i + variant * 7) % 11) != 0:
+			img.set_pixel(i, TILE_PX - 5, recess_hi)
+		if ((i + variant * 5) % 13) != 0:
+			img.set_pixel(TILE_PX - 5, i, recess_hi)
+	img.set_pixel(4, 4, crack_col)
+
+	# 3. Subtle asymmetric stone wear on the outer rim so adjacent altar tiles look hand-cut.
+	match variant & 3:
+		0:
+			img.set_pixel(29, 30, scuff_col)
+			img.set_pixel(30, 29, scuff_col)
+			img.set_pixel(30, 30, chip_col)
+			img.set_pixel(2, 2, scuff_col)
+			img.set_pixel(11, 2, scuff_col)
+		1:
+			img.set_pixel(6, 0, scuff_col)
+			img.set_pixel(6, 1, crack_col)
+			img.set_pixel(7, 2, crack_col)
+			img.set_pixel(8, 3, scuff_col)
+			img.set_pixel(28, 29, chip_col)
+		2:
+			img.set_pixel(2, 26, scuff_col)
+			img.set_pixel(3, 27, crack_col)
+			img.set_pixel(28, 2, scuff_col)
+			img.set_pixel(29, 2, chip_col)
+			img.set_pixel(22, 29, scuff_col)
+		3:
+			img.set_pixel(24, 0, scuff_col)
+			img.set_pixel(24, 1, crack_col)
+			img.set_pixel(25, 2, crack_col)
+			img.set_pixel(26, 3, scuff_col)
+			img.set_pixel(3, 29, scuff_col)
+			img.set_pixel(4, 30, chip_col)
+
+	return img
+
+
 static func _build_special_tile_image(pal_idx: int, kind: String) -> Image:
 	var pal: Dictionary = REGION_PALETTES[pal_idx]
 	var floor_col: Color = pal["floor"]
@@ -949,26 +1216,9 @@ static func _build_special_tile_image(pal_idx: int, kind: String) -> Image:
 	var img := Image.create(TILE_PX, TILE_PX, false, Image.FORMAT_RGBA8)
 
 	if kind == "choice_altar":
-		var dark_floor := floor_col.get_luminance() < 0.18
-		img.fill(Color("#07080b") if dark_floor else Color("#0d0e11"))
-		var edge := Color("#63697a") if dark_floor else Color("#30333a")
-		var inner := Color("#2e323d") if dark_floor else Color("#1e2026")
-		for i in range(TILE_PX):
-			img.set_pixel(i, 0, edge)
-			img.set_pixel(i, TILE_PX - 1, edge)
-			img.set_pixel(0, i, edge)
-			img.set_pixel(TILE_PX - 1, i, edge)
-		for i in range(3, TILE_PX - 3):
-			img.set_pixel(i, 3, inner)
-			img.set_pixel(i, TILE_PX - 4, inner)
-			img.set_pixel(3, i, inner)
-			img.set_pixel(TILE_PX - 4, i, inner)
+		return _build_choice_altar_image(pal_idx, 0, 0)
 	elif kind == "safe_area":
-		img.fill(Color("#0d0e10"))
-		var border := Color("#23252a")
-		for i in range(TILE_PX):
-			img.set_pixel(i, TILE_PX - 1, border)
-			img.set_pixel(TILE_PX - 1, i, border)
+		return _build_safe_area_image(pal_idx, 0, 0)
 	elif kind == "enemy_tile":
 		var base := Color("#962d26")
 		var rim := Color("#471210")

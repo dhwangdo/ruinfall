@@ -4,6 +4,7 @@ const Editions = preload("res://scripts/deck_editions.gd")
 const VALUES := [12, 8, 6, 15, 5]
 const TABLE_PATH := "res://assets/data/deck_maxent.json"
 static var _fits: Dictionary = {}
+static var _samplers: Dictionary = {}
 static var _prepared := false
 static var _patterns: Dictionary = {}
 
@@ -108,11 +109,11 @@ static func _integer_sample(mean: float, variance: float, random: RandomNumberGe
 static func _fallback_roll(region: int, random: RandomNumberGenerator) -> Dictionary:
 	_prepare()
 	var r := maxi(1, region)
-	var variance := pow(15.0 + 3.0 * (r - 1), 2) / 494.0
+	var variance := pow(6.0 + 2.0 * (r - 1), 2) / 494.0
 	var edition_total := 0
 	for value in Editions.SCORES.values():
 		edition_total += int(value)
-	var means := [r / 2.0, 0.75 + 0.375 * r, 0.25 + 0.125 * r, minf(float(edition_total - 1), r / 2.0), 0.5 + r / 2.0]
+	var means := [0.7 + r / 2.0, 0.75 + 0.375 * r, 0.25 + 0.125 * r, minf(float(edition_total - 1), r / 2.0), 0.5 + r / 2.0]
 	var v: Array = []
 	while true:
 		v = []
@@ -137,29 +138,120 @@ static func _sample_cdf(cdf: Array, random: RandomNumberGenerator) -> int:
 	return low
 
 
+static func _get_score_dp_sampler(region: int) -> Dictionary:
+	if _samplers.has(region):
+		return _samplers[region]
+	var fit: Dictionary = _fits[region]
+	var s_cap := int(fit.score_cap)
+	var s_mean := float(fit.score_mean)
+	var gamma := float(fit.gamma)
+	var beta_x := float(fit.get("beta_x", 0.0))
+	var mean_x := float(fit.mean[0])
+	var c_shift := float(fit.c_shift)
+	var upper: Array = fit.upper
+	var linear: Array = fit.linear
+
+	# Build shifted per-coordinate weights exp((h_i - c_shift * A_i) * val) <= 1.0 (overflow-free).
+	var wts: Array = []
+	var dp: Array = []
+	var dp0 := PackedFloat64Array()
+	dp0.resize(s_cap + 1)
+	dp0[0] = 1.0
+	dp.append(dp0)
+	for i in range(5):
+		var ai: int = VALUES[i]
+		var ui := int(upper[i])
+		var hs: float = float(linear[i]) - c_shift * float(ai)
+		var wi := PackedFloat64Array()
+		wi.resize(ui + 1)
+		for val in range(ui + 1):
+			var log_wt := hs * float(val)
+			if i == 0 and beta_x != 0.0:
+				var dx := float(val) - mean_x
+				log_wt -= beta_x * dx * dx
+			wi[val] = exp(log_wt)
+		wts.append(wi)
+		var prev: PackedFloat64Array = dp[i]
+		var next_dp := PackedFloat64Array()
+		next_dp.resize(s_cap + 1)
+		for s in range(s_cap + 1):
+			var pv := prev[s]
+			if pv == 0.0:
+				continue
+			for val in range(ui + 1):
+				var ns := s + ai * val
+				if ns > s_cap:
+					break
+				next_dp[ns] += pv * wi[val]
+		dp.append(next_dp)
+
+	var total_dp: PackedFloat64Array = dp[5]
+	var log_w := PackedFloat64Array()
+	log_w.resize(s_cap + 1)
+	var max_log := -1e30
+	for s in range(s_cap + 1):
+		var cnt := total_dp[s]
+		if cnt > 0.0:
+			var diff := float(s) - s_mean
+			var lw := log(cnt) + c_shift * float(s) - gamma * diff * diff
+			log_w[s] = lw
+			if lw > max_log:
+				max_log = lw
+		else:
+			log_w[s] = -1e30
+
+	var score_cdf: Array = []
+	score_cdf.resize(s_cap + 1)
+	var acc := 0.0
+	for s in range(s_cap + 1):
+		if log_w[s] > -1e29:
+			acc += exp(log_w[s] - max_log)
+		score_cdf[s] = acc
+	for s in range(s_cap + 1):
+		score_cdf[s] = float(score_cdf[s]) / acc
+	score_cdf[s_cap] = 1.0
+
+	var sampler := {"dp": dp, "wts": wts, "upper": upper, "score_cdf": score_cdf}
+	_samplers[region] = sampler
+	return sampler
+
+
 static func roll(region: int, random: RandomNumberGenerator) -> Dictionary:
 	_prepare()
 	var r := maxi(1, region)
 	# Only regions with calibrated coefficients use the maximum-entropy model.
 	if not _fits.has(r):
 		return _fallback_roll(r, random)
-	var fit: Dictionary = _fits[r]
+	var sampler := _get_score_dp_sampler(r)
+	var dp: Array = sampler["dp"]
+	var wts: Array = sampler["wts"]
+	var upper: Array = sampler["upper"]
+	var score_cdf: Array = sampler["score_cdf"]
 	while true:
-		var v := []
-		var t := []
-		var log_accept := 0.0
-		for i in range(5):
-			var n := _sample_cdf(fit.proposal_cdfs[i], random)
-			v.append(n)
-			var centered := (n - float(fit.mean[i])) / float(fit.scale)
-			t.append(centered)
-			log_accept -= float(fit.envelope[i]) * centered * centered
-		for i in range(5):
-			for j in range(i + 1, 5):
-				log_accept += float(fit.quadratic[i][j]) * float(t[i]) * float(t[j])
-		# Young's inequality bounds log_accept by zero. This is an exact
-		# rejection sampler, not a finite chain of local exchanges.
-		if log(maxf(random.randf(), 1e-30)) > log_accept or not valid(v):
+		var rem_s := _sample_cdf(score_cdf, random)
+		var v := [0, 0, 0, 0, 0]
+		for i in range(4, -1, -1):
+			var ai: int = VALUES[i]
+			var ui := int(upper[i])
+			var prev: PackedFloat64Array = dp[i]
+			var wi: PackedFloat64Array = wts[i]
+			var total := float((dp[i + 1] as PackedFloat64Array)[rem_s])
+			var target := random.randf() * total
+			var acc := 0.0
+			var chosen := 0
+			for val in range(ui + 1):
+				var ps := rem_s - ai * val
+				if ps < 0:
+					break
+				var term := prev[ps] * wi[val]
+				if term > 0.0:
+					chosen = val
+					acc += term
+					if acc >= target:
+						break
+			v[i] = chosen
+			rem_s -= ai * chosen
+		if not valid(v):
 			continue
 		return {"k": r, "x": v[0], "y1": v[1], "y2": v[2], "z": v[3], "w": v[4],
 			"spent": score(v), "model": "maxent-v2"}

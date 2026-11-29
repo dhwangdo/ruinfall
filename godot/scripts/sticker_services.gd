@@ -151,8 +151,8 @@ static func resolve(
 	elif kind == "tinkerer":
 		if fixed_sticker.is_empty():
 			return {"ok": false, "message": "이 땜장이의 스티커를 찾지 못했습니다."}
-		if CardStickers.card_sticker_ids(primary).has(fixed_sticker):
-			return {"ok": false, "message": "같은 스티커는 중복해서 붙일 수 없습니다."}
+		if not CardStickers.card_sticker_ids(primary).is_empty():
+			return {"ok": false, "message": "이미 스티커가 있는 카드에는 사용할 수 없습니다."}
 		if not CardStickers.compatible_stickers(primary).has(fixed_sticker):
 			return {"ok": false, "message": "이 카드에는 해당 스티커를 붙일 수 없습니다."}
 		attached_sticker = fixed_sticker

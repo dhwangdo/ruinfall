@@ -19,6 +19,10 @@
 
 map_rules.gd는 지도 상태와 생성·이동 규칙의 중심이다. map_generation_rules.gd가 지역 배치의 입력을 만들고, run_map_generation_job.gd가 생성 작업을 나누어 처리한다. map_travel.gd와 자동 탐사 관련 스크립트는 이동을 맡는다. map_view.gd, map_tile_appearance.gd, map_minimap.gd가 지도와 미니맵을 표시한다. 검색은 map_search_rules.gd, map_search_panel.gd와 검색 타일 스크립트가 담당한다.
 
+웹에서는 map_generation_budget.gd가 지역 생성 내부의 탐색·통로·적 분할·장소 배치 반복문에 약 3ms의 작업 예산을 적용하고 다음 프레임에 이어서 실행한다. 덱도 하나씩 예산을 확인하며 생성한다. 완성된 지역만 공유 지도에 합치고, 취소되거나 재시작된 작업의 결과는 버린다. 일반 Windows 생성은 기존 별도 스레드 경로를 사용한다. 생성 함수의 budget 인수가 null이면 기존 동기 호출처럼 끝까지 계산하며 같은 시드 결과를 유지한다. 콘솔의 [Map generation]은 단계별 작업 시간과 최대 연속 구간을, [Map publish]는 합치기·물건 배치·저장 시간을 표시한다. 예산은 체크 지점 사이의 단일 계산이나 운영체제 지연까지 강제로 중단하는 제한은 아니다.
+
+map_cooperative_generation_probe.gd는 동기/분할 생성의 지형·적·물건 일치와 취소/재시작을 검사한다. map_tile_boundary_probe.gd는 여덟 지역의 타일 아틀라스 여백과 여러 배율·카메라 위치에서 인접 타일 경계를 검사한다. 상세한 웹 측정 및 타일 표시 점검 범위는 [지도 성능·타일 점검](MAP_RENDERING_AUDIT.md)에 기록한다.
+
 특수 지형 상호작용은 special_terrain_controller.gd를 거친다. 시간의 방은 분리된 지도와 바닥 보상 상태를 저장해 오버월드 왕복 뒤 복원한다. 디버그 시야·금고 발견 기록·미리보기 데이터는 map_rules.gd 및 map_vault_preview_data.gd에서 확인한다.
 
 최근 지도 표시 경로는 타일을 매 프레임 전부 다시 만드는 방식에 의존하지 않는다. 지역 지형을 텍스처로 묶고 미니맵도 이미지 텍스처를 사용해 확대·축소와 이동 표시를 줄인다. 렌더링 변경은 map_view.gd, map_minimap.gd 및 관련 타일 그림 스크립트를 따라간다.
@@ -43,7 +47,7 @@ deck_editions.gd가 에디션 이름·등급·설명을 관리한다. card_catal
 
 ## 확인 방법과 주의
 
-godot/tests/에는 독립 실행 probe가 있다. probe 파일 수나 과거 일괄 실행 결과를 현재 전체 통과 여부로 간주하지 않는다. 관련 코드와 해당 probe의 기대값을 먼저 대조한다. 이 문서는 probe의 통과 수를 보증하지 않으며, 문서 갱신 과정에서 테스트를 실행하지 않았다.
+godot/tests/에는 독립 실행 probe가 있다. probe 파일 수나 과거 일괄 실행 결과를 현재 전체 통과 여부로 간주하지 않는다. 관련 코드와 해당 probe의 기대값을 먼저 대조하고 작업별 실행 결과를 기록한다. 이 문서는 전체 probe의 통과를 보증하지 않는다.
 
 코드 심볼이나 동작이 설명과 다르면 GDScript를 기준으로 문서를 수정한다. 정확한 카드·적 효과와 생성 규칙은 각 데이터·규칙 스크립트를 직접 확인한다. 과거 React/Electron 구현은 현재 구조가 아니며 legacy-web-archive Git 태그에 보존되어 있다.
 

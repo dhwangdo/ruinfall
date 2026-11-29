@@ -89,6 +89,12 @@ func _draw() -> void:
 			_draw_gods_lament()
 		"time_paradox":
 			_draw_time_paradox()
+		"gate_debuff":
+			_draw_gate_debuff()
+		"gate_strength":
+			_draw_gate_strength()
+		"gate_vision":
+			_draw_gate_vision()
 		_:
 			_draw_unlocked_padlock()
 
@@ -155,3 +161,50 @@ func _draw_time_paradox() -> void:
 		Vector2(cx + 6.5, bot_y - 2.0),
 		Vector2(cx - 6.5, bot_y - 2.0),
 	]), Color(PARADOX_ACCENT.r, PARADOX_ACCENT.g, PARADOX_ACCENT.b, 0.85))
+
+
+func _draw_gate_debuff() -> void:
+	var cx := size.x * 0.5
+	var cy := size.y * 0.5
+	var col := Color("#d89bff") if _hovered else Color("#b66ef0")
+	var pts := PackedVector2Array([
+		Vector2(cx, cy - 11.5),
+		Vector2(cx + 10.0, cy),
+		Vector2(cx, cy + 11.5),
+		Vector2(cx - 10.0, cy),
+		Vector2(cx, cy - 11.5),
+	])
+	draw_polyline(pts, col, 2.0, true)
+	draw_line(Vector2(cx - 4.5, cy - 4.5), Vector2(cx + 4.5, cy + 4.5), col, 2.0, true)
+	draw_line(Vector2(cx + 4.5, cy - 4.5), Vector2(cx - 4.5, cy + 4.5), col, 2.0, true)
+
+
+func _draw_gate_strength() -> void:
+	var cx := size.x * 0.5
+	var cy := size.y * 0.5
+	var col := Color("#ff8a7a") if _hovered else Color("#e35748")
+	draw_line(Vector2(cx - 9.0, cy + 9.0), Vector2(cx + 9.0, cy - 9.0), col, 2.4, true)
+	draw_line(Vector2(cx - 9.0, cy - 9.0), Vector2(cx + 9.0, cy + 9.0), col, 2.4, true)
+	draw_circle(Vector2(cx, cy), 3.0, Color("#f7d49c"))
+
+
+func _draw_gate_vision() -> void:
+	var cx := size.x * 0.5
+	var cy := size.y * 0.5
+	var col := Color("#a8c4db") if _hovered else Color("#7392ad")
+	var top := PackedVector2Array([
+		Vector2(cx - 11.5, cy),
+		Vector2(cx - 5.0, cy - 6.5),
+		Vector2(cx + 5.0, cy - 6.5),
+		Vector2(cx + 11.5, cy),
+	])
+	var bot := PackedVector2Array([
+		Vector2(cx - 11.5, cy),
+		Vector2(cx - 5.0, cy + 6.5),
+		Vector2(cx + 5.0, cy + 6.5),
+		Vector2(cx + 11.5, cy),
+	])
+	draw_polyline(top, col, 1.9, true)
+	draw_polyline(bot, col, 1.9, true)
+	draw_circle(Vector2(cx, cy), 2.8, col)
+	draw_line(Vector2(cx - 10.0, cy + 9.0), Vector2(cx + 10.0, cy - 9.0), Color("#e35748"), 2.2, true)

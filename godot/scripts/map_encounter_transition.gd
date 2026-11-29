@@ -2,192 +2,167 @@ extends Control
 
 signal finished
 
-const COLLISION_OVERLAP_SECONDS := 0.28
-const BANNER_HOLD_SECONDS := 0.60
-const BANNER_TEXT := "전투!"
+const TOTAL_DURATION_SECONDS := 0.26
+const FLASH_PEAK_T := 0.26
 
-const TEXT_COLOR := Color("#fff8df")
-const BORDER_COLOR := Color("#ffe0a0")
-const BACKGROUND_COLOR := Color("#9d241d")
-const DARK_SHADOW_COLOR := Color(44.0 / 255.0, 12.0 / 255.0, 10.0 / 255.0, 0.78)
-const GLOW_SHADOW_COLOR := Color(255.0 / 255.0, 125.0 / 255.0, 74.0 / 255.0, 0.8)
+const CORE_COLOR := Color("#fff5dc")
+const SLASH_CRIMSON := Color("#d93b32")
+const RING_GOLD := Color("#e5c27b")
+const VIGNETTE_COLOR := Color(0.06, 0.02, 0.025, 1.0)
 
 var _anchor_point := Vector2.ZERO
 var _anchor_provider: Callable
-var _visual_scale := 1.0
-var _timer: Timer
-var _label: Label
-var _content_panel: PanelContainer
-var _ring_panel: Panel
-var _glow_panel: Panel
-var _phase := 0
+var _tile_size := 64.0
+var _elapsed := 0.0
 var _playing := false
 var _finished_emitted := false
 var shown_at_usec := -1
 var finished_at_usec := -1
-var _phase_deadline_usec := -1
 
 
 func configure(anchor_point: Vector2, visual_scale: float = 1.0, anchor_provider: Callable = Callable()) -> void:
 	_anchor_point = anchor_point
 	_anchor_provider = anchor_provider
-	_visual_scale = maxf(0.01, visual_scale)
-	if is_node_ready():
-		_apply_visual_scale()
+	_tile_size = maxf(16.0, visual_scale * 136.0)
+	queue_redraw()
 
 
 func play() -> void:
 	if _playing or _finished_emitted or not is_inside_tree():
 		return
 	_playing = true
-	_phase = 0
-	shown_at_usec = -1
+	_elapsed = 0.0
+	shown_at_usec = Time.get_ticks_usec()
 	finished_at_usec = -1
-	visible = false
-	_phase_deadline_usec = Time.get_ticks_usec() + roundi(COLLISION_OVERLAP_SECONDS * 1_000_000.0)
-	_timer.start(COLLISION_OVERLAP_SECONDS)
+	visible = true
+	_sync_bounds_and_anchor()
+	queue_redraw()
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	z_index = 16
 	visible = false
-	_build_visuals()
-	_timer = Timer.new()
-	_timer.one_shot = true
-	_timer.process_mode = Node.PROCESS_MODE_ALWAYS
-	_timer.ignore_time_scale = true
-	_timer.timeout.connect(_on_phase_timeout)
-	add_child(_timer)
-	_apply_visual_scale()
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_sync_bounds_and_anchor()
+
+
+func _sync_bounds_and_anchor() -> void:
+	var parent_ctrl := get_parent() as Control
+	if parent_ctrl != null:
+		position = Vector2.ZERO
+		size = parent_ctrl.size
+	if _anchor_provider.is_valid():
+		var current = _anchor_provider.call()
+		if current is Rect2 and current.size.x > 0.0:
+			_anchor_point = current.get_center()
+			_tile_size = maxf(16.0, current.size.x)
 
 
 func _process(_delta: float) -> void:
-	if not _anchor_provider.is_valid():
+	if not _playing:
 		return
-	var current = _anchor_provider.call()
-	if not current is Rect2 or current.size.x <= 0.0:
+	_sync_bounds_and_anchor()
+	_elapsed = float(Time.get_ticks_usec() - shown_at_usec) / 1_000_000.0
+	if _elapsed >= TOTAL_DURATION_SECONDS:
+		_playing = false
+		finished_at_usec = Time.get_ticks_usec()
+		visible = false
+		if not _finished_emitted:
+			_finished_emitted = true
+			finished.emit()
+		queue_free()
 		return
-	_anchor_point = current.get_center()
-	var next_scale := maxf(0.01, current.size.x / 136.0)
-	if not is_equal_approx(next_scale, _visual_scale):
-		_visual_scale = next_scale
-		_apply_visual_scale()
-	else:
-		position = _anchor_point - size * 0.5
+	queue_redraw()
 
 
-func _exit_tree() -> void:
-	if is_instance_valid(_timer):
-		_timer.stop()
-
-
-func _build_visuals() -> void:
-	_glow_panel = Panel.new()
-	_glow_panel.name = "Glow"
-	_glow_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_glow_panel)
-
-	_ring_panel = Panel.new()
-	_ring_panel.name = "DarkShadowRing"
-	_ring_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_ring_panel)
-
-	_content_panel = PanelContainer.new()
-	_content_panel.name = "Banner"
-	_content_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_content_panel)
-
-	_label = Label.new()
-	_label.text = BANNER_TEXT
-	_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_content_panel.add_child(_label)
-	_content_panel.minimum_size_changed.connect(_layout_visuals)
-
-
-func _apply_visual_scale() -> void:
-	if not is_instance_valid(_label) or not is_instance_valid(_content_panel):
+func _draw() -> void:
+	if not _playing:
 		return
+	var t := clampf(_elapsed / TOTAL_DURATION_SECONDS, 0.0, 1.0)
+	var ease_out := 1.0 - pow(1.0 - t, 3.0)
+	var fade_out := clampf(1.0 - maxf(0.0, (t - 0.30) / 0.70), 0.0, 1.0)
+	var center := _anchor_point
+	var ts := _tile_size
 
-	var scale := _visual_scale
-	var base_font: Font
-	base_font = preload("res://assets/fonts/PretendardVariable.woff2")
-	var font := FontVariation.new()
-	font.base_font = base_font
-	font.spacing_glyph = roundi(34.0 * 0.08 * scale)
-	_label.add_theme_font_override("font", font)
-	_label.add_theme_font_size_override("font_size", maxi(1, roundi(34.0 * scale)))
-	_label.add_theme_color_override("font_color", TEXT_COLOR)
+	# 1. Subtle dark-crimson vignette bands along viewport edges (tactile hit without full blackout).
+	var vig_strength := sin(minf(t / 0.55, 1.0) * PI * 0.5) * (1.0 - t * 0.55)
+	if size.x > 1.0 and size.y > 1.0 and vig_strength > 0.005:
+		var band_y := size.y * 0.14
+		var band_x := size.x * 0.08
+		var edge_a := 0.36 * vig_strength
+		var mid_a := 0.14 * vig_strength
+		var c_edge := Color(VIGNETTE_COLOR.r, VIGNETTE_COLOR.g, VIGNETTE_COLOR.b, edge_a)
+		var c_mid := Color(VIGNETTE_COLOR.r, VIGNETTE_COLOR.g, VIGNETTE_COLOR.b, mid_a)
+		draw_rect(Rect2(0.0, 0.0, size.x, band_y * 0.45), c_edge)
+		draw_rect(Rect2(0.0, band_y * 0.45, size.x, band_y * 0.55), c_mid)
+		draw_rect(Rect2(0.0, size.y - band_y * 0.45, size.x, band_y * 0.45), c_edge)
+		draw_rect(Rect2(0.0, size.y - band_y, size.x, band_y * 0.55), c_mid)
+		draw_rect(Rect2(0.0, band_y, band_x * 0.5, size.y - band_y * 2.0), c_mid)
+		draw_rect(Rect2(size.x - band_x * 0.5, band_y, band_x * 0.5, size.y - band_y * 2.0), c_mid)
 
-	var content_style := StyleBoxFlat.new()
-	content_style.bg_color = BACKGROUND_COLOR
-	content_style.border_color = BORDER_COLOR
-	content_style.set_border_width_all(maxi(1, roundi(3.0 * scale)))
-	content_style.set_corner_radius_all(maxi(0, roundi(7.0 * scale)))
-	content_style.content_margin_left = 22.0 * scale
-	content_style.content_margin_right = 22.0 * scale
-	content_style.content_margin_top = 12.0 * scale
-	content_style.content_margin_bottom = 12.0 * scale
-	_content_panel.add_theme_stylebox_override("panel", content_style)
+	# 2. Brief crimson tile flash on initial collision (0..0.45).
+	var flash_a := clampf(1.0 - t / 0.45, 0.0, 1.0)
+	if flash_a > 0.01:
+		var half := ts * (0.50 + 0.06 * ease_out)
+		var tile_rect := Rect2(center - Vector2(half, half), Vector2(half * 2.0, half * 2.0))
+		draw_rect(tile_rect, Color(SLASH_CRIMSON.r, SLASH_CRIMSON.g, SLASH_CRIMSON.b, 0.34 * flash_a))
+		draw_rect(tile_rect, Color(CORE_COLOR.r, CORE_COLOR.g, CORE_COLOR.b, 0.85 * flash_a), false, maxf(1.5, ts * 0.03))
 
-	var ring_style := StyleBoxFlat.new()
-	ring_style.bg_color = DARK_SHADOW_COLOR
-	ring_style.set_border_width_all(0)
-	ring_style.set_corner_radius_all(maxi(0, roundi(11.0 * scale)))
-	_ring_panel.add_theme_stylebox_override("panel", ring_style)
+	# 3. Crisp expanding rotated diamond shockwave around the encounter tile.
+	var ring_r := ts * (0.42 + 0.88 * ease_out)
+	var ring_a := pow(1.0 - t, 1.35)
+	if ring_a > 0.01:
+		var pts := PackedVector2Array([
+			center + Vector2(0.0, -ring_r),
+			center + Vector2(ring_r, 0.0),
+			center + Vector2(0.0, ring_r),
+			center + Vector2(-ring_r, 0.0),
+			center + Vector2(0.0, -ring_r),
+		])
+		draw_polyline(pts, Color(SLASH_CRIMSON.r, SLASH_CRIMSON.g, SLASH_CRIMSON.b, 0.55 * ring_a), maxf(2.0, ts * 0.055), true)
+		draw_polyline(pts, Color(RING_GOLD.r, RING_GOLD.g, RING_GOLD.b, 0.90 * ring_a), maxf(1.2, ts * 0.025), true)
 
-	var glow_style := StyleBoxFlat.new()
-	glow_style.bg_color = BACKGROUND_COLOR
-	glow_style.set_border_width_all(0)
-	glow_style.set_corner_radius_all(maxi(0, roundi(7.0 * scale)))
-	glow_style.shadow_color = GLOW_SHADOW_COLOR
-	glow_style.shadow_size = maxi(0, roundi(28.0 * scale))
-	_glow_panel.add_theme_stylebox_override("panel", glow_style)
+	# 4. Razor-sharp crossed clash blades (tapered diamond-slashes — no rounded UI box, no text).
+	var slash_grow := clampf(t / FLASH_PEAK_T, 0.0, 1.0)
+	var slash_len := ts * (0.28 + 0.78 * (1.0 - pow(1.0 - slash_grow, 3.0)))
+	var slash_w := ts * 0.095 * (1.0 - 0.65 * t)
+	if fade_out > 0.01 and slash_w > 0.4:
+		var outer_col := Color(SLASH_CRIMSON.r, SLASH_CRIMSON.g, SLASH_CRIMSON.b, 0.92 * fade_out)
+		var core_col := Color(CORE_COLOR.r, CORE_COLOR.g, CORE_COLOR.b, 0.96 * fade_out)
+		# Primary diagonal slash (NW -> SE)
+		_draw_tapered_slash(center, Vector2(0.76, 0.65).normalized(), slash_len, slash_w * 1.45, outer_col)
+		_draw_tapered_slash(center, Vector2(0.76, 0.65).normalized(), slash_len * 0.92, slash_w * 0.62, core_col)
+		# Secondary counter-slash (NE -> SW, slightly staggered by 0.08t)
+		var s2_t := clampf((t - 0.06) / FLASH_PEAK_T, 0.0, 1.0)
+		if s2_t > 0.0:
+			var s2_len := ts * (0.22 + 0.64 * (1.0 - pow(1.0 - s2_t, 3.0)))
+			_draw_tapered_slash(center, Vector2(-0.72, 0.69).normalized(), s2_len, slash_w * 1.25, outer_col)
+			_draw_tapered_slash(center, Vector2(-0.72, 0.69).normalized(), s2_len * 0.90, slash_w * 0.52, core_col)
 
-	_layout_visuals()
+	# 5. Four crisp flying spark embers radiating outward along the clash diagonals.
+	if fade_out > 0.02:
+		var spark_dirs: Array[Vector2] = [
+			Vector2(-0.85, -0.52),
+			Vector2(0.88, -0.47),
+			Vector2(0.80, 0.60),
+			Vector2(-0.78, 0.63),
+		]
+		for i in range(spark_dirs.size()):
+			var dir := spark_dirs[i].normalized()
+			var dist := ts * (0.24 + (0.68 + 0.14 * float(i % 2)) * ease_out)
+			var tail := ts * (0.14 * (1.0 - t * 0.6))
+			var head_p := center + dir * dist
+			var tail_p := center + dir * maxf(0.0, dist - tail)
+			draw_line(tail_p, head_p, Color(RING_GOLD.r, RING_GOLD.g, RING_GOLD.b, 0.88 * fade_out), maxf(1.5, ts * 0.03), true)
 
 
-func _layout_visuals() -> void:
-	if not is_instance_valid(_content_panel):
-		return
-	var scale := _visual_scale
-	_content_panel.reset_size()
-	var content_size := _content_panel.get_combined_minimum_size()
-	var ring_inset := 4.0 * scale
-	var root_size := content_size + Vector2.ONE * (ring_inset * 2.0)
-	size = root_size
-	custom_minimum_size = root_size
-	_glow_panel.position = Vector2.ONE * ring_inset
-	_glow_panel.size = content_size
-	_ring_panel.position = Vector2.ZERO
-	_ring_panel.size = root_size
-	_content_panel.position = Vector2.ONE * ring_inset
-	_content_panel.size = content_size
-	position = _anchor_point - root_size * 0.5
-
-
-func _on_phase_timeout() -> void:
-	var remaining_usec := _phase_deadline_usec - Time.get_ticks_usec()
-	if remaining_usec > 0:
-		_timer.start(float(remaining_usec) / 1_000_000.0)
-		return
-
-	if _phase == 0:
-		_phase = 1
-		shown_at_usec = Time.get_ticks_usec()
-		visible = true
-		_phase_deadline_usec = shown_at_usec + roundi(BANNER_HOLD_SECONDS * 1_000_000.0)
-		_timer.start(BANNER_HOLD_SECONDS)
-		return
-
-	_phase = 2
-	finished_at_usec = Time.get_ticks_usec()
-	_timer.stop()
-	_playing = false
-	if _finished_emitted:
-		return
-	_finished_emitted = true
-	finished.emit()
-	queue_free()
+func _draw_tapered_slash(center: Vector2, axis: Vector2, half_len: float, half_width: float, color: Color) -> void:
+	var perp := Vector2(-axis.y, axis.x)
+	var poly := PackedVector2Array([
+		center - axis * half_len,
+		center + perp * half_width,
+		center + axis * half_len,
+		center - perp * half_width,
+	])
+	draw_colored_polygon(poly, color)

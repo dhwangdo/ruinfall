@@ -11,10 +11,10 @@ const TRANSMUTER_TEXTURE = preload("res://assets/terrain/dcss/ru.png")
 const PORTAL_TEXTURE = preload("res://assets/terrain/dcss/zig_portal.png")
 const PARTIAL_HEAL_TEXTURE = preload("res://assets/terrain/dcss/blue_fountain.png")
 const HEAL_TEXTURE = preload("res://assets/terrain/dcss/sparkling_fountain2.png")
-const HEALING_SANCTUARY_TEXTURE = preload("res://assets/terrain/dcss/elyvilon.png")
 const WAYFINDER_TEXTURE = preload("res://assets/terrain/dcss/hepliaklqana.png")
 const DEMOLITION_SITE_TEXTURE = preload("res://assets/terrain/dcss/kikubaaqudgha.png")
 const TIME_ROOM_GATE_TEXTURE = preload("res://assets/terrain/dcss/cheibriados.png")
+const GATE_TEXTURE = preload("res://assets/terrain/dcss/runed_clear_door.png")
 const ROOM_TEXTURES := {
 	"stickerAltar": ALTAR_TEXTURE,
 	"cardTransmuter": TRANSMUTER_TEXTURE,
@@ -23,7 +23,6 @@ const ROOM_TEXTURES := {
 	"timeReturnPortal": PORTAL_TEXTURE,
 	"partialHeal": PARTIAL_HEAL_TEXTURE,
 	"heal": HEAL_TEXTURE,
-	"healingSanctuary": HEALING_SANCTUARY_TEXTURE,
 	"wayfinder": WAYFINDER_TEXTURE,
 	"demolitionSite": DEMOLITION_SITE_TEXTURE,
 	"timeRoomGate": TIME_ROOM_GATE_TEXTURE,
@@ -41,7 +40,6 @@ const ROOM_BADGES := {
 	"stickerAltar": "제단",
 	"tinkerer": "땜장이",
 	"cardTransmuter": "변환기",
-	"healingSanctuary": "치유소",
 	"wayfinder": "길잡이",
 	"demolitionSite": "파괴소",
 	"timeRoomGate": "시간의 방 관문",
@@ -77,6 +75,7 @@ const MINIMAP_ITEM := Color("#40b8e8")
 const MINIMAP_ENEMY := Color("#e84545")
 const MINIMAP_REMEMBERED_ENEMY := Color("#8a3535")
 const MINIMAP_SPECIAL := Color("#2ec9db")
+const MINIMAP_GATE := Color("#e5a83b")
 
 const GOLD_PILE_SHAPES := [
 	{"stacks": [{"x": 14.0, "base": 26.0, "coins": 2}], "loose": [{"x": 25.0, "y": 29.0, "angle": -18.0}, {"x": 32.0, "y": 25.0, "angle": 25.0}], "offset_y": -5.0},
@@ -181,7 +180,7 @@ static func set_gold_pile_atlas(tex: ImageTexture) -> void:
 
 
 static func gold_pile_tier(amount: int) -> int:
-	return 0 if amount <= 4 else 1 if amount <= 8 else 2 if amount <= 13 else 3 if amount <= 19 else 4
+	return 0 if amount <= 12 else 1 if amount <= 22 else 2 if amount <= 36 else 3 if amount <= 55 else 4
 
 
 static func draw_gold_pile(canvas: CanvasItem, art_rect: Rect2, amount: int) -> void:
@@ -460,6 +459,11 @@ static func draw_safe_area_padlock(canvas: CanvasItem, rect: Rect2, color: Color
 	PadlockGlyphArt.draw(canvas, box, color, 1.0)
 
 
+static func draw_sealed_gate(canvas: CanvasItem, rect: Rect2, visible: bool) -> void:
+	var modulate := Color.WHITE if visible else Color(0.54, 0.56, 0.60, 1.0)
+	canvas.draw_texture_rect(GATE_TEXTURE, rect, false, modulate)
+
+
 static func minimap_color(room_type: String) -> Color:
 	match room_type:
 		"empty", "safeEntry", "safeArea", "vaultInterior":
@@ -472,7 +476,7 @@ static func minimap_color(room_type: String) -> Color:
 			return MINIMAP_VAULT
 		"portal", "safePortal", "timeReturnPortal", "timeRoomGate":
 			return MINIMAP_PORTAL
-		"heal", "partialHeal", "healingSanctuary", "recoveryShrine", "vitalityShrine":
+		"heal", "partialHeal", "recoveryShrine", "vitalityShrine":
 			return MINIMAP_RECOVERY
 		"blessing":
 			return MINIMAP_BLESSING

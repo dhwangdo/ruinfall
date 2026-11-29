@@ -118,7 +118,7 @@ func _initialize() -> void:
 		before = after
 	var modified := Setup.prepare_encounter(Catalog.create_encounter(25, rng), 1)
 	after = Rules.end_turn(state(modified.encounter))
-	assert(after.enemies[1].hp == 4 and after.enemies[1].strength == 0)
+	assert(after.enemies[1].hp == 3 and after.enemies[1].strength == 0)
 
 	# Removing one member of a pair pool must not leave invalid indexes or weighted stale pairs.
 	assert(Catalog.REGION_ONE_PAIR_IDS.size() == 12)

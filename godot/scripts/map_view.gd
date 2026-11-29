@@ -2,6 +2,10 @@ extends Control
 class_name PortMapView
 
 const MapRules = preload("res://scripts/map_rules.gd")
+const MapGateRules = preload("res://scripts/map_gate_rules.gd")
+const NonmodalRules = preload("res://scripts/nonmodal_terrain_rules.gd")
+const StickerServices = preload("res://scripts/sticker_services.gd")
+const CurrencyGlyphArt = preload("res://scripts/currency_glyph_art.gd")
 const TileAppearance = preload("res://scripts/map_tile_appearance.gd")
 const VoidTileArt = preload("res://scripts/void_tile_art.gd")
 const EnemyCatalog = preload("res://scripts/enemy_catalog.gd")
@@ -58,6 +62,8 @@ signal deck_vault_preview_requested(position: Vector2i, anchor_global_rect: Rect
 signal deck_vault_preview_clear_requested
 signal floor_card_hover_requested(anchor_global_rect: Rect2, card: Dictionary)
 signal floor_card_hover_clear_requested
+signal gate_hover_requested(anchor_global_rect: Rect2, gate: Dictionary)
+signal gate_hover_clear_requested
 
 const VAULT_COLOR := DeckIconArt.DECK_COLOR
 
@@ -99,6 +105,7 @@ var ping_label := ""
 var camera_center := Vector2(106.5, 0.5)
 var tile_size := MAP_TILE_SIZE_DEFAULT
 var gold_popup_text := ""
+var gold_popup_amount := 0
 var gold_popup_remaining := 0.0
 var ping_flash_time := 0.0
 var _mouse_down := false
@@ -109,6 +116,21 @@ var _ignore_touch_mouse_release := false
 var _last_ping_arrow_click_msec := 0
 var _hovered_deck_vault_position := Vector2i(-1, -1)
 var _hovered_floor_card_position := Vector2i(-1, -1)
+var _hovered_gate_position := Vector2i(-1, -1)
+var _hovered_nonmodal_tile := Vector2i(-1, -1)
+var nonmodal_evals: Dictionary = {}
+var _nonmodal_lit_slots: Dictionary = {}
+var _nonmodal_preview_cards: Dictionary = {}
+var _transmuter_live_previews: Dictionary = {}
+var _transmuter_preview_elapsed := 0.0
+var _transmuter_rng: RandomNumberGenerator = null
+var _nonmodal_anim_time := 0.0
+var _nonmodal_flash_remaining := 0.0
+var _nonmodal_flash_positions: Array[Vector2i] = []
+var _lit_altar_draws: Array[Dictionary] = []
+var _preview_card_draws: Array[Dictionary] = []
+var _preview_card_layer: Node2D
+static var _price_badge_font: Font = null
 static var _enemy_name_cache: Dictionary = {}
 static var _enemy_tile_cache: Dictionary = {}
 var _enemy_sprite_draws: Array[Dictionary] = []
@@ -118,6 +140,7 @@ var _enemy_floor_draws: Array[Dictionary] = []
 var _vault_icon_draws: Array[Dictionary] = []
 var _terrain_icon_draws: Array[Dictionary] = []
 var _tinkerer_icon_draws: Array[Dictionary] = []
+var _gate_icon_draws: Array[Dictionary] = []
 var _gold_pile_draws: Array[Dictionary] = []
 var _gold_sprite_layer: Node2D
 var _gold_bake_viewport: SubViewport
@@ -244,6 +267,10 @@ func _ready() -> void:
 	_future_vault_layer.material = DeckIconArt.future_material()
 	_future_vault_layer.draw.connect(_draw_future_vault_backgrounds)
 	add_child(_future_vault_layer)
+	_preview_card_layer = Node2D.new()
+	_preview_card_layer.name = "MapPreviewCards"
+	_preview_card_layer.draw.connect(_draw_preview_cards)
+	add_child(_preview_card_layer)
 	_enemy_sprite_layer = Node2D.new()
 	_enemy_sprite_layer.name = "EnemyTiles"
 	_enemy_sprite_layer.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -411,10 +438,61 @@ func configure(data: Dictionary, player: Vector2i, defeated: Array, center: Vect
 func show_gold_popup(amount: int) -> void:
 	if amount <= 0:
 		return
-	gold_popup_text = "+$%d" % amount
+	gold_popup_amount = amount
+	gold_popup_text = "+%d" % amount
 	gold_popup_remaining = 1.25
 	set_process(true)
 	queue_redraw()
+
+
+func set_nonmodal_evals(evals: Dictionary) -> void:
+	nonmodal_evals = evals
+	_nonmodal_lit_slots.clear()
+	_nonmodal_preview_cards.clear()
+	var active_transmuters: Dictionary = {}
+	var has_anim := false
+	for raw_tpos in evals.keys():
+		var tpos: Vector2i = raw_tpos
+		var ev: Dictionary = evals[raw_tpos]
+		if bool(ev.get("slots_ok", false)) or bool(ev.get("ready", false)):
+			has_anim = true
+		var lit_map: Dictionary = ev.get("slot_lit", {})
+		for raw_sp in lit_map.keys():
+			if bool(lit_map[raw_sp]):
+				_nonmodal_lit_slots[raw_sp] = true
+		var prev_map: Dictionary = ev.get("slot_preview_cards", {})
+		for raw_sp in prev_map.keys():
+			_nonmodal_preview_cards[raw_sp] = prev_map[raw_sp]
+		var tsrc: Dictionary = ev.get("transmuter_source", {})
+		if not tsrc.is_empty():
+			active_transmuters[tpos] = tsrc
+			has_anim = true
+			if not _transmuter_live_previews.has(tpos) \
+					or int((_transmuter_live_previews[tpos] as Dictionary).get("_src_id", -999)) != int(tsrc.get("id", -1)):
+				if _transmuter_rng == null:
+					_transmuter_rng = RandomNumberGenerator.new()
+					_transmuter_rng.randomize()
+				var rolled := StickerServices.create_transmuter_preview(tsrc, _transmuter_rng)
+				if not rolled.is_empty():
+					rolled["_src_id"] = int(tsrc.get("id", -1))
+					_transmuter_live_previews[tpos] = rolled
+	for raw_old in _transmuter_live_previews.keys().duplicate():
+		if not active_transmuters.has(raw_old):
+			_transmuter_live_previews.erase(raw_old)
+	if has_anim or not _nonmodal_preview_cards.is_empty() or _nonmodal_flash_remaining > 0.0:
+		set_process(true)
+	queue_redraw()
+
+
+func trigger_nonmodal_flash(positions: Array) -> void:
+	_nonmodal_flash_positions.clear()
+	for raw_p in positions:
+		if raw_p is Vector2i:
+			_nonmodal_flash_positions.append(raw_p as Vector2i)
+	if not _nonmodal_flash_positions.is_empty():
+		_nonmodal_flash_remaining = 0.42
+		set_process(true)
+		queue_redraw()
 
 
 func set_ping(position: Vector2i, label: String) -> void:
@@ -432,6 +510,7 @@ func _draw() -> void:
 		_future_vault_layer.queue_redraw()
 	_terrain_icon_draws.clear()
 	_tinkerer_icon_draws.clear()
+	_gate_icon_draws.clear()
 	_gold_pile_draws.clear()
 	_deck_backdrop_draws.clear()
 	_deck_hover_targets.clear()
@@ -642,6 +721,24 @@ func _draw() -> void:
 		elif tile_size >= 38.0 and ROOM_BADGES.has(rt):
 			_draw_room_badge(_cell_rect(pos), str(ROOM_BADGES[rt]))
 
+	# Sparse closed gates.
+	var gates: Dictionary = map_data.get("gates", {})
+	for raw_gate_pos in gates.keys():
+		if not (raw_gate_pos is Vector2i):
+			continue
+		var gate_pos: Vector2i = raw_gate_pos
+		if gate_pos.x < first_x or gate_pos.x > last_x or gate_pos.y < first_y or gate_pos.y > last_y:
+			continue
+		if not debug_mode and not seen.has(gate_pos):
+			continue
+		if not MapRules.is_closed_gate_tile(map_data, gate_pos):
+			continue
+		var gate_vis := true if debug_mode else visible_now.has(gate_pos)
+		_gate_icon_draws.append({
+			"rect": _snapped_cell_rect(gate_pos),
+			"visible": gate_vis,
+		})
+
 	# Player sprite.
 	if player_position.x >= first_x and player_position.x <= last_x \
 		and player_position.y >= first_y and player_position.y <= last_y:
@@ -650,7 +747,31 @@ func _draw() -> void:
 			"texture": PlayerTileArt.texture_for(player_avatar),
 		}
 
+	# Queue S1 inner-groove channels on all visible non-modal altar slots (faint gray when unlit, warm gold when lit).
+	_lit_altar_draws.clear()
+	var service_slots: Dictionary = map_data.get("service_slot_tiles", {})
+	for raw_sp in service_slots.keys():
+		if not (raw_sp is Vector2i):
+			continue
+		var sp: Vector2i = raw_sp
+		if sp.x < first_x or sp.x > last_x or sp.y < first_y or sp.y > last_y:
+			continue
+		if not debug_mode and not seen.has(sp):
+			continue
+		var tpos := NonmodalRules.terrain_for_tile(map_data, sp)
+		if tpos.x < 0:
+			continue
+		var is_lit := _nonmodal_lit_slots.has(sp)
+		var slot_vis := true if debug_mode else (visible_now.has(sp) or sp == player_position)
+		_lit_altar_draws.append({
+			"pos": sp,
+			"lit": is_lit,
+			"mod": Color.WHITE if slot_vis else Color(0.55, 0.56, 0.60, 1.0),
+		})
+	_preview_card_draws.clear()
+
 	# Sparse floor cards, decks, consumables, and gold piles.
+	var drawn_preview_slots: Dictionary = {}
 	for raw_pos in floor_card_positions.keys():
 		var pos: Vector2i = raw_pos
 		if pos.x < first_x or pos.x > last_x or pos.y < first_y or pos.y > last_y:
@@ -659,7 +780,28 @@ func _draw() -> void:
 			continue
 		if pos != player_position and (visible_enemy_cells.has(pos) or remembered_enemy_cells.has(pos)):
 			continue
-		_draw_card_drop(_cell_rect(pos), floor_card_positions[pos])
+		var tpos := NonmodalRules.terrain_for_tile(map_data, pos)
+		if tpos.x >= 0 and _transmuter_live_previews.has(tpos) and pos == tpos + Vector2i(0, 1):
+			_preview_card_draws.append({"rect": _cell_rect(pos), "card": _transmuter_live_previews[tpos]})
+			drawn_preview_slots[pos] = true
+		elif _nonmodal_preview_cards.has(pos):
+			_preview_card_draws.append({"rect": _cell_rect(pos), "card": _nonmodal_preview_cards[pos]})
+			drawn_preview_slots[pos] = true
+		else:
+			_draw_card_drop(_cell_rect(pos), floor_card_positions[pos])
+
+	# Result / extraction preview cards on currently empty altar slots (blinking via _preview_card_layer).
+	for raw_sp in _nonmodal_preview_cards.keys():
+		var sp: Vector2i = raw_sp
+		if drawn_preview_slots.has(sp) or floor_card_positions.has(sp):
+			continue
+		if sp.x < first_x or sp.x > last_x or sp.y < first_y or sp.y > last_y:
+			continue
+		if not debug_mode and not seen.has(sp):
+			continue
+		_preview_card_draws.append({"rect": _cell_rect(sp), "card": _nonmodal_preview_cards[sp]})
+	if is_instance_valid(_preview_card_layer):
+		_preview_card_layer.queue_redraw()
 
 	for raw_pos in floor_deck_positions.keys():
 		var pos: Vector2i = raw_pos
@@ -727,20 +869,37 @@ func _queue_enemy_floor_slab(pos: Vector2i, cell_vis: bool, walkable_cells: Dict
 	var p_w := pos + Vector2i(-1, 0)
 	if not walkable_cells.has(p_n) and not chasm_cells.has(p_n):
 		wall_mask |= 1
+	elif MapRules.is_safe_area_tile(map_data, p_n):
+		wall_mask |= 16
 	if not walkable_cells.has(p_e) and not chasm_cells.has(p_e):
 		wall_mask |= 2
+	elif MapRules.is_safe_area_tile(map_data, p_e):
+		wall_mask |= 32
 	if not walkable_cells.has(p_s) and not chasm_cells.has(p_s):
 		wall_mask |= 4
+	elif MapRules.is_safe_area_tile(map_data, p_s):
+		wall_mask |= 64
 	if not walkable_cells.has(p_w) and not chasm_cells.has(p_w):
 		wall_mask |= 8
+	elif MapRules.is_safe_area_tile(map_data, p_w):
+		wall_mask |= 128
 	var mod := Color.WHITE if (cell_vis or pos == player_position) else Color(0.46, 0.47, 0.50, 1.0)
 	_enemy_floor_draws.append({"pos": pos, "reg": reg, "wall_mask": wall_mask, "mod": mod})
 
 
 func _draw_enemy_floors() -> void:
+	var tile_px := float(VoidTileArt.TILE_PX)
+	if not _lit_altar_draws.is_empty():
+		var lit_tex := VoidTileArt.get_service_groove_texture(true)
+		var unlit_tex := VoidTileArt.get_service_groove_texture(false)
+		for item in _lit_altar_draws:
+			var pos: Vector2i = item["pos"]
+			var mod: Color = item["mod"]
+			var tex := lit_tex if bool(item.get("lit", false)) else unlit_tex
+			var dst := Rect2(float(pos.x) * tile_px, float(pos.y) * tile_px, tile_px, tile_px)
+			_enemy_floor_layer.draw_texture_rect(tex, dst, false, mod)
 	if _enemy_floor_draws.is_empty():
 		return
-	var tile_px := float(VoidTileArt.TILE_PX)
 	var slab_src := VoidTileArt.get_special_atlas_rect(0, "enemy_tile")
 	var slab_tex := VoidTileArt.flush_region_atlas(0)
 	for item in _enemy_floor_draws:
@@ -829,6 +988,7 @@ func _ensure_region_topology(region_index: int) -> Dictionary:
 		return _topo_region_built[region_index]
 	var room_types: Dictionary = map_data.get("room_types", {})
 	var choice_altars: Dictionary = map_data.get("choice_altar_tiles", {})
+	var service_slots: Dictionary = map_data.get("service_slot_tiles", {})
 	var safe_entries: Dictionary = map_data.get("safe_area_entries", {})
 	var has_safe := safe_entries.has(region_index)
 	var safe_entry: Vector2i = safe_entries[region_index] if has_safe else Vector2i(-9999, -9999)
@@ -852,7 +1012,7 @@ func _ensure_region_topology(region_index: int) -> Dictionary:
 		var px := pos.x
 		var py := pos.y
 		var iy := py + barrier_h
-		var is_choice := choice_altars.has(pos)
+		var is_choice := choice_altars.has(pos) or service_slots.has(pos)
 		var is_safe := has_safe and px >= safe_entry.x + 1 and px <= safe_entry.x + 3 and absi(py - safe_entry.y) <= 1
 		var kind := 0
 		if is_choice:
@@ -865,15 +1025,23 @@ func _ensure_region_topology(region_index: int) -> Dictionary:
 				kind = 3
 		var wall_mask := 0
 		var idx := iy * width + px
-		if not is_safe and not is_choice:
+		if not is_choice:
 			if iy == 0 or grid[idx - width] == 0:
 				wall_mask |= 1
+			elif not is_safe and has_safe and px >= safe_entry.x + 1 and px <= safe_entry.x + 3 and absi((py - 1) - safe_entry.y) <= 1:
+				wall_mask |= 16
 			if px + 1 >= width or grid[idx + 1] == 0:
 				wall_mask |= 2
+			elif not is_safe and has_safe and (px + 1) >= safe_entry.x + 1 and (px + 1) <= safe_entry.x + 3 and absi(py - safe_entry.y) <= 1:
+				wall_mask |= 32
 			if iy + 1 >= total_h or grid[idx + width] == 0:
 				wall_mask |= 4
+			elif not is_safe and has_safe and px >= safe_entry.x + 1 and px <= safe_entry.x + 3 and absi((py + 1) - safe_entry.y) <= 1:
+				wall_mask |= 64
 			if px == 0 or grid[idx - 1] == 0:
 				wall_mask |= 8
+			elif not is_safe and has_safe and (px - 1) >= safe_entry.x + 1 and (px - 1) <= safe_entry.x + 3 and absi(py - safe_entry.y) <= 1:
+				wall_mask |= 128
 		walk_entries.append([pos, kind, wall_mask])
 
 		# Stamp 8 rock neighbors directly into flat rock_masks_grid (zero dict hash!).
@@ -1038,9 +1206,9 @@ func _draw_region_terrain(region_index: int) -> void:
 			var dst := Rect2(float(pos.x) * tile_px, float(pos.y) * tile_px, tile_px, tile_px)
 			var base_src: Rect2
 			if kind == 1:
-				base_src = VoidTileArt.get_special_atlas_rect(region_index, "choice_altar")
+				base_src = VoidTileArt.get_special_atlas_rect(region_index, "choice_altar", pos)
 			elif kind == 2:
-				base_src = VoidTileArt.get_special_atlas_rect(region_index, "safe_area")
+				base_src = VoidTileArt.get_special_atlas_rect(region_index, "safe_area", pos)
 			elif kind == 3:
 				base_src = VoidTileArt.get_special_atlas_rect(region_index, "pedestal")
 			else:
@@ -1093,9 +1261,9 @@ func _draw_region_terrain(region_index: int) -> void:
 		var dst := Rect2(float(pos.x) * tile_px, float(pos.y) * tile_px, tile_px, tile_px)
 		var base_src: Rect2
 		if kind == 1:
-			base_src = VoidTileArt.get_special_atlas_rect(region_index, "choice_altar")
+			base_src = VoidTileArt.get_special_atlas_rect(region_index, "choice_altar", pos)
 		elif kind == 2:
-			base_src = VoidTileArt.get_special_atlas_rect(region_index, "safe_area")
+			base_src = VoidTileArt.get_special_atlas_rect(region_index, "safe_area", pos)
 		elif kind == 3:
 			base_src = VoidTileArt.get_special_atlas_rect(region_index, "pedestal")
 		else:
@@ -1524,7 +1692,45 @@ func _process(delta: float) -> void:
 		_chasm_star_time += delta
 		if not needs_redraw and is_instance_valid(_chasm_star_layer):
 			_chasm_star_layer.queue_redraw()
-	set_process(in_time_room or has_chasm_stars or gold_popup_remaining > 0.0 or _has_ping() or _motion_is_animating())
+	var has_nonmodal_anim := not _transmuter_live_previews.is_empty() or not _nonmodal_preview_cards.is_empty()
+	if not has_nonmodal_anim:
+		for raw_ev in nonmodal_evals.values():
+			if bool((raw_ev as Dictionary).get("slots_ok", false)) or bool((raw_ev as Dictionary).get("ready", false)):
+				has_nonmodal_anim = true
+				break
+	if has_nonmodal_anim:
+		_nonmodal_anim_time += delta
+		if is_instance_valid(_preview_card_layer):
+			var blink := 0.5 + 0.5 * sin(_nonmodal_anim_time * 4.8)
+			_preview_card_layer.modulate.a = 0.25 + 0.65 * blink
+		if not _transmuter_live_previews.is_empty():
+			_transmuter_preview_elapsed += delta
+			if _transmuter_preview_elapsed >= 0.10:
+				_transmuter_preview_elapsed = 0.0
+				if _transmuter_rng == null:
+					_transmuter_rng = RandomNumberGenerator.new()
+					_transmuter_rng.randomize()
+				for raw_tpos in _transmuter_live_previews.keys():
+					var tpos: Vector2i = raw_tpos
+					var ev: Dictionary = nonmodal_evals.get(tpos, {})
+					var tsrc: Dictionary = ev.get("transmuter_source", {})
+					if not tsrc.is_empty():
+						var prev_card: Dictionary = _transmuter_live_previews[tpos]
+						var next_card := StickerServices.create_transmuter_preview(tsrc, _transmuter_rng, prev_card)
+						if not next_card.is_empty():
+							next_card["_src_id"] = int(tsrc.get("id", -1))
+							_transmuter_live_previews[tpos] = next_card
+				needs_redraw = true
+		if not needs_redraw and is_instance_valid(_overlay_layer):
+			_overlay_layer.queue_redraw()
+	if _nonmodal_flash_remaining > 0.0:
+		_nonmodal_flash_remaining = maxf(0.0, _nonmodal_flash_remaining - delta)
+		if _nonmodal_flash_remaining == 0.0:
+			_nonmodal_flash_positions.clear()
+		if not needs_redraw and is_instance_valid(_overlay_layer):
+			_overlay_layer.queue_redraw()
+	set_process(in_time_room or has_chasm_stars or has_nonmodal_anim or _nonmodal_flash_remaining > 0.0
+		or gold_popup_remaining > 0.0 or _has_ping() or _motion_is_animating())
 	if needs_redraw:
 		queue_redraw()
 
@@ -1595,6 +1801,7 @@ func _ensure_debug_terrain_texture() -> void:
 	var chasms: Dictionary = map_data.get("chasms", {})
 	var room_types: Dictionary = map_data.get("room_types", {})
 	var choice_altars: Dictionary = map_data.get("choice_altar_tiles", {})
+	var service_slots: Dictionary = map_data.get("service_slot_tiles", {})
 	var barrier_h := MapRules.ROCK_BARRIER_HEIGHT
 
 	# Precompute per-region palette bytes to avoid dict/Color lookups inside inner loops.
@@ -1649,7 +1856,7 @@ func _ensure_debug_terrain_texture() -> void:
 				continue
 			var idx := iy * width + px
 			var off := idx * 4
-			if choice_altars.has(pos):
+			if choice_altars.has(pos) or service_slots.has(pos):
 				_debug_terrain_bytes[off] = 16
 				_debug_terrain_bytes[off + 1] = 17
 				_debug_terrain_bytes[off + 2] = 19
@@ -1764,6 +1971,12 @@ func _draw_debug_terrain_fast() -> void:
 		var pos: Vector2i = raw_pos
 		if int(gold_piles[raw_pos]) > 0 and vp.has_point(pos):
 			_debug_terrain_layer.draw_rect(_cell_rect(pos).grow(-tile_size * 0.30), Color("#e5b842"))
+	var debug_gates: Dictionary = map_data.get("gates", {})
+	for raw_gpos in debug_gates.keys():
+		if raw_gpos is Vector2i:
+			var gpos: Vector2i = raw_gpos
+			if MapRules.is_closed_gate_tile(map_data, gpos) and vp.has_point(gpos):
+				_debug_terrain_layer.draw_rect(_cell_rect(gpos).grow(-tile_size * 0.14), TileAppearance.MINIMAP_GATE)
 
 
 func _has_ping() -> bool:
@@ -1840,15 +2053,115 @@ func _draw_overlay_markers() -> void:
 			_draw_ping_tile(_overlay_layer, ping_rect)
 	if _has_ping() and _ping_center_is_offscreen():
 		_draw_ping_arrow(_overlay_layer)
-	if gold_popup_remaining > 0.0:
+	if gold_popup_remaining > 0.0 and gold_popup_amount > 0:
 		var elapsed := 1.25 - gold_popup_remaining
 		var player_rect := _cell_rect(player_position)
 		var visual_top := _player_visual_rect(player_rect).position.y
-		var baseline := minf(player_rect.position.y, visual_top) - elapsed * 16.0
-		var popup_color := Color("#f0c646")
-		popup_color.a = clampf(gold_popup_remaining / 0.35, 0.0, 1.0)
-		_overlay_layer.draw_string(ThemeDB.fallback_font, Vector2(player_rect.get_center().x - 36.0, baseline),
-			gold_popup_text, HORIZONTAL_ALIGNMENT_CENTER, 72.0, 18, popup_color)
+		var alpha := clampf(gold_popup_remaining / 0.35, 0.0, 1.0)
+		var bottom_y := minf(player_rect.position.y, visual_top) - 4.0 - elapsed * 16.0
+		CurrencyGlyphArt.draw_pickup_popup(_overlay_layer, player_rect.get_center().x, bottom_y, gold_popup_amount, alpha)
+	_draw_nonmodal_overlay_effects(_overlay_layer)
+
+
+static func _get_price_badge_font() -> Font:
+	if _price_badge_font == null:
+		var fv := FontVariation.new()
+		fv.base_font = WEB_MAP_FONT
+		fv.variation_opentype = {
+			TextServerManager.get_primary_interface().name_to_tag("wght"): 700.0
+		}
+		_price_badge_font = fv
+	return _price_badge_font
+
+
+func _draw_preview_cards() -> void:
+	for item in _preview_card_draws:
+		_draw_card_drop_on(_preview_card_layer, item["rect"], item["card"])
+
+
+func _draw_nonmodal_overlay_effects(canvas: CanvasItem) -> void:
+	var seen: Dictionary = map_data.get("seen", {})
+	var vp_rect := Rect2(Vector2.ZERO, size).grow(tile_size * 2.0)
+	var star_palette: Array[Color] = [
+		Color("#ffe27a"), # warm gold
+		Color("#8ce6ff"), # sky cyan
+		Color("#ff9eb8"), # soft rose
+		Color("#cca8ff"), # lavender
+		Color("#9effc8"), # pale mint
+		Color("#ffffff"), # pure starlight
+	]
+
+	for raw_tpos in nonmodal_evals.keys():
+		var tpos: Vector2i = raw_tpos
+		var ev: Dictionary = nonmodal_evals[raw_tpos]
+		var slots_ok := bool(ev.get("slots_ok", false))
+		var ready := bool(ev.get("ready", false))
+		if not slots_ok and not ready:
+			continue
+		if not debug_mode and not seen.has(tpos):
+			continue
+		var rect := _cell_rect(tpos)
+		if not vp_rect.intersects(rect):
+			continue
+
+		# 1. Tiny pinpoint multicolored stars rising from ALL 4 terrains whenever slot conditions are satisfied (including tinkerer!).
+		if slots_ok:
+			var standing := player_position == tpos
+			var star_count := 10 if standing else 8
+			for i in range(star_count):
+				var phase := fmod(_nonmodal_anim_time * (0.72 + 0.07 * float(i % 3)) + float(i) / float(star_count), 1.0)
+				var col: Color = star_palette[i % star_palette.size()]
+				var sx := rect.position.x + rect.size.x * (0.14 + 0.72 * fmod(float(i) * 0.41 + 0.11, 1.0)) \
+					+ sin(_nonmodal_anim_time * 2.4 + float(i) * 2.1) * (tile_size * 0.045)
+				var sy := rect.end.y - rect.size.y * (0.08 + 1.08 * phase)
+				var twinkle := 0.65 + 0.35 * sin(_nonmodal_anim_time * 9.0 + float(i) * 3.7)
+				var sa := sin(phase * PI) * twinkle * (1.0 if standing else 0.88)
+				var r_dot := clampf(tile_size * 0.022, 1.2, 2.2)
+				canvas.draw_circle(Vector2(sx, sy), r_dot * 1.9, Color(col.r, col.g, col.b, sa * 0.28))
+				canvas.draw_circle(Vector2(sx, sy), r_dot, Color(col.r, col.g, col.b, sa))
+				canvas.draw_circle(Vector2(sx, sy), maxf(0.7, r_dot * 0.48), Color(1.0, 1.0, 1.0, sa * 0.9))
+
+		# 2. Minimal orange-bordered price tooltip ("40 [C1] ?") directly ABOVE the terrain ONLY while hovering it with slots_ok.
+		var price := int(ev.get("price", 0))
+		if slots_ok and price > 0 and _hovered_nonmodal_tile == tpos:
+			var gold_ok := bool(ev.get("gold_ok", true))
+			var font := _get_price_badge_font()
+			var font_sz := 21
+			var price_text := "%d" % price
+			var q_text := " ?"
+			var text_sz := font.get_string_size(price_text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_sz)
+			var q_sz := font.get_string_size(q_text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_sz)
+			var icon_sz := 23.0
+			var gap := 5.0
+			var pad_x := 14.0
+			var badge_w := pad_x * 2.0 + text_sz.x + gap + icon_sz + q_sz.x
+			var badge_h := 38.0
+			var bx := roundf(rect.get_center().x - badge_w * 0.5)
+			var by := roundf(rect.position.y - badge_h - 8.0)
+			var badge_rect := Rect2(bx, by, badge_w, badge_h)
+			_draw_rounded_backdrop(canvas, badge_rect, 7.0, Color("#141415", 0.96), Color("#d09540"), 2.0)
+			var ascent := font.get_ascent(font_sz)
+			var descent := font.get_descent(font_sz)
+			var text_y := by + (badge_h + ascent - descent) * 0.5
+			var text_col := Color.WHITE if gold_ok else Color("#e46e76")
+			var x_cur := bx + pad_x
+			canvas.draw_string(font, Vector2(x_cur, text_y), price_text,
+				HORIZONTAL_ALIGNMENT_LEFT, -1, font_sz, text_col)
+			x_cur += text_sz.x + gap
+			var icon_rect := Rect2(x_cur, by + (badge_h - icon_sz) * 0.5, icon_sz, icon_sz)
+			CurrencyGlyphArt.draw(canvas, icon_rect, Color("#f2cf69"))
+			x_cur += icon_sz
+			canvas.draw_string(font, Vector2(x_cur, text_y), q_text,
+				HORIZONTAL_ALIGNMENT_LEFT, -1, font_sz, text_col)
+
+	if _nonmodal_flash_remaining > 0.0:
+		var t := clampf(_nonmodal_flash_remaining / 0.42, 0.0, 1.0)
+		var expand := (1.0 - t) * tile_size * 0.30
+		for pos in _nonmodal_flash_positions:
+			var rect := _cell_rect(pos)
+			if not vp_rect.intersects(rect):
+				continue
+			canvas.draw_rect(rect.grow(expand * 0.25), Color(1.0, 0.97, 0.86, t * 0.45), true)
 
 
 func _is_ping_arrow_at(point: Vector2) -> bool:
@@ -1930,20 +2243,25 @@ func _draw_room_badge(rect: Rect2, label: String) -> void:
 
 
 func _draw_card_drop(rect: Rect2, card: Dictionary) -> void:
+	_draw_card_drop_on(self, rect, card)
+
+
+func _draw_card_drop_on(canvas: CanvasItem, rect: Rect2, card: Dictionary) -> void:
 	var card_size := CompactCardView.CARD_SIZE * (tile_size / 136.0)
 	var card_rect := Rect2(rect.get_center() - card_size * 0.5, card_size)
 	if tile_size < SIMPLE_CARD_TILE_SIZE_THRESHOLD:
 		var rarity := str(card.get("rarity", ""))
 		var border_col := Color("#d5a928") if rarity in ["rare", "legendary"] else Color("#9a9da2")
-		var band_col := Color("#9c7224") if rarity in ["rare", "legendary"] else (Color("#3b648f") if rarity == "special" else Color("#4a4f57"))
-		draw_rect(card_rect.grow(0.8), Color("#0b0c0e"))
-		draw_rect(card_rect, border_col)
-		var inner := card_rect.grow(-1.0)
+		var band_col := CompactCardView.rarity_band_color(rarity)
+		var border_px := maxf(1.0, card_rect.size.x * (4.0 / CompactCardView.CARD_SIZE.x))
+		canvas.draw_rect(card_rect.grow(0.8), Color("#0b0c0e"))
+		canvas.draw_rect(card_rect, border_col)
+		var inner := card_rect.grow(-border_px)
 		if inner.size.x > 1.0 and inner.size.y > 1.0:
-			draw_rect(inner, Color("#e8e2d4"))
-			draw_rect(Rect2(inner.position, Vector2(inner.size.x, maxf(1.5, inner.size.y * 0.28))), band_col)
+			canvas.draw_rect(inner, CompactCardView.CARD_PAPER)
+			canvas.draw_rect(Rect2(inner.position, Vector2(inner.size.x, maxf(1.5, inner.size.y * (19.6 / 74.0)))), band_col)
 		return
-	CompactCardView.draw_map_preview(self, card, card_rect)
+	CompactCardView.draw_map_preview(canvas, card, card_rect)
 
 
 func _draw_enemy_overlays(visible_enemies: Dictionary, remembered_enemies: Dictionary) -> void:
@@ -2009,6 +2327,8 @@ func _draw_terrain_sprites() -> void:
 		TileAppearance.draw_tinkerer_sticker(_terrain_sprite_layer, cell_rect, tile_size, item.position, map_seed, draw_backing, min_sticker)
 	for item in _vault_icon_draws:
 		TileAppearance.draw_vault_symbol(_terrain_sprite_layer, item.rect, maxf(tile_size, ICON_MIN_VAULT_TILE), VAULT_COLOR, item.future)
+	for item in _gate_icon_draws:
+		TileAppearance.draw_sealed_gate(_terrain_sprite_layer, item.rect, bool(item.visible))
 	if not _player_sprite_draw.is_empty():
 		var player_rect: Rect2 = _player_sprite_draw["rect"]
 		var alpha := _overflow_alpha(player_rect.size.x)
@@ -2528,14 +2848,46 @@ func _update_deck_vault_hover(point: Vector2) -> void:
 				matched = true
 		if not matched:
 			_clear_deck_hover_only()
-			if is_seen and floor_card_positions.has(position):
+			var nm_tpos := NonmodalRules.terrain_for_tile(map_data, position) if is_seen else Vector2i(-1, -1)
+			var is_nm_terrain_head := nm_tpos == position and nm_tpos.x >= 0
+			var has_nm_preview_card := is_seen and _nonmodal_preview_cards.has(position)
+			var nm_eval: Dictionary = nonmodal_evals.get(nm_tpos, {}) if nm_tpos.x >= 0 else {}
+			var standing_ready := is_nm_terrain_head and player_position == position and bool(nm_eval.get("ready", false))
+			mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if standing_ready else Control.CURSOR_ARROW
+			var next_hover_nm := position if is_nm_terrain_head else Vector2i(-1, -1)
+			if _hovered_nonmodal_tile != next_hover_nm:
+				_hovered_nonmodal_tile = next_hover_nm
+				if is_instance_valid(_overlay_layer):
+					_overlay_layer.queue_redraw()
+
+			if is_seen and MapRules.is_closed_gate_tile(map_data, position):
+				_clear_floor_card_hover()
+				if _hovered_gate_position != position:
+					_hovered_gate_position = position
+					var gate_global_rect: Rect2 = get_global_transform_with_canvas() * _cell_rect(position)
+					gate_hover_requested.emit(gate_global_rect, MapRules.gate_at(map_data, position))
+			elif has_nm_preview_card:
+				_clear_gate_hover()
+				if _hovered_floor_card_position != position:
+					_hovered_floor_card_position = position
+					var card_global_rect: Rect2 = get_global_transform_with_canvas() * _cell_rect(position)
+					floor_card_hover_requested.emit(card_global_rect, _nonmodal_preview_cards[position])
+			elif is_seen and floor_card_positions.has(position):
+				_clear_gate_hover()
 				if _hovered_floor_card_position != position:
 					_hovered_floor_card_position = position
 					var card_global_rect: Rect2 = get_global_transform_with_canvas() * _cell_rect(position)
 					floor_card_hover_requested.emit(card_global_rect, floor_card_positions[position])
 			else:
+				_clear_gate_hover()
 				_clear_floor_card_hover()
 			return
+	mouse_default_cursor_shape = Control.CURSOR_ARROW
+	if _hovered_nonmodal_tile != Vector2i(-1, -1):
+		_hovered_nonmodal_tile = Vector2i(-1, -1)
+		if is_instance_valid(_overlay_layer):
+			_overlay_layer.queue_redraw()
+	_clear_gate_hover()
 	_clear_floor_card_hover()
 	if _hovered_deck_vault_position == position:
 		return
@@ -2558,6 +2910,19 @@ func _clear_deck_hover_only() -> void:
 	deck_vault_preview_clear_requested.emit()
 
 
+func _clear_gate_hover() -> void:
+	if _hovered_gate_position == Vector2i(-1, -1):
+		return
+	_hovered_gate_position = Vector2i(-1, -1)
+	gate_hover_clear_requested.emit()
+
+
 func _clear_deck_vault_hover() -> void:
+	mouse_default_cursor_shape = Control.CURSOR_ARROW
+	if _hovered_nonmodal_tile != Vector2i(-1, -1):
+		_hovered_nonmodal_tile = Vector2i(-1, -1)
+		if is_instance_valid(_overlay_layer):
+			_overlay_layer.queue_redraw()
+	_clear_gate_hover()
 	_clear_floor_card_hover()
 	_clear_deck_hover_only()

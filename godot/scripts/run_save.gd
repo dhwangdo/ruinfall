@@ -30,6 +30,9 @@ static func normalize_loaded_run(run_state: Dictionary, random_player_name: Call
 		"map_turn": 0,
 		"sticker_service_uses": {},
 		"region_battle_wins": 0,
+		"gate_next_battle_debuffs": 0,
+		"gate_next_battle_enemy_strength": 0,
+		"gate_vision_penalty": 0,
 		"rare_card_drop_chance": 0.05,
 		"inventory_cards": [],
 		"inventory_consumables": [],
@@ -42,7 +45,7 @@ static func normalize_loaded_run(run_state: Dictionary, random_player_name: Call
 		if not run_state.has(key):
 			run_state[key] = defaults[key]
 	if not run_state.has("gods_lament_charges"):
-		run_state["gods_lament_charges"] = 0 if (MapRules.is_gateway_tile(run_state["map"], run_state["position"]) or MapRules.region_index_at(run_state["position"]) == 0) else 3
+		run_state["gods_lament_charges"] = 0 if (MapRules.is_gateway_tile(run_state["map"], run_state["position"]) or MapRules.region_index_at(run_state["position"]) == 0) else 2
 	if not run_state.has("owned_decks") or typeof(run_state["owned_decks"]) != TYPE_ARRAY:
 		run_state["active_deck_id"] = "starter"
 		run_state["owned_decks"] = [{"id": "starter", "name": "시작 덱", "capacity": 20,
@@ -69,7 +72,8 @@ static func normalize_loaded_run(run_state: Dictionary, random_player_name: Call
 	var highest_id := highest_saved_card_id(run_state)
 	run_state["next_card_id"] = maxi(int(run_state.get("next_card_id", 1)), highest_id + 1)
 	MapRules.ensure_enemy_states(run_state["map"], run_state.get("defeated_enemies", []))
-	MapRules.reveal_visible(run_state["map"], run_state["position"])
+	var vision_radius := maxi(1, MapRules.PLAYER_VISION_RADIUS - int(run_state.get("gate_vision_penalty", 0)))
+	MapRules.reveal_visible(run_state["map"], run_state["position"], vision_radius)
 
 
 static func deduplicate_deck_ids(run_state: Dictionary) -> void:

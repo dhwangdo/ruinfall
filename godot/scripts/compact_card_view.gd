@@ -217,6 +217,10 @@ static func _ensure_fonts() -> void:
 	_count_font = preload("res://scripts/game_fonts.gd").make(800)
 
 
+static func rarity_band_color(rarity: String) -> Color:
+	return _rarity_band(rarity)
+
+
 static func _rarity_band(rarity: String) -> Color:
 	match rarity:
 		"starter": return Color("#555b60")

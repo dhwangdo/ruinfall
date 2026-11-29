@@ -81,7 +81,6 @@ static func roll_region_location_counts(seed_value: int, region_index: int) -> D
 		"stickerAltar": 1,
 		"tinkerer": 1,
 		"cardTransmuter": 1,
-		"healingSanctuary": 1,
 		"wayfinder": 3,
 		"demolitionSite": 1,
 		"timeRoomGate": 1 if region_index < 5 else 0,
@@ -107,13 +106,16 @@ static func place_region_prefabs(
 	blocked: PackedByteArray,
 	start: Vector2i,
 	portals: Array[Vector2i],
-	definitions: Array[Dictionary]
-) -> Array[Dictionary]:
+	definitions: Array[Dictionary], budget: RefCounted = null) -> Array[Dictionary]:
 	var random := create_rng(seed_value ^ _imul(region_number, 0x712e4a))
 	var occupied := blocked.duplicate()
 	var boundary_points: Array[Vector2i] = [start]
 	boundary_points.append_array(portals)
 	for point in boundary_points:
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return []
 		for dy in range(-3, 4):
 			for dx in range(-4, 5):
 				var x := point.x + dx
@@ -123,11 +125,19 @@ static func place_region_prefabs(
 
 	var pool: Array[Dictionary] = []
 	for definition in definitions:
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return []
 		if int(definition.get("max_per_region", 1)) > 0:
 			pool.append(definition)
 	var counts: Dictionary = {}
 	var placements: Array[Dictionary] = []
 	while placements.size() < 2 and not pool.is_empty():
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return []
 		var total_weight := 0.0
 		for definition in pool:
 			total_weight += float(definition.get("weight", 1.0))
@@ -325,7 +335,7 @@ static func place_region_locations(map_data: Dictionary, counts: Dictionary, see
 				and index != floori(float(width) / 2.0):
 				available.append(index)
 	var result: Dictionary = {}
-	var kinds: Array[String] = ["shop", "bloodShop", "deckVault", "wayfinder", "stickerAltar", "tinkerer", "cardTransmuter", "healingSanctuary", "demolitionSite", "timeRoomGate"]
+	var kinds: Array[String] = ["shop", "bloodShop", "deckVault", "wayfinder", "stickerAltar", "tinkerer", "cardTransmuter", "demolitionSite", "timeRoomGate"]
 	for kind in kinds:
 		var count := int(counts.get(kind, 0))
 		if count == 0:
@@ -430,8 +440,7 @@ static func generate_floor(
 	start: Vector2i,
 	portals: Array[Vector2i],
 	blocked: PackedByteArray,
-	prefabs: Array[Dictionary] = []
-) -> Dictionary:
+	prefabs: Array[Dictionary] = [], budget: RefCounted = null) -> Dictionary:
 	var size := width * height
 	var random := create_rng(seed_value ^ _imul(region_number, 0x45d9f3b))
 	var floor_cells := PackedByteArray()
@@ -448,6 +457,10 @@ static func generate_floor(
 	var room_candidates: Array[Dictionary] = []
 	var required: Array[int] = []
 	for placement in prefabs:
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return {}
 		for index in placement["protected_cells"]:
 			forbidden[index] = 1
 			protected_cells[index] = 1
@@ -461,6 +474,10 @@ static func generate_floor(
 			+ top_left.x + floori(float(placement["width"]) / 2.0)
 		nodes.append({"index": center, "exits": placement["exits"], "prefab": true})
 	for boundary_index in range(portals.size() + 1):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return {}
 		var point: Vector2i = start if boundary_index == 0 else portals[boundary_index - 1]
 		var point_index := point.y * width + point.x
 		floor_cells[point_index] = 1
@@ -474,6 +491,10 @@ static func generate_floor(
 
 	var target := maxi(nodes.size(), floori(float(size) / 115.0))
 	for _attempt in range(target * 90):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return {}
 		if nodes.size() >= target:
 			break
 		var x := 5 + floori(next_random(random) * (width - 10))
@@ -499,12 +520,22 @@ static func generate_floor(
 		if not area_blocked:
 			_add_layout_node(nodes, room_candidates, floor_cells, forbidden, random, width, height, x, y)
 
-	var edges := _layout_connection_edges(nodes, width, random)
+	var edges := (await _layout_connection_edges(nodes, width, random, budget))
+	if budget != null and budget.cancelled:
+		return {}
 	var costs := PackedFloat32Array()
 	costs.resize(size)
 	for index in range(size):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return {}
 		costs[index] = 1.0 + next_random(random) * 6.0
 	for edge in edges:
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return {}
 		var from_index := int(nodes[edge[0]]["exits"][0])
 		var to_index := int(nodes[edge[1]]["exits"][0])
 		var best_distance := INF
@@ -515,8 +546,14 @@ static func generate_floor(
 					best_distance = candidate_distance
 					from_index = int(left)
 					to_index = int(right)
-		_carve_weighted_corridor(from_index, to_index, width, height, floor_cells, forbidden, costs)
+		(await _carve_weighted_corridor(from_index, to_index, width, height, floor_cells, forbidden, costs, budget))
+		if budget != null and budget.cancelled:
+			return {}
 	for node in nodes:
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return {}
 		if not bool(node.get("prefab", false)):
 			continue
 		for exit_index in node["exits"]:
@@ -530,7 +567,9 @@ static func generate_floor(
 					nearest_distance = candidate_distance
 					nearest_index = int(other["index"])
 			if nearest_index >= 0:
-				_carve_weighted_corridor(int(exit_index), nearest_index, width, height, floor_cells, forbidden, costs)
+				(await _carve_weighted_corridor(int(exit_index), nearest_index, width, height, floor_cells, forbidden, costs, budget))
+				if budget != null and budget.cancelled:
+					return {}
 
 	var distance := PackedFloat64Array()
 	distance.resize(size)
@@ -538,11 +577,19 @@ static func generate_floor(
 	var field_heap_indices: Array[int] = []
 	var field_heap_priorities: Array[float] = []
 	for source in range(size):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return {}
 		if not floor_cells[source] or forbidden[source]:
 			continue
 		distance[source] = 0.0
 		_heap_push(field_heap_indices, field_heap_priorities, source, 0.0)
 	while not field_heap_indices.is_empty():
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return {}
 		var current_entry := _heap_pop(field_heap_indices, field_heap_priorities)
 		var current: int = current_entry[0]
 		var current_distance: float = current_entry[1]
@@ -568,6 +615,10 @@ static func generate_floor(
 				distance[index] = next_distance
 				_heap_push(field_heap_indices, field_heap_priorities, index, next_distance)
 	for index in range(size):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return {}
 		if is_inf(distance[index]):
 			continue
 		var x := index % width
@@ -578,6 +629,10 @@ static func generate_floor(
 		if distance[index] <= radius:
 			floor_cells[index] = 1
 	for candidate in room_candidates:
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return {}
 		var center: int = candidate["center"]
 		if _grid_noise(center % width, floori(float(center) / width), seed_value + 417) < 0.62:
 			for index in candidate["cells"]:
@@ -586,9 +641,17 @@ static func generate_floor(
 	var rough_random := create_rng(seed_value ^ 0x356ead)
 	var origins: Array[int] = []
 	for index in range(size):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return {}
 		if floor_cells[index] and not forbidden[index]:
 			origins.append(index)
 	for _branch in range(floori(float(width) / 5.0)):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return {}
 		if origins.is_empty():
 			break
 		var current := origins[floori(next_random(rough_random) * origins.size())]
@@ -603,17 +666,31 @@ static func generate_floor(
 			current = point.y * width + point.x
 			floor_cells[current] = 1
 
-	var main := _flood_floor(floor_cells, width, height, start.y * width + start.x)
+	var main := (await _flood_floor(floor_cells, width, height, start.y * width + start.x, budget))
+	if budget != null and budget.cancelled:
+		return {}
 	for index in required:
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return {}
 		if not main["cells"][index]:
 			return {"floor": floor_cells, "main": main["cells"], "nodes": _node_positions(nodes, width), "valid": false}
 	var floor_count := 0
 	for index in range(size):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return {}
 		if floor_cells[index]:
 			floor_count += 1
 	var pocket_random := create_rng(seed_value ^ 0x56d3e9)
 	var pocket_target := roundi(float(main["count"]) * (1.0 - 0.97) / 0.97)
 	for _attempt in range(1200):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return {}
 		if floor_count - int(main["count"]) >= pocket_target:
 			break
 		var x := 2 + floori(next_random(pocket_random) * (width - 4))
@@ -632,6 +709,10 @@ static func generate_floor(
 			x += direction.x
 			y += direction.y
 	for index in range(size):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return {}
 		if protected_cells[index] and floor_cells[index] != fixed_floor[index]:
 			return {"floor": floor_cells, "main": main["cells"], "nodes": _node_positions(nodes, width), "valid": false}
 		if blocked[index] and floor_cells[index]:
@@ -678,7 +759,7 @@ static func _node_positions(nodes: Array[Dictionary], width: int) -> Array[Vecto
 	return result
 
 
-static func _layout_connection_edges(nodes: Array[Dictionary], width: int, random: Dictionary) -> Array:
+static func _layout_connection_edges(nodes: Array[Dictionary], width: int, random: Dictionary, budget: RefCounted = null) -> Array:
 	var edges: Array = []
 	if nodes.size() < 2:
 		return edges
@@ -693,6 +774,10 @@ static func _layout_connection_edges(nodes: Array[Dictionary], width: int, rando
 	parents.fill(-1)
 	best[0] = 0.0
 	for _step in range(nodes.size()):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return []
 		var next := -1
 		for index in range(nodes.size()):
 			if not selected[index] and (next < 0 or best[index] < best[next]):
@@ -709,9 +794,15 @@ static func _layout_connection_edges(nodes: Array[Dictionary], width: int, rando
 			if distance < best[candidate]:
 				best[candidate] = distance
 				parents[candidate] = next
-	var tree_distances := _tree_path_distances(nodes.size(), edges, nodes, width)
+	var tree_distances := (await _tree_path_distances(nodes.size(), edges, nodes, width, budget))
+	if budget != null and budget.cancelled:
+		return []
 	var alternatives: Array = []
 	for left in range(nodes.size()):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return []
 		for right in range(left + 1, nodes.size()):
 			var direct := sqrt(float(_squared_distance(int(nodes[left]["index"]), int(nodes[right]["index"]), width)))
 			if direct < 24.0 and float(tree_distances[left][right]) > direct * 1.8:
@@ -719,15 +810,27 @@ static func _layout_connection_edges(nodes: Array[Dictionary], width: int, rando
 	_shuffle_values(alternatives, random)
 	var extra_limit := ceili(float(nodes.size()) * 0.34)
 	for index in range(mini(extra_limit, alternatives.size())):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return []
 		edges.append(alternatives[index])
 	return edges
 
 
-static func _tree_path_distances(node_count: int, edges: Array, nodes: Array[Dictionary], width: int) -> Array:
+static func _tree_path_distances(node_count: int, edges: Array, nodes: Array[Dictionary], width: int, budget: RefCounted = null) -> Array:
 	var adjacency: Array = []
 	for _index in range(node_count):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return []
 		adjacency.append([])
 	for edge in edges:
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return []
 		var left: int = edge[0]
 		var right: int = edge[1]
 		var distance := sqrt(float(_squared_distance(int(nodes[left]["index"]), int(nodes[right]["index"]), width)))
@@ -735,6 +838,10 @@ static func _tree_path_distances(node_count: int, edges: Array, nodes: Array[Dic
 		adjacency[right].append({"node": left, "distance": distance})
 	var matrix: Array = []
 	for source in range(node_count):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return []
 		var distances := PackedFloat64Array()
 		distances.resize(node_count)
 		distances.fill(INF)
@@ -745,6 +852,10 @@ static func _tree_path_distances(node_count: int, edges: Array, nodes: Array[Dic
 		visited.fill(0)
 		visited[source] = 1
 		while not stack.is_empty():
+			if budget != null and budget.should_yield():
+				await budget.next_frame()
+				if budget.cancelled:
+					return []
 			var current: int = stack.pop_back()
 			for edge in adjacency[current]:
 				var next: int = edge["node"]
@@ -765,7 +876,7 @@ static func _shuffle_values(values: Array, random: Dictionary) -> void:
 		values[other] = value
 
 
-static func _carve_weighted_corridor(start: int, goal: int, width: int, height: int, floor_cells: PackedByteArray, forbidden: PackedByteArray, costs: PackedFloat32Array) -> void:
+static func _carve_weighted_corridor(start: int, goal: int, width: int, height: int, floor_cells: PackedByteArray, forbidden: PackedByteArray, costs: PackedFloat32Array, budget: RefCounted = null) -> void:
 	var distance := PackedFloat64Array()
 	distance.resize(width * height)
 	distance.fill(INF)
@@ -778,6 +889,10 @@ static func _carve_weighted_corridor(start: int, goal: int, width: int, height: 
 	_heap_push(heap_indices, heap_priorities, start, 0.0)
 	var goal_point := Vector2i(goal % width, floori(float(goal) / width))
 	while not heap_indices.is_empty():
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return
 		var current_entry := _heap_pop(heap_indices, heap_priorities)
 		var current: int = current_entry[0]
 		var current_priority: float = current_entry[1]
@@ -807,6 +922,10 @@ static func _carve_weighted_corridor(start: int, goal: int, width: int, height: 
 		return
 	var cursor := goal
 	while cursor >= 0:
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return
 		floor_cells[cursor] = 1
 		if cursor == start:
 			break
@@ -871,7 +990,7 @@ static func _spatial_noise(x: int, y: int, scale: float, seed_value: int) -> flo
 	return a * (1.0 - ty) + b * ty
 
 
-static func _flood_floor(floor_cells: PackedByteArray, width: int, height: int, start: int) -> Dictionary:
+static func _flood_floor(floor_cells: PackedByteArray, width: int, height: int, start: int, budget: RefCounted = null) -> Dictionary:
 	var visited := PackedByteArray()
 	visited.resize(floor_cells.size())
 	visited.fill(0)
@@ -881,6 +1000,10 @@ static func _flood_floor(floor_cells: PackedByteArray, width: int, height: int, 
 	visited[start] = 1
 	var cursor := 0
 	while cursor < queue.size():
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return {}
 		var index := queue[cursor]
 		cursor += 1
 		var x := index % width

@@ -371,10 +371,10 @@ static func create_region_deck(region_number: int, first_id: int, random: Random
 				cards.append(_make_card(single_blueprint, next_id))
 				next_id += 1
 				continue
-			var filler_kind := random.randi_range(0, 3)
-			if filler_kind == 0:
+			var filler_roll := random.randf()
+			if filler_roll < 0.15:
 				continue
-			var pool: Array = STARTER_CARDS if filler_kind == 1 else BASIC_CARDS if filler_kind == 2 else SPECIAL_CARDS
+			var pool: Array = STARTER_CARDS if filler_roll < 0.45 else BASIC_CARDS if filler_roll < 0.75 else SPECIAL_CARDS
 			cards.append(_make_card(pool[random.randi_range(0, pool.size() - 1)], next_id))
 			next_id += 1
 		if single_card_deck and editions.has("royal"):

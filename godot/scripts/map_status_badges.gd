@@ -1,7 +1,7 @@
 extends RefCounted
 class_name PortMapStatusBadges
 
-const LAMENT_DESCRIPTION := "다음 전투하는 모든 적의 체력을 30% 감소시킵니다. 전투마다 1회 소모됩니다."
+const LAMENT_DESCRIPTION := "다음 전투하는 모든 적의 체력을 50% 감소시킵니다. 전투마다 1회 소모됩니다."
 const CARD_FONT: FontFile = preload("res://assets/fonts/PretendardVariable.woff2")
 const TooltipBindings = preload("res://scripts/tooltip_bindings.gd")
 

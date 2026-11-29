@@ -2,6 +2,7 @@ extends RefCounted
 
 const MapRules := preload("res://scripts/map_rules.gd")
 const VaultRules := preload("res://scripts/deck_vault_rules.gd")
+const GenerationBudget := preload("res://scripts/map_generation_budget.gd")
 
 var _thread := Thread.new()
 var _mutex := Mutex.new()
@@ -13,10 +14,15 @@ var _cooperative_seed := 0
 var _ready_chunks: Array[Dictionary] = []
 var _worker_done := false
 var _started := false
+var _advancing := false
+var _generation := 0
+var _budget: RefCounted
 
 
-func start(seed_value: int, start_region: int = 0) -> Error:
+func start(seed_value: int, start_region: int = 0, force_cooperative: bool = false) -> Error:
 	cancel_and_wait()
+	_generation += 1
+	_advancing = false
 	_cancel_requested = false
 	_completed_regions = clampi(start_region, 0, MapRules.REGION_COUNT)
 	_ready_chunks.clear()
@@ -24,7 +30,7 @@ func start(seed_value: int, start_region: int = 0) -> Error:
 	_started = true
 	if _worker_done:
 		return OK
-	if OS.has_feature("web"):
+	if OS.has_feature("web") or force_cooperative:
 		_cooperative = true
 		_cooperative_seed = seed_value
 		_cooperative_next_region = _completed_regions
@@ -34,16 +40,42 @@ func start(seed_value: int, start_region: int = 0) -> Error:
 
 
 func advance() -> void:
-	if not _cooperative or _cancel_requested or _worker_done:
+	if not _cooperative or _cancel_requested or _worker_done or _advancing:
 		return
-	if _cooperative_next_region < MapRules.REGION_COUNT:
-		var region_index := _cooperative_next_region
-		var chunk := MapRules.create_empty_map(_cooperative_seed)
-		MapRules.generate_region(chunk, region_index, _cooperative_seed)
-		_pregenerate_chunk_floor_decks(chunk)
-		_ready_chunks.append({"region": region_index, "chunk": chunk})
-		_cooperative_next_region += 1
-		_completed_regions = _cooperative_next_region
+	_advancing = true
+	_advance_cooperative()
+
+
+func _advance_cooperative() -> void:
+	var generation := _generation
+	var region_index := _cooperative_next_region
+	var chunk := MapRules.create_empty_map(_cooperative_seed)
+	var budget := GenerationBudget.new(Engine.get_main_loop() as SceneTree)
+	_budget = budget
+	await MapRules.generate_region(chunk, region_index, _cooperative_seed, budget)
+	if generation != _generation or _cancel_requested:
+		return
+	budget.begin_stage("floor_decks")
+	var pregen: Dictionary = {}
+	for raw_pos in chunk.get("floor_deck_spawn_positions", []):
+		if budget.should_yield():
+			await budget.next_frame()
+		if generation != _generation or _cancel_requested:
+			return
+		if raw_pos is Vector2i:
+			var pos: Vector2i = raw_pos
+			var generated := VaultRules.generate(chunk, pos, 1)
+			var deck: Dictionary = generated["deck"]
+			deck["id"] = "found-r%d-%d-%d" % [maxi(0, region_index), pos.x, pos.y]
+			pregen["%d,%d" % [pos.x, pos.y]] = deck
+	chunk["pregenerated_floor_decks"] = pregen
+	budget.report(region_index)
+	# Publish only complete, isolated regions, never a partially generated map.
+	_ready_chunks.append({"region": region_index, "chunk": chunk})
+	_cooperative_next_region += 1
+	_completed_regions = _cooperative_next_region
+	_advancing = false
+	_budget = null
 	if _cooperative_next_region >= MapRules.REGION_COUNT:
 		_worker_done = true
 
@@ -103,6 +135,11 @@ func finish_if_done() -> void:
 
 func cancel_and_wait() -> void:
 	if _cooperative:
+		_generation += 1
+		if _budget != null:
+			_budget.cancelled = true
+		_budget = null
+		_advancing = false
 		_cancel_requested = true
 		_ready_chunks.clear()
 		_worker_done = true

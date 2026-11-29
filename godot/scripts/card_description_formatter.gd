@@ -55,7 +55,7 @@ static func format(card: Dictionary, battle_state: Dictionary = {}, use_battle_c
 		description = BattleCardPreview.describe(card, description, preview_state)
 	if bool(card.get("token", false)) and not description.contains("토큰."):
 		description += "\n토큰."
-	if CardStickers.retains_card(card) and not description.contains("보존."):
+	if bool(card.get("retain", false)) and not description.contains("보존."):
 		description += " 보존."
 	return _add_rule_marker(card, _append_forge_description(card, description))
 

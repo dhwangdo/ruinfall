@@ -10,7 +10,8 @@ const HEIGHT := REGION_COUNT * REGION_HEIGHT + (REGION_COUNT - 1) * ROCK_BARRIER
 const START := Vector2i(106, 23)
 const TIME_ROOM_ORIGIN := Vector2i(0, 0)
 const TIME_ROOM_LENGTH := 8
-const MAP_VERSION := 31
+const MAP_VERSION := 34
+const GATE_REPLACEMENT_RATIO := 0.15
 const ENEMY_MIN_MANHATTAN_DIST := 4
 const START_COMPONENT_MIN_TILES := 45
 const START_COMPONENT_MAX_TILES := 105
@@ -32,8 +33,13 @@ const ENEMY_ACTIVE_RADIUS := 4
 const ENEMY_START_SAFE_RADIUS := 4
 const MAP_ENEMY_SPAWN_CHANCE := 0.045
 const ENEMY_CHOKEPOINT_WEIGHT := 4.0
+const MOVE_EIGHT_DIRECTIONS: Array[Vector2i] = [
+	Vector2i(-1, -1), Vector2i(0, -1), Vector2i(1, -1), Vector2i(-1, 0),
+	Vector2i(1, 0), Vector2i(-1, 1), Vector2i(0, 1), Vector2i(1, 1),
+]
 const EnemyCatalog = preload("res://scripts/enemy_catalog.gd")
 const MapGenerationRules = preload("res://scripts/map_generation_rules.gd")
+const MapGateRules = preload("res://scripts/map_gate_rules.gd")
 
 const SPIRAL_VAULT := [
 	"#######", "#.....#", "#.###.#", "#.#V#.#",
@@ -62,6 +68,7 @@ static func create_empty_map(seed_value: int) -> Dictionary:
 		"room_types": {},
 		"protected_cells": {},
 		"gold_piles": {},
+		"gates": {},
 		"enemy_positions": [],
 		"enemy_encounters": {},
 		"enemy_states": [],
@@ -76,6 +83,7 @@ static func create_empty_map(seed_value: int) -> Dictionary:
 		"spawned_floor_card_regions": {},
 		"choice_altar_tiles": {},
 		"consumed_choice_altars": {},
+		"service_slot_tiles": {},
 		"generated_regions": {},
 		"seen": {},
 		"visible_now": {},
@@ -111,8 +119,8 @@ static func merge_region_chunk(target_map: Dictionary, chunk: Dictionary, region
 	if is_region_generated(target_map, region_index):
 		return
 	for dict_key in ["walkable", "chasms", "room_types", "protected_cells", "gold_piles",
-			"enemy_encounters", "safe_area_entries", "safe_portals", "region_zero_vault_presets",
-			"choice_altar_tiles"]:
+			"gates", "enemy_encounters", "safe_area_entries", "safe_portals", "region_zero_vault_presets",
+			"choice_altar_tiles", "service_slot_tiles"]:
 		if not target_map.has(dict_key):
 			target_map[dict_key] = {}
 		var dst: Dictionary = target_map[dict_key]
@@ -146,7 +154,7 @@ static func merge_region_chunk(target_map: Dictionary, chunk: Dictionary, region
 	ensure_enemy_states(target_map)
 
 
-static func generate_region(map_data: Dictionary, region_index: int, map_seed: int) -> void:
+static func generate_region(map_data: Dictionary, region_index: int, map_seed: int, budget: RefCounted = null) -> void:
 	if region_index == 0:
 		_generate_region_zero(map_data, map_seed)
 		if not map_data.has("generated_regions"):
@@ -171,17 +179,27 @@ static func generate_region(map_data: Dictionary, region_index: int, map_seed: i
 		{"id": "pillar-vault", "grid": PILLAR_VAULT, "entrance": Vector2i(0, 4), "mirror": true, "padding": 1},
 	]
 	# Preserve the former vault count when disabling setpiece placement.
-	var former_prefab_count := MapGenerationRules.place_region_prefabs(
+	if budget != null:
+		budget.begin_stage("prefabs")
+	var former_prefab_count := (await MapGenerationRules.place_region_prefabs(
 		layout_seed, content_region + 1, WIDTH, REGION_HEIGHT, safe_area_blocked,
-		Vector2i(START.x, 0), anchor_portals, prefab_definitions
-	).size()
-	var layout := MapGenerationRules.generate_floor(
+		Vector2i(START.x, 0), anchor_portals, prefab_definitions, budget)).size()
+	if budget != null and budget.cancelled:
+		return
+	if budget != null:
+		budget.begin_stage("floor_layout")
+	var layout := (await MapGenerationRules.generate_floor(
 		layout_seed, content_region + 1, WIDTH, REGION_HEIGHT, Vector2i(START.x, 0), anchor_portals,
-		safe_area_blocked, []
-	)
+		safe_area_blocked, [], budget))
+	if budget != null and budget.cancelled:
+		return
 	var former_vault_count := roundi(float(int(location_counts["deckVault"]) + former_prefab_count) * 1.2)
 	location_counts["deckVault"] = roundi(float(former_vault_count) * 1.2)
 	for local_y in range(REGION_HEIGHT):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return
 		for x in range(WIDTH):
 			if layout["floor"][local_y * WIDTH + x]:
 				map_data["walkable"][Vector2i(x, start_y + local_y)] = true
@@ -192,15 +210,27 @@ static func generate_region(map_data: Dictionary, region_index: int, map_seed: i
 	_add_floor(map_data, safe_entry)
 	map_data["room_types"][safe_entry] = "safeEntry"
 	for dy in range(-1, 2):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return
 		for dx in range(-14, -11):
 			var safe_pos := Vector2i(safe_center_x + dx, safe_center_y + dy)
 			_add_floor(map_data, safe_pos)
 			map_data["room_types"][safe_pos] = "safeArea"
 	for dx in range(-11, -2):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return
 		var corridor_pos := Vector2i(safe_center_x + dx, safe_center_y)
 		_add_floor(map_data, corridor_pos)
 		map_data["room_types"][corridor_pos] = "empty"
 	for dy in range(-1, 2):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return
 		for dx in range(-2, 1):
 			var right_pos := Vector2i(safe_center_x + dx, safe_center_y + dy)
 			_add_floor(map_data, right_pos)
@@ -218,34 +248,87 @@ static func generate_region(map_data: Dictionary, region_index: int, map_seed: i
 		map_data["room_types"][safe_portal] = "empty"
 
 	# 1. Partition the organic dungeon with clean chokepoint enemies (no conga-lines, true cycle cuts).
-	var enemy_cells := _place_region_enemy_positions(map_data, map_seed, layout["main"], start_y)
+	if budget != null:
+		budget.begin_stage("enemy_partition")
+	var enemy_cells := (await _place_region_enemy_positions(map_data, map_seed, layout["main"], start_y, budget))
+	if budget != null and budget.cancelled:
+		return
 	# 2. Analyze the post-enemy zone graph to place 4 portals, 3 services, and floor decks intentionally.
-	var post_features := _place_post_enemy_features(
-		map_data, layout["main"], start_y, enemy_cells, location_counts, map_seed, content_region
-	)
+	if budget != null:
+		budget.begin_stage("features")
+	var post_features := (await _place_post_enemy_features(
+		map_data, layout["main"], start_y, enemy_cells, location_counts, map_seed, content_region, budget))
+	if budget != null and budget.cancelled:
+		return
 	for portal_pos in post_features["portals"]:
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return
 		map_data["room_types"][portal_pos] = "portal"
 		map_data["portal_positions"].append(portal_pos)
 	var ordinary_locations: Dictionary = post_features["locations"]
 	for pos_key in ordinary_locations.keys():
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return
 		var pos: Vector2i = pos_key
 		map_data["room_types"][pos] = str(ordinary_locations[pos_key])
 
-	_add_region_gold(map_data, region_index, map_seed, layout["main"])
+	if budget != null:
+		budget.begin_stage("gold_and_spawns")
+	(await _add_region_gold(map_data, region_index, map_seed, layout["main"], budget))
+	if budget != null and budget.cancelled:
+		return
 	var floor_card_spawns: Array = map_data.get("floor_card_spawns", [])
 	var choice_altar_tiles: Dictionary = map_data.get("choice_altar_tiles", {})
 	var gold_piles_ref: Dictionary = map_data.get("gold_piles", {})
 	for spawn in post_features.get("floor_card_spawns", []):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return
 		floor_card_spawns.append(spawn)
 		var sp_pos: Vector2i = spawn.get("pos", Vector2i(-1, -1))
 		gold_piles_ref.erase(sp_pos)
 	for altar_pos in post_features.get("choice_altar_tiles", {}).keys():
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return
 		choice_altar_tiles[altar_pos] = post_features["choice_altar_tiles"][altar_pos]
+	var service_slot_tiles: Dictionary = map_data.get("service_slot_tiles", {})
+	for slot_pos in post_features.get("service_slot_tiles", {}).keys():
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return
+		service_slot_tiles[slot_pos] = post_features["service_slot_tiles"][slot_pos]
+		gold_piles_ref.erase(slot_pos)
 	map_data["floor_card_spawns"] = floor_card_spawns
 	map_data["choice_altar_tiles"] = choice_altar_tiles
+	map_data["service_slot_tiles"] = service_slot_tiles
 	map_data["gold_piles"] = gold_piles_ref
 	if content_region < 3:
+		var region_cells: Dictionary = {}
+		var main_floor: PackedByteArray = layout["main"]
+		for local_y in range(REGION_HEIGHT):
+			for x in range(WIDTH):
+				var idx := local_y * WIDTH + x
+				if idx < main_floor.size() and main_floor[idx]:
+					var cell := Vector2i(x, start_y + local_y)
+					if map_data["walkable"].has(cell):
+						region_cells[cell] = true
+		var gate_positions := _select_non_bridge_gate_positions(region_cells, enemy_cells, region_index, map_seed)
+		if not map_data.has("gates"):
+			map_data["gates"] = {}
+		var gates_dict: Dictionary = map_data["gates"]
 		for enemy_position in enemy_cells:
+			if gate_positions.has(enemy_position):
+				gates_dict[enemy_position] = MapGateRules.create_gate(enemy_position, region_index, map_seed)
+				gold_piles_ref.erase(enemy_position)
+				continue
 			map_data["enemy_positions"].append(enemy_position)
 			var browser_position := Vector2i(enemy_position.x - START.x, enemy_position.y)
 			var encounter_roll := MapGenerationRules.seeded_roll(browser_position, map_seed, 4001)
@@ -255,12 +338,20 @@ static func generate_region(map_data: Dictionary, region_index: int, map_seed: i
 		map_data["enemy_encounters"][boss_position] = 14 + content_region
 	var floor_spawns: Array = map_data.get("floor_deck_spawn_positions", [])
 	for pos_key in ordinary_locations.keys():
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return
 		if str(ordinary_locations[pos_key]) == "deckVault":
 			var pos: Vector2i = pos_key
 			map_data["room_types"].erase(pos)
 			floor_spawns.append(pos)
 	map_data["floor_deck_spawn_positions"] = floor_spawns
-	_place_region_chasms(map_data, start_y, safe_area_blocked, map_seed, content_region, post_features, enemy_cells)
+	if budget != null:
+		budget.begin_stage("chasms")
+	(await _place_region_chasms(map_data, start_y, safe_area_blocked, map_seed, content_region, post_features, enemy_cells, budget))
+	if budget != null and budget.cancelled:
+		return
 	if not map_data.has("generated_regions"):
 		map_data["generated_regions"] = {}
 	map_data["generated_regions"][region_index] = true
@@ -341,9 +432,13 @@ static func _generate_region_zero(map_data: Dictionary, map_seed: int) -> void:
 	map_data["safe_portals"][0] = safe_portal
 
 
-static func _compute_corridor_chains(region_cells: Dictionary) -> Dictionary:
+static func _compute_corridor_chains(region_cells: Dictionary, budget: RefCounted = null) -> Dictionary:
 	var deg2: Dictionary = {}
 	for raw_cell in region_cells.keys():
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return {}
 		var cell: Vector2i = raw_cell
 		var deg := 0
 		for dir in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
@@ -354,6 +449,10 @@ static func _compute_corridor_chains(region_cells: Dictionary) -> Dictionary:
 	var chain_of: Dictionary = {}
 	var next_id := 0
 	for raw_cell in deg2.keys():
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return {}
 		var start_cell: Vector2i = raw_cell
 		if chain_of.has(start_cell):
 			continue
@@ -363,6 +462,10 @@ static func _compute_corridor_chains(region_cells: Dictionary) -> Dictionary:
 		chain_of[start_cell] = cid
 		var qi := 0
 		while qi < q.size():
+			if budget != null and budget.should_yield():
+				await budget.next_frame()
+				if budget.cancelled:
+					return {}
 			var cur := q[qi]
 			qi += 1
 			for dir in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
@@ -377,8 +480,7 @@ static func _place_region_enemy_positions(
 	map_data: Dictionary,
 	map_seed: int,
 	main_floor: PackedByteArray,
-	start_y: int
-) -> Array[Vector2i]:
+	start_y: int, budget: RefCounted = null) -> Array[Vector2i]:
 	var room_types: Dictionary = map_data["room_types"]
 	var walkable: Dictionary = map_data["walkable"]
 	var safe_start := Vector2i(START.x, start_y)
@@ -386,6 +488,10 @@ static func _place_region_enemy_positions(
 	var eligible_chokepoints: Dictionary = {}
 	var chokepoint_patterns: Dictionary = {}
 	for local_y in range(REGION_HEIGHT):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return []
 		for x in range(WIDTH):
 			var position := Vector2i(x, start_y + local_y)
 			if not walkable.has(position) or is_gateway_tile(map_data, position):
@@ -403,13 +509,19 @@ static func _place_region_enemy_positions(
 	if region_cells.is_empty() or eligible_chokepoints.is_empty():
 		return []
 
-	var corridor_chains := _compute_corridor_chains(region_cells)
+	var corridor_chains := (await _compute_corridor_chains(region_cells, budget))
+	if budget != null and budget.cancelled:
+		return []
 	var used_chains: Dictionary = {}
 	var placed: Dictionary = {}
 	var selected: Array[Vector2i] = []
 	var unsplitable_markers: Dictionary = {}
 	var max_iterations := mini(220, eligible_chokepoints.size())
 	for _iter in range(max_iterations):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return []
 		var visited: Dictionary = {}
 		var target_comp: Array[Vector2i] = []
 		var target_is_start := false
@@ -426,6 +538,10 @@ static func _place_region_enemy_positions(
 			var has_start := false
 			var marker := cell
 			while qi < queue.size():
+				if budget != null and budget.should_yield():
+					await budget.next_frame()
+					if budget.cancelled:
+						return []
 				var cur: Vector2i = queue[qi]
 				qi += 1
 				comp.append(cur)
@@ -433,7 +549,7 @@ static func _place_region_enemy_positions(
 					has_start = true
 				if cur.y < marker.y or (cur.y == marker.y and cur.x < marker.x):
 					marker = cur
-				for dir in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				for dir in MOVE_EIGHT_DIRECTIONS:
 					var nxt: Vector2i = cur + dir
 					if not visited.has(nxt) and not placed.has(nxt) and region_cells.has(nxt):
 						visited[nxt] = true
@@ -455,23 +571,26 @@ static func _place_region_enemy_positions(
 		if target_comp.is_empty():
 			break
 
-		var cut := _pick_component_split_chokepoint(
+		var cut := (await _pick_component_split_chokepoint(
 			target_comp, safe_start, target_is_start,
 			eligible_chokepoints, selected, corridor_chains, used_chains,
-			map_seed, ENEMY_MIN_MANHATTAN_DIST
-		)
+			map_seed, ENEMY_MIN_MANHATTAN_DIST, budget))
+		if budget != null and budget.cancelled:
+			return []
 		if cut.x < 0 and target_comp.size() > 160:
-			cut = _pick_component_split_chokepoint(
+			cut = (await _pick_component_split_chokepoint(
 				target_comp, safe_start, target_is_start,
 				eligible_chokepoints, selected, corridor_chains, used_chains,
-				map_seed, 3
-			)
+				map_seed, 3, budget))
+			if budget != null and budget.cancelled:
+				return []
 		if cut.x < 0 and target_is_start and target_comp.size() > REGION_COMPONENT_MAX_TILES:
-			cut = _pick_component_split_chokepoint(
+			cut = (await _pick_component_split_chokepoint(
 				target_comp, safe_start, false,
 				eligible_chokepoints, selected, corridor_chains, used_chains,
-				map_seed, 3
-			)
+				map_seed, 3, budget))
+			if budget != null and budget.cancelled:
+				return []
 		if cut.x < 0:
 			var marker := target_comp[0]
 			for c in target_comp:
@@ -483,7 +602,7 @@ static func _place_region_enemy_positions(
 		selected.append(cut)
 		if corridor_chains.has(cut):
 			used_chains[corridor_chains[cut]] = true
-	return _prune_redundant_enemies(region_cells, selected, safe_start, eligible_chokepoints, corridor_chains, used_chains)
+	return (await _prune_redundant_enemies(region_cells, selected, safe_start, eligible_chokepoints, corridor_chains, used_chains, budget))
 
 
 static func _prune_redundant_enemies(
@@ -492,11 +611,14 @@ static func _prune_redundant_enemies(
 	safe_start: Vector2i,
 	eligible_chokepoints: Dictionary,
 	corridor_chains: Dictionary,
-	used_chains: Dictionary
-) -> Array[Vector2i]:
+	used_chains: Dictionary, budget: RefCounted = null) -> Array[Vector2i]:
 	var enemies := enemies_in.duplicate()
 	var split_attempted_pairs: Dictionary = {}
 	for _pass in range(60):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return []
 		var enemy_set: Dictionary = {}
 		for ep in enemies:
 			enemy_set[ep] = true
@@ -514,11 +636,15 @@ static func _prune_redundant_enemies(
 			comp_of[cell] = cid
 			var qi := 0
 			while qi < q.size():
+				if budget != null and budget.should_yield():
+					await budget.next_frame()
+					if budget.cancelled:
+						return []
 				var cur := q[qi]
 				qi += 1
 				if cur == safe_start:
 					start_comp = cid
-				for dir in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				for dir in MOVE_EIGHT_DIRECTIONS:
 					var nxt: Vector2i = cur + dir
 					if region_cells.has(nxt) and not comp_of.has(nxt) and not enemy_set.has(nxt):
 						comp_of[nxt] = cid
@@ -532,7 +658,7 @@ static func _prune_redundant_enemies(
 		var pair_enemies: Dictionary = {} # pair_key -> Array[Vector2i]
 		for ep in enemies:
 			var touched: Array[int] = []
-			for dir in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			for dir in MOVE_EIGHT_DIRECTIONS:
 				var nxt: Vector2i = ep + dir
 				if comp_of.has(nxt):
 					var cid := int(comp_of[nxt])
@@ -600,10 +726,11 @@ static func _prune_redundant_enemies(
 			for side_cid in sides:
 				if side_cid == start_comp and comp_sizes[side_cid] < START_COMPONENT_MIN_TILES + 20:
 					continue
-				var cut := _find_parallel_breaker_cut(
+				var cut := (await _find_parallel_breaker_cut(
 					comp_tiles[side_cid], comp_of, side_cid, e1, e2, safe_start, side_cid == start_comp,
-					eligible_chokepoints, enemies, corridor_chains, used_chains
-				)
+					eligible_chokepoints, enemies, corridor_chains, used_chains, budget))
+				if budget != null and budget.cancelled:
+					return []
 				if cut.x >= 0:
 					added_split = cut
 					break
@@ -620,7 +747,7 @@ static func _prune_redundant_enemies(
 		var best_tiny_merged := 999999
 		for ep in enemies:
 			var touched: Array[int] = []
-			for dir in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			for dir in MOVE_EIGHT_DIRECTIONS:
 				var nxt: Vector2i = ep + dir
 				if comp_of.has(nxt):
 					var cid := int(comp_of[nxt])
@@ -659,11 +786,14 @@ static func _find_parallel_breaker_cut(
 	eligible_chokepoints: Dictionary,
 	enemies: Array[Vector2i],
 	corridor_chains: Dictionary,
-	used_chains: Dictionary
-) -> Vector2i:
+	used_chains: Dictionary, budget: RefCounted = null) -> Vector2i:
 	var u1 := Vector2i(-1, -1)
 	var u2 := Vector2i(-1, -1)
-	for dir in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+	for dir in MOVE_EIGHT_DIRECTIONS:
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return Vector2i(-1, -1)
 		if int(comp_of.get(e1 + dir, -1)) == side_cid:
 			u1 = e1 + dir
 		if int(comp_of.get(e2 + dir, -1)) == side_cid:
@@ -673,6 +803,10 @@ static func _find_parallel_breaker_cut(
 
 	var tile_set: Dictionary = {}
 	for t_raw in tiles:
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return Vector2i(-1, -1)
 		tile_set[t_raw] = true
 
 	# Find shortest path between u1 and u2 inside this component; any separating cut MUST lie on this path!
@@ -681,12 +815,16 @@ static func _find_parallel_breaker_cut(
 	var qi := 0
 	var found := false
 	while qi < q.size():
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return Vector2i(-1, -1)
 		var cur := q[qi]
 		qi += 1
 		if cur == u2:
 			found = true
 			break
-		for dir in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		for dir in MOVE_EIGHT_DIRECTIONS:
 			var nxt: Vector2i = cur + dir
 			if tile_set.has(nxt) and not parent.has(nxt):
 				parent[nxt] = cur
@@ -697,6 +835,10 @@ static func _find_parallel_breaker_cut(
 	var path: Array[Vector2i] = []
 	var trace := u2
 	while trace.x >= 0:
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return Vector2i(-1, -1)
 		if trace != u1 and trace != u2:
 			path.append(trace)
 		trace = parent[trace]
@@ -704,6 +846,10 @@ static func _find_parallel_breaker_cut(
 	var best_cut := Vector2i(-1, -1)
 	var best_balance := -1
 	for cand in path:
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return Vector2i(-1, -1)
 		if not eligible_chokepoints.has(cand):
 			continue
 		if corridor_chains.has(cand) and used_chains.has(corridor_chains[cand]):
@@ -722,6 +868,10 @@ static func _find_parallel_breaker_cut(
 		var reaches_u2 := false
 		var start_in_u1 := (u1 == safe_start)
 		while bqi < bq.size():
+			if budget != null and budget.should_yield():
+				await budget.next_frame()
+				if budget.cancelled:
+					return Vector2i(-1, -1)
 			var cur := bq[bqi]
 			bqi += 1
 			if cur == u2:
@@ -729,7 +879,7 @@ static func _find_parallel_breaker_cut(
 				break
 			if cur == safe_start:
 				start_in_u1 = true
-			for dir in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			for dir in MOVE_EIGHT_DIRECTIONS:
 				var nxt: Vector2i = cur + dir
 				if nxt != cand and tile_set.has(nxt) and not vis.has(nxt):
 					vis[nxt] = true
@@ -760,11 +910,14 @@ static func _pick_component_split_chokepoint(
 	corridor_chains: Dictionary,
 	used_chains: Dictionary,
 	map_seed: int,
-	min_enemy_dist: int
-) -> Vector2i:
+	min_enemy_dist: int, budget: RefCounted = null) -> Vector2i:
 	var n := comp.size()
 	var idx_of: Dictionary = {}
 	for i in range(n):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return Vector2i(-1, -1)
 		idx_of[comp[i]] = i
 
 	var root_idx := int(idx_of.get(safe_start, 0)) if is_start else 0
@@ -784,9 +937,13 @@ static func _pick_component_split_chokepoint(
 	var adj: Array = []
 	adj.resize(n)
 	for i in range(n):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return Vector2i(-1, -1)
 		var nbrs: Array[int] = []
 		var pos := comp[i]
-		for dir in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		for dir in MOVE_EIGHT_DIRECTIONS:
 			var nxt: Vector2i = pos + dir
 			if idx_of.has(nxt):
 				nbrs.append(int(idx_of[nxt]))
@@ -811,6 +968,10 @@ static func _pick_component_split_chokepoint(
 	timer = 1
 	var stack: Array[int] = [root_idx]
 	while not stack.is_empty():
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return Vector2i(-1, -1)
 		var u: int = stack[stack.size() - 1]
 		var nbrs: Array = adj[u]
 		var ei := next_edge[u]
@@ -846,6 +1007,10 @@ static func _pick_component_split_chokepoint(
 	var fallback_loop_score := -1.0
 
 	for i in range(n):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return Vector2i(-1, -1)
 		if i == root_idx:
 			continue
 		var pos := comp[i]
@@ -904,16 +1069,23 @@ static func _place_post_enemy_features(
 	enemy_cells: Array[Vector2i],
 	location_counts: Dictionary,
 	map_seed: int,
-	content_region: int
-) -> Dictionary:
+	content_region: int, budget: RefCounted = null) -> Dictionary:
 	var walkable: Dictionary = map_data["walkable"]
 	var safe_start := Vector2i(START.x, start_y)
 	var enemy_set: Dictionary = {}
 	for ep in enemy_cells:
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return {}
 		enemy_set[ep] = true
 
 	var region_cells: Dictionary = {}
 	for local_y in range(REGION_HEIGHT):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return {}
 		for x in range(WIDTH):
 			if main_floor[local_y * WIDTH + x] == 0:
 				continue
@@ -927,6 +1099,10 @@ static func _place_post_enemy_features(
 	var comp_centroids: Array[Vector2] = []
 	var start_comp := 0
 	for raw_cell in region_cells.keys():
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return {}
 		var cell: Vector2i = raw_cell
 		if comp_of.has(cell) or enemy_set.has(cell):
 			continue
@@ -938,6 +1114,10 @@ static func _place_post_enemy_features(
 		var sum_x := 0.0
 		var sum_y := 0.0
 		while qi < q.size():
+			if budget != null and budget.should_yield():
+				await budget.next_frame()
+				if budget.cancelled:
+					return {}
 			var cur := q[qi]
 			qi += 1
 			tiles.append(cur)
@@ -945,7 +1125,7 @@ static func _place_post_enemy_features(
 			sum_y += float(cur.y - start_y)
 			if cur == safe_start:
 				start_comp = cid
-			for dir in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			for dir in MOVE_EIGHT_DIRECTIONS:
 				var nxt: Vector2i = cur + dir
 				if region_cells.has(nxt) and not comp_of.has(nxt) and not enemy_set.has(nxt):
 					comp_of[nxt] = cid
@@ -957,10 +1137,18 @@ static func _place_post_enemy_features(
 	var comp_adj: Array = []
 	comp_adj.resize(comp_count)
 	for c in range(comp_count):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return {}
 		comp_adj[c] = []
 	for ep in enemy_cells:
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return {}
 		var touched: Array[int] = []
-		for dir in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		for dir in MOVE_EIGHT_DIRECTIONS:
 			var nxt: Vector2i = ep + dir
 			if comp_of.has(nxt):
 				var cid := int(comp_of[nxt])
@@ -984,6 +1172,10 @@ static func _place_post_enemy_features(
 		var cq: Array[int] = [start_comp]
 		var cqi := 0
 		while cqi < cq.size():
+			if budget != null and budget.should_yield():
+				await budget.next_frame()
+				if budget.cancelled:
+					return {}
 			var u := cq[cqi]
 			cqi += 1
 			for nb in comp_adj[u]:
@@ -995,6 +1187,10 @@ static func _place_post_enemy_features(
 	var rng := MapGenerationRules.create_rng(map_seed ^ MapGenerationRules._imul(content_region + 1, 0x517cc1b))
 	var used_tiles: Dictionary = {safe_start: true}
 	for ep in enemy_cells:
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return {}
 		used_tiles[ep] = true
 
 	# 1. Place 4 portals in 4 horizontal bands, always at battle depth >= 3 (fallback >= 2, >= 1, never start_comp).
@@ -1003,6 +1199,10 @@ static func _place_post_enemy_features(
 	var portal_count := int(location_counts.get("portal", 4))
 	var band_width := float(WIDTH) / maxf(float(portal_count), 1.0)
 	for band in range(portal_count):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return {}
 		var x_min := floori(float(band) * band_width)
 		var x_max := WIDTH - 1 if band == portal_count - 1 else floori(float(band + 1) * band_width) - 1
 		var best_c := -1
@@ -1034,7 +1234,9 @@ static func _place_post_enemy_features(
 					best_score = score
 					best_c = c
 		if best_c >= 0:
-			var tile := _pick_post_enemy_tile(comp_tiles[best_c], comp_centroids[best_c], start_y, used_tiles, {}, enemy_cells, 2, 0)
+			var tile := (await _pick_post_enemy_tile(comp_tiles[best_c], comp_centroids[best_c], start_y, used_tiles, {}, enemy_cells, 2, 0, budget))
+			if budget != null and budget.cancelled:
+				return {}
 			if tile.x >= 0:
 				used_tiles[tile] = true
 				portal_comps[best_c] = true
@@ -1042,48 +1244,56 @@ static func _place_post_enemy_features(
 
 	var locations: Dictionary = {} # Vector2i -> kind
 
-	# 2. Place special terrains: 1 wayfinder at graph distance 1..2 from start_comp, plus 2 more wayfinders and 6 distinct services anywhere in the region.
+	# 2. Place special terrains: 1 guaranteed wayfinder inside start_comp, plus remaining wayfinders and 5 distinct services across the region.
 	var service_comps: Dictionary = {}
 	var service_positions: Array[Vector2i] = []
 	var total_wayfinders := int(location_counts.get("wayfinder", 0))
-	var near_start_wayfinders := mini(1, total_wayfinders)
-	for _wf in range(near_start_wayfinders):
-		var wf_c := -1
-		var wf_score := -INF
-		for max_allowed_dist in [2, 999]:
-			for c in range(comp_count):
-				if c == start_comp or comp_dist[c] < 1 or comp_dist[c] > max_allowed_dist:
-					continue
-				if service_comps.has(c) or ( max_allowed_dist == 2 and portal_comps.has(c) ):
-					continue
-				if (comp_tiles[c] as Array).size() < 6:
-					continue
-				var score := (30.0 if comp_dist[c] == 1 else 20.0) + MapGenerationRules.next_random(rng) * 12.0
-				if score > wf_score:
-					wf_score = score
-					wf_c = c
-			if wf_c >= 0:
-				break
-		if wf_c >= 0:
-			var wf_tile := _pick_post_enemy_tile(comp_tiles[wf_c], comp_centroids[wf_c], start_y, used_tiles, locations, enemy_cells, 2, 3)
-			if wf_tile.x < 0:
-				wf_tile = _pick_post_enemy_tile(comp_tiles[wf_c], comp_centroids[wf_c], start_y, used_tiles, locations, enemy_cells, 1, 1)
-			if wf_tile.x >= 0:
-				used_tiles[wf_tile] = true
-				service_comps[wf_c] = true
-				service_positions.append(wf_tile)
-				locations[wf_tile] = "wayfinder"
+	var start_wayfinders := mini(1, total_wayfinders)
+	if start_wayfinders > 0 and start_comp >= 0 and start_comp < comp_count:
+		var wf_tile := (await _pick_post_enemy_tile(comp_tiles[start_comp], comp_centroids[start_comp], start_y, used_tiles, locations, enemy_cells, 2, 3, budget))
+		if budget != null and budget.cancelled:
+			return {}
+		if wf_tile.x < 0:
+			wf_tile = (await _pick_post_enemy_tile(comp_tiles[start_comp], comp_centroids[start_comp], start_y, used_tiles, locations, enemy_cells, 1, 1, budget))
+			if budget != null and budget.cancelled:
+				return {}
+		if wf_tile.x < 0:
+			for raw_t in comp_tiles[start_comp]:
+				var t: Vector2i = raw_t
+				if not used_tiles.has(t):
+					wf_tile = t
+					break
+		if wf_tile.x >= 0:
+			used_tiles[wf_tile] = true
+			service_comps[start_comp] = true
+			service_positions.append(wf_tile)
+			locations[wf_tile] = "wayfinder"
 
+	var service_slot_tiles: Dictionary = {}
 	var service_list: Array[String] = []
-	for _extra_wf in range(maxi(0, total_wayfinders - near_start_wayfinders)):
+	for _extra_wf in range(maxi(0, total_wayfinders - start_wayfinders)):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return {}
 		service_list.append("wayfinder")
-	for kind in ["stickerAltar", "tinkerer", "cardTransmuter", "healingSanctuary", "demolitionSite", "timeRoomGate"]:
+	for kind in ["stickerAltar", "demolitionSite", "tinkerer", "cardTransmuter", "timeRoomGate"]:
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return {}
 		for _i in range(int(location_counts.get(kind, 0))):
 			service_list.append(kind)
 	for kind in service_list:
-		var best_c := -1
-		var best_score := -INF
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return {}
+		var slot_defs := _service_slot_defs_for(kind)
+		var needs_footprint := not slot_defs.is_empty()
+		var placed := false
 		for pass_idx in range(2):
+			var candidates_c: Array[Dictionary] = []
 			for c in range(comp_count):
 				if c == start_comp or comp_dist[c] < 1:
 					continue
@@ -1100,20 +1310,37 @@ static func _place_post_enemy_features(
 				var center_dist_x := absf(comp_centroids[c].x - float(WIDTH) * 0.5)
 				var depth_penalty := float(maxi(0, comp_dist[c] - 3)) * 2.2
 				var score := minf(min_sep, 45.0) * 0.90 + role_bonus - center_dist_x * 0.22 - depth_penalty + MapGenerationRules.next_random(rng) * 14.0
-				if score > best_score:
-					best_score = score
-					best_c = c
-			if best_c >= 0:
+				candidates_c.append({"c": c, "score": score})
+			candidates_c.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["score"]) > float(b["score"]))
+			for cand in candidates_c:
+				var c: int = int(cand["c"])
+				var tile := Vector2i(-1, -1)
+				if needs_footprint:
+					tile = (await _pick_service_footprint_anchor(comp_tiles[c], comp_centroids[c], start_y, used_tiles, locations, enemy_cells, slot_defs, budget))
+				else:
+					tile = (await _pick_post_enemy_tile(comp_tiles[c], comp_centroids[c], start_y, used_tiles, locations, enemy_cells, 2, 3, budget))
+					if tile.x < 0 and (budget == null or not budget.cancelled):
+						tile = (await _pick_post_enemy_tile(comp_tiles[c], comp_centroids[c], start_y, used_tiles, locations, enemy_cells, 1, 2, budget))
+				if budget != null and budget.cancelled:
+					return {}
+				if tile.x >= 0:
+					used_tiles[tile] = true
+					for sd in slot_defs:
+						var slot_pos: Vector2i = tile + (sd["offset"] as Vector2i)
+						used_tiles[slot_pos] = true
+						service_slot_tiles[slot_pos] = {
+							"terrain_pos": tile,
+							"kind": kind,
+							"role": str(sd["role"]),
+							"slot_index": int(sd["index"]),
+						}
+					service_comps[c] = true
+					service_positions.append(tile)
+					locations[tile] = kind
+					placed = true
+					break
+			if placed:
 				break
-		if best_c >= 0:
-			var tile := _pick_post_enemy_tile(comp_tiles[best_c], comp_centroids[best_c], start_y, used_tiles, locations, enemy_cells, 2, 3)
-			if tile.x < 0:
-				tile = _pick_post_enemy_tile(comp_tiles[best_c], comp_centroids[best_c], start_y, used_tiles, locations, enemy_cells, 1, 2)
-			if tile.x >= 0:
-				used_tiles[tile] = true
-				service_comps[best_c] = true
-				service_positions.append(tile)
-				locations[tile] = kind
 
 	# 3. Place Floor Decks intentionally (dead-end zones guaranteed, deeper zones prioritized, start zone light).
 	var deck_target := int(location_counts.get("deckVault", 20))
@@ -1125,15 +1352,25 @@ static func _place_post_enemy_features(
 	# Guaranteed 1 deck in at least 1 depth-1 zone so the very first battle has immediate deck payoff.
 	var depth1_zones: Array[int] = []
 	for c in range(comp_count):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return {}
 		if c != start_comp and comp_dist[c] == 1 and not portal_comps.has(c) and (comp_tiles[c] as Array).size() >= 10:
 			depth1_zones.append(c)
 	MapGenerationRules._shuffle_ints(depth1_zones, rng)
 	var d1_target := mini(2, depth1_zones.size())
 	for di in range(d1_target):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return {}
 		if placed_decks >= deck_target:
 			break
 		var c := depth1_zones[di]
-		var tile := _pick_post_enemy_tile(comp_tiles[c], comp_centroids[c], start_y, used_tiles, locations, enemy_cells, 2, 3)
+		var tile := (await _pick_post_enemy_tile(comp_tiles[c], comp_centroids[c], start_y, used_tiles, locations, enemy_cells, 2, 3, budget))
+		if budget != null and budget.cancelled:
+			return {}
 		if tile.x >= 0:
 			used_tiles[tile] = true
 			locations[tile] = "deckVault"
@@ -1143,14 +1380,24 @@ static func _place_post_enemy_features(
 	# Guaranteed 1 deck in meaningful dead-end zones (non-start, non-portal).
 	var dead_ends: Array[int] = []
 	for c in range(comp_count):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return {}
 		if c != start_comp and comp_dist[c] >= 1 and not portal_comps.has(c) and decks_in_comp[c] == 0 \
 			and (comp_adj[c] as Array).size() == 1 and (comp_tiles[c] as Array).size() >= 10:
 			dead_ends.append(c)
 	MapGenerationRules._shuffle_ints(dead_ends, rng)
 	for c in dead_ends:
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return {}
 		if placed_decks >= deck_target:
 			break
-		var tile := _pick_post_enemy_tile(comp_tiles[c], comp_centroids[c], start_y, used_tiles, locations, enemy_cells, 2, 3)
+		var tile := (await _pick_post_enemy_tile(comp_tiles[c], comp_centroids[c], start_y, used_tiles, locations, enemy_cells, 2, 3, budget))
+		if budget != null and budget.cancelled:
+			return {}
 		if tile.x >= 0:
 			used_tiles[tile] = true
 			locations[tile] = "deckVault"
@@ -1158,6 +1405,10 @@ static func _place_post_enemy_features(
 			placed_decks += 1
 
 	for _attempt in range(deck_target * 10):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return {}
 		if placed_decks >= deck_target:
 			break
 		var best_c := -1
@@ -1192,7 +1443,9 @@ static func _place_post_enemy_features(
 				best_c = c
 		if best_c < 0:
 			break
-		var tile := _pick_post_enemy_tile(comp_tiles[best_c], comp_centroids[best_c], start_y, used_tiles, locations, enemy_cells, 2, 3)
+		var tile := (await _pick_post_enemy_tile(comp_tiles[best_c], comp_centroids[best_c], start_y, used_tiles, locations, enemy_cells, 2, 3, budget))
+		if budget != null and budget.cancelled:
+			return {}
 		if tile.x < 0:
 			decks_in_comp[best_c] = 99
 			continue
@@ -1207,6 +1460,10 @@ static func _place_post_enemy_features(
 	var altar_comps: Dictionary = {}
 	var altar_centers: Array[Vector2] = []
 	for altar_idx in range(CHOICE_ALTAR_COUNT_PER_REGION):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return {}
 		var is_rare := MapGenerationRules.next_random(rng) < CHOICE_ALTAR_RARE_CHANCE
 		var tier := "rare" if is_rare else "special"
 		var rarity := tier
@@ -1224,7 +1481,9 @@ static func _place_post_enemy_features(
 					continue
 				if (comp_tiles[c] as Array).size() < 12:
 					continue
-				var trio := _pick_choice_altar_trio(comp_tiles[c], comp_centroids[c], start_y, used_tiles, locations, enemy_cells)
+				var trio := (await _pick_choice_altar_trio(comp_tiles[c], comp_centroids[c], start_y, used_tiles, locations, enemy_cells, budget))
+				if budget != null and budget.cancelled:
+					return {}
 				if trio.size() < 3:
 					continue
 				var min_sep := 45.0
@@ -1261,22 +1520,42 @@ static func _place_post_enemy_features(
 	var counts_cfg: Dictionary = REGION_LOOSE_CARD_COUNTS[mini(content_region, REGION_LOOSE_CARD_COUNTS.size() - 1)]
 	var loose_rarities: Array[String] = []
 	for _i in range(int(counts_cfg.get("rare", 0))):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return {}
 		loose_rarities.append("rare")
 	for _i in range(int(counts_cfg.get("special", 0))):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return {}
 		loose_rarities.append("special")
 	for _i in range(int(counts_cfg.get("basic", 0))):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return {}
 		loose_rarities.append("basic")
 	var cards_in_comp := PackedInt32Array()
 	cards_in_comp.resize(comp_count)
 	cards_in_comp.fill(0)
 	var depth1_card_comps: Array[int] = []
 	for c in range(comp_count):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return {}
 		if c != start_comp and comp_dist[c] == 1 and not portal_comps.has(c) and not altar_comps.has(c) and (comp_tiles[c] as Array).size() >= 10:
 			depth1_card_comps.append(c)
 	MapGenerationRules._shuffle_ints(depth1_card_comps, rng)
 	var guaranteed_d1_remaining := mini(2, depth1_card_comps.size())
 	var d1_cursor := 0
 	for rarity in loose_rarities:
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return {}
 		var chosen_c := -1
 		if rarity != "rare" and guaranteed_d1_remaining > 0 and d1_cursor < depth1_card_comps.size():
 			chosen_c = depth1_card_comps[d1_cursor]
@@ -1314,9 +1593,13 @@ static func _place_post_enemy_features(
 					chosen_c = c
 		if chosen_c < 0:
 			continue
-		var tile := _pick_post_enemy_tile(comp_tiles[chosen_c], comp_centroids[chosen_c], start_y, used_tiles, locations, enemy_cells, 2, 2)
+		var tile := (await _pick_post_enemy_tile(comp_tiles[chosen_c], comp_centroids[chosen_c], start_y, used_tiles, locations, enemy_cells, 2, 2, budget))
+		if budget != null and budget.cancelled:
+			return {}
 		if tile.x < 0:
-			tile = _pick_post_enemy_tile(comp_tiles[chosen_c], comp_centroids[chosen_c], start_y, used_tiles, locations, enemy_cells, 1, 1)
+			tile = (await _pick_post_enemy_tile(comp_tiles[chosen_c], comp_centroids[chosen_c], start_y, used_tiles, locations, enemy_cells, 1, 1, budget))
+			if budget != null and budget.cancelled:
+				return {}
 		if tile.x < 0:
 			continue
 		used_tiles[tile] = true
@@ -1335,6 +1618,7 @@ static func _place_post_enemy_features(
 		"locations": locations,
 		"floor_card_spawns": floor_card_spawns,
 		"choice_altar_tiles": choice_altar_tiles,
+		"service_slot_tiles": service_slot_tiles,
 		"comp_of": comp_of,
 		"comp_dist": comp_dist,
 		"service_comps": service_comps,
@@ -1343,16 +1627,103 @@ static func _place_post_enemy_features(
 	}
 
 
+static func _service_slot_defs_for(kind: String) -> Array[Dictionary]:
+	match kind:
+		"cardTransmuter", "tinkerer":
+			return [
+				{"offset": Vector2i(0, 1), "role": "input", "index": 0},
+			]
+		"stickerAltar":
+			return [
+				{"offset": Vector2i(-1, 1), "role": "donor", "index": 0},
+				{"offset": Vector2i(0, 1), "role": "target", "index": 1},
+				{"offset": Vector2i(1, 1), "role": "result", "index": 2},
+			]
+		"demolitionSite":
+			return [
+				{"offset": Vector2i(-1, 1), "role": "deck", "index": 0},
+				{"offset": Vector2i(0, 1), "role": "extract_0", "index": 1},
+				{"offset": Vector2i(1, 1), "role": "extract_1", "index": 2},
+			]
+	return []
+
+
+static func _pick_service_footprint_anchor(
+	tiles: Array,
+	centroid: Vector2,
+	start_y: int,
+	used_tiles: Dictionary,
+	locations: Dictionary,
+	enemy_cells: Array[Vector2i],
+	slot_defs: Array[Dictionary],
+	budget: RefCounted = null) -> Vector2i:
+	var free_set: Dictionary = {}
+	for raw_t in tiles:
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return Vector2i(-1, -1)
+		var t: Vector2i = raw_t
+		if used_tiles.has(t):
+			continue
+		free_set[t] = true
+	for relaxed in [false, true]:
+		var req_ed := 1 if relaxed else 2
+		var best := Vector2i(-1, -1)
+		var best_score := -INF
+		for raw_t in free_set.keys():
+			var anchor: Vector2i = raw_t
+			var ok := true
+			var cells: Array[Vector2i] = [anchor]
+			for sd in slot_defs:
+				var sp: Vector2i = anchor + (sd["offset"] as Vector2i)
+				if not free_set.has(sp):
+					ok = false
+					break
+				cells.append(sp)
+			if not ok:
+				continue
+			var min_ed := 999
+			var min_ld := 999
+			for cell in cells:
+				for ep in enemy_cells:
+					min_ed = mini(min_ed, absi(cell.x - ep.x) + absi(cell.y - ep.y))
+				if min_ed < req_ed:
+					ok = false
+					break
+				for raw_loc in locations.keys():
+					var lp: Vector2i = raw_loc
+					min_ld = mini(min_ld, absi(cell.x - lp.x) + absi(cell.y - lp.y))
+			if not ok:
+				continue
+			var open_neighbors := 0
+			for dy in range(-1, 3):
+				for dx in range(-2, 3):
+					if free_set.has(anchor + Vector2i(dx, dy)):
+						open_neighbors += 1
+			var cd := Vector2(float(anchor.x) - centroid.x, float(anchor.y - start_y) - centroid.y).length()
+			var score := float(open_neighbors) * 2.0 + minf(float(min_ld), 5.0) * 1.4 - cd * 0.85
+			if score > best_score:
+				best_score = score
+				best = anchor
+		if best.x >= 0:
+			return best
+	return Vector2i(-1, -1)
+
+
 static func _pick_choice_altar_trio(
 	tiles: Array,
 	centroid: Vector2,
 	start_y: int,
 	used_tiles: Dictionary,
 	locations: Dictionary,
-	enemy_cells: Array[Vector2i]
-) -> Array[Vector2i]:
+	enemy_cells: Array[Vector2i], budget: RefCounted = null) -> Array[Vector2i]:
 	var free_set: Dictionary = {}
 	for raw_t in tiles:
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return []
 		var t: Vector2i = raw_t
 		if used_tiles.has(t):
 			continue
@@ -1373,6 +1744,10 @@ static func _pick_choice_altar_trio(
 		[Vector2i(1, 0), Vector2i(0, 0), Vector2i(0, -1)],
 	]
 	for pat_idx in range(patterns.size()):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return []
 		var offsets: Array = patterns[pat_idx]
 		var best_trio: Array[Vector2i] = []
 		var best_score := -INF
@@ -1415,9 +1790,12 @@ static func _pick_post_enemy_tile(
 	locations: Dictionary,
 	enemy_cells: Array[Vector2i],
 	min_enemy_d: int,
-	min_loc_d: int
-) -> Vector2i:
+	min_loc_d: int, budget: RefCounted = null) -> Vector2i:
 	for relaxed in [false, true]:
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return Vector2i(-1, -1)
 		var best := Vector2i(-1, -1)
 		var best_score := -INF
 		var req_ed := 1 if relaxed else min_enemy_d
@@ -1455,8 +1833,7 @@ static func _place_region_chasms(
 	map_seed: int,
 	content_region: int,
 	post_features: Dictionary = {},
-	enemy_cells: Array[Vector2i] = []
-) -> void:
+	enemy_cells: Array[Vector2i] = [], budget: RefCounted = null) -> void:
 	var walkable: Dictionary = map_data.get("walkable", {})
 	if not map_data.has("chasms"):
 		map_data["chasms"] = {}
@@ -1474,18 +1851,34 @@ static func _place_region_chasms(
 
 	var enemy_set: Dictionary = {}
 	for ep in enemy_cells:
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return
 		enemy_set[ep] = true
 	var feature_positions: Array[Vector2i] = []
 	var feature_set: Dictionary = {}
 	for raw_p in locations.keys():
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return
 		var p: Vector2i = raw_p
 		feature_positions.append(p)
 		feature_set[p] = true
 	for raw_p in choice_altar_tiles.keys():
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return
 		var p: Vector2i = raw_p
 		feature_positions.append(p)
 		feature_set[p] = true
 	for raw_spawn in floor_card_spawns:
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return
 		var sp_dict: Dictionary = raw_spawn
 		var sp_pos: Vector2i = sp_dict.get("pos", Vector2i(-1, -1))
 		if sp_pos.x >= 0:
@@ -1497,6 +1890,10 @@ static func _place_region_chasms(
 	ineligible.resize(WIDTH * REGION_HEIGHT)
 	ineligible.fill(0)
 	for ly in range(REGION_HEIGHT):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return
 		for x in range(WIDTH):
 			var idx := ly * WIDTH + x
 			if x <= 3 or x >= WIDTH - 4 or ly <= 3 or ly >= REGION_HEIGHT - 4:
@@ -1529,14 +1926,26 @@ static func _place_region_chasms(
 	# Horizontal dividing rock barriers (north comp_a <-> south comp_b, stepped gaps 2..5)
 	var h_pair_runs: Dictionary = {} # Vector2i(ca, cb) -> Array of {x, y0, y1}
 	for x in range(4, WIDTH - 4):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return
 		var ly := 4
 		while ly <= REGION_HEIGHT - 5:
+			if budget != null and budget.should_yield():
+				await budget.next_frame()
+				if budget.cancelled:
+					return
 			var p := Vector2i(x, start_y + ly)
 			if walkable.has(p) or chasms.has(p) or ineligible[ly * WIDTH + x] != 0:
 				ly += 1
 				continue
 			var r0 := ly
 			while ly <= REGION_HEIGHT - 5:
+				if budget != null and budget.should_yield():
+					await budget.next_frame()
+					if budget.cancelled:
+						return
 				var rp := Vector2i(x, start_y + ly)
 				if walkable.has(rp) or chasms.has(rp) or ineligible[ly * WIDTH + x] != 0:
 					break
@@ -1556,14 +1965,26 @@ static func _place_region_chasms(
 						(h_pair_runs[key] as Array).append({"x": x, "r0": r0, "r1": r1})
 
 	for raw_key in h_pair_runs.keys():
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return
 		var pair_key: Vector2i = raw_key
 		var cols: Array = h_pair_runs[raw_key]
 		cols.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["x"]) < int(b["x"]))
 		var ci := 0
 		while ci < cols.size():
+			if budget != null and budget.should_yield():
+				await budget.next_frame()
+				if budget.cancelled:
+					return
 			var run: Array = [cols[ci]]
 			ci += 1
 			while ci < cols.size():
+				if budget != null and budget.should_yield():
+					await budget.next_frame()
+					if budget.cancelled:
+						return
 				var prev_col: Dictionary = run[run.size() - 1]
 				var cur_col: Dictionary = cols[ci]
 				if int(cur_col["x"]) == int(prev_col["x"]) + 1 \
@@ -1607,14 +2028,26 @@ static func _place_region_chasms(
 	# Vertical dividing rock barriers (west comp_a <-> east comp_b, stepped gaps 2..5)
 	var v_pair_runs: Dictionary = {} # Vector2i(ca, cb) -> Array of {ly, r0, r1}
 	for ly in range(4, REGION_HEIGHT - 4):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return
 		var x := 4
 		while x <= WIDTH - 5:
+			if budget != null and budget.should_yield():
+				await budget.next_frame()
+				if budget.cancelled:
+					return
 			var p := Vector2i(x, start_y + ly)
 			if walkable.has(p) or chasms.has(p) or ineligible[ly * WIDTH + x] != 0:
 				x += 1
 				continue
 			var r0 := x
 			while x <= WIDTH - 5:
+				if budget != null and budget.should_yield():
+					await budget.next_frame()
+					if budget.cancelled:
+						return
 				var rp := Vector2i(x, start_y + ly)
 				if walkable.has(rp) or chasms.has(rp) or ineligible[ly * WIDTH + x] != 0:
 					break
@@ -1634,14 +2067,26 @@ static func _place_region_chasms(
 						(v_pair_runs[key] as Array).append({"ly": ly, "r0": r0, "r1": r1})
 
 	for raw_key in v_pair_runs.keys():
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return
 		var pair_key: Vector2i = raw_key
 		var rows: Array = v_pair_runs[raw_key]
 		rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["ly"]) < int(b["ly"]))
 		var ri := 0
 		while ri < rows.size():
+			if budget != null and budget.should_yield():
+				await budget.next_frame()
+				if budget.cancelled:
+					return
 			var run: Array = [rows[ri]]
 			ri += 1
 			while ri < rows.size():
+				if budget != null and budget.should_yield():
+					await budget.next_frame()
+					if budget.cancelled:
+						return
 				var prev_row: Dictionary = run[run.size() - 1]
 				var cur_row: Dictionary = rows[ri]
 				if int(cur_row["ly"]) == int(prev_row["ly"]) + 1 \
@@ -1688,6 +2133,10 @@ static func _place_region_chasms(
 	var overlooks_placed := 0
 	var card_dirs: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
 	for raw_cand in overlook_candidates:
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return
 		if overlooks_placed >= target_overlooks:
 			break
 		var cand: Dictionary = raw_cand
@@ -1733,10 +2182,22 @@ static func _place_region_chasms(
 
 	# Horizontal bridges
 	for ly in range(6, REGION_HEIGHT - 6):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return
 		var x := 5
 		while x <= WIDTH - 6:
+			if budget != null and budget.should_yield():
+				await budget.next_frame()
+				if budget.cancelled:
+					return
 			var run_start := x
 			while x <= WIDTH - 6:
+				if budget != null and budget.should_yield():
+					await budget.next_frame()
+					if budget.cancelled:
+						return
 				var p := Vector2i(x, start_y + ly)
 				if not walkable.has(p) or enemy_set.has(p) or feature_set.has(p) or ineligible[ly * WIDTH + x] != 0:
 					break
@@ -1804,10 +2265,22 @@ static func _place_region_chasms(
 
 	# Vertical bridges
 	for x in range(6, WIDTH - 6):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return
 		var ly := 5
 		while ly <= REGION_HEIGHT - 6:
+			if budget != null and budget.should_yield():
+				await budget.next_frame()
+				if budget.cancelled:
+					return
 			var run_start := ly
 			while ly <= REGION_HEIGHT - 6:
+				if budget != null and budget.should_yield():
+					await budget.next_frame()
+					if budget.cancelled:
+						return
 				var p := Vector2i(x, start_y + ly)
 				if not walkable.has(p) or enemy_set.has(p) or feature_set.has(p) or ineligible[ly * WIDTH + x] != 0:
 					break
@@ -1877,6 +2350,10 @@ static func _place_region_chasms(
 	var target_bridges := 3
 	var bridges_placed := 0
 	for raw_cand in bridge_candidates:
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return
 		if bridges_placed >= target_bridges:
 			break
 		var cand: Dictionary = raw_cand
@@ -2140,15 +2617,19 @@ static func _place_prefab(map_data: Dictionary, top_left: Vector2i, grid: Array,
 					map_data["room_types"][position] = "vaultInterior"
 
 
-static func _add_region_gold(map_data: Dictionary, region_index: int, map_seed: int, main_floor: PackedByteArray) -> void:
+static func _add_region_gold(map_data: Dictionary, region_index: int, map_seed: int, main_floor: PackedByteArray, budget: RefCounted = null) -> void:
 	var region_point := Vector2i(region_index, 0)
-	var pile_count := 96 + floori(MapGenerationRules.seeded_roll(region_point, map_seed, 7304) * 16.0)
+	var pile_count := 28 + floori(MapGenerationRules.seeded_roll(region_point, map_seed, 7304) * 8.0)
 	var start_y := region_index * REGION_STRIDE
 	var room_types: Dictionary = map_data["room_types"]
 	var walkable: Dictionary = map_data["walkable"]
 	var protected_cells: Dictionary = map_data.get("protected_cells", {})
 	var candidates: Array[Dictionary] = []
 	for local_y in range(REGION_HEIGHT):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return
 		for x in range(WIDTH):
 			var index := local_y * WIDTH + x
 			if index >= main_floor.size() or not main_floor[index]:
@@ -2171,13 +2652,17 @@ static func _add_region_gold(map_data: Dictionary, region_index: int, map_seed: 
 
 	var selected: Array[Dictionary] = []
 	for candidate in candidates:
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return
 		if selected.size() >= pile_count:
 			break
 		var position: Vector2i = candidate["position"]
 		var spaced := true
 		for other in selected:
 			var other_position: Vector2i = other["position"]
-			if maxi(absi(position.x - other_position.x), absi(position.y - other_position.y)) < 3:
+			if maxi(absi(position.x - other_position.x), absi(position.y - other_position.y)) < 5:
 				spaced = false
 				break
 		if spaced:
@@ -2194,6 +2679,10 @@ static func _add_region_gold(map_data: Dictionary, region_index: int, map_seed: 
 	var weights: Array[Dictionary] = []
 	var total_weight := 0.0
 	for pile in selected:
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return
 		var position: Vector2i = pile["position"]
 		var browser_position := Vector2i(position.x - START.x, position.y)
 		var roll := MapGenerationRules.seeded_roll(browser_position, map_seed, 7302)
@@ -2208,7 +2697,11 @@ static func _add_region_gold(map_data: Dictionary, region_index: int, map_seed: 
 		})
 	var allocated := 0
 	for item in weights:
-		var exact := float(1000 - pile_count) * float(item["weight"]) / total_weight
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return
+		var exact := float(1000 - selected.size()) * float(item["weight"]) / total_weight
 		item["amount"] = floori(exact) + 1
 		item["remainder"] = exact - floori(exact)
 		allocated += int(item["amount"])
@@ -2219,8 +2712,16 @@ static func _add_region_gold(map_data: Dictionary, region_index: int, map_seed: 
 	)
 	var undistributed := 1000 - allocated
 	for index in range(undistributed):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return
 		weights[index]["amount"] = int(weights[index]["amount"]) + 1
 	for item in weights:
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return
 		map_data["gold_piles"][item["position"]] = int(item["amount"])
 
 
@@ -2288,6 +2789,7 @@ static func create_time_room_map(seed_value: int) -> Dictionary:
 		"enemy_memory": {},
 		"enemy_memory_states": {},
 		"gold_piles": {},
+		"gates": {},
 		"safe_areas": {},
 		"safe_portals": {},
 		"gateway_tiles": {},
@@ -2345,7 +2847,7 @@ static func _fov_quadrant_cell(origin: Vector2i, quadrant: int, depth: int, col:
 			return Vector2i(origin.x - depth, origin.y + col)
 
 
-static func _reveal_visible(map_data: Dictionary, position: Vector2i) -> void:
+static func _reveal_visible(map_data: Dictionary, position: Vector2i, vision_radius: int = PLAYER_VISION_RADIUS) -> void:
 	var visible_now: Dictionary = {}
 	var seen: Dictionary = map_data.get("seen", {})
 	if is_time_room_map(map_data):
@@ -2359,7 +2861,8 @@ static func _reveal_visible(map_data: Dictionary, position: Vector2i) -> void:
 
 	# 4-Quadrant Inclusive Shadowcasting (intuitive straight-line FOV; walkable & chasm transparent, rock opaque).
 	# Step 1: Collect straight-line-visible transparent cells (exact cell-midpoint slopes, zero wall-punching).
-	var max_dist_sq := PLAYER_VISION_RADIUS * PLAYER_VISION_RADIUS + PLAYER_VISION_RADIUS + 3 # 45 for r=6
+	var r := maxi(1, vision_radius)
+	var max_dist_sq := r * r + r + (3 if r >= 4 else 1) # 45 for r=6, 13 for r=3, 3 for r=1
 	var raw_open: Dictionary = {position: true}
 	for quadrant in range(4):
 		var stack: Array = [[1, -1.0, 1.0]]
@@ -2368,7 +2871,7 @@ static func _reveal_visible(map_data: Dictionary, position: Vector2i) -> void:
 			var depth: int = int(row[0])
 			var start_slope: float = float(row[1])
 			var end_slope: float = float(row[2])
-			if depth > PLAYER_VISION_RADIUS or start_slope > end_slope + 1e-6:
+			if depth > r or start_slope > end_slope + 1e-6:
 				continue
 			var min_col := int(floor(float(depth) * start_slope + 0.5))
 			var max_col := int(ceil(float(depth) * end_slope - 0.5))
@@ -2393,12 +2896,12 @@ static func _reveal_visible(map_data: Dictionary, position: Vector2i) -> void:
 				if prev_state == 1 and not is_wall:
 					start_slope = maxf(start_slope, left_slope)
 				elif prev_state == 2 and is_wall:
-					if depth < PLAYER_VISION_RADIUS:
+					if depth < r:
 						var child_end := minf(end_slope, left_slope)
 						if start_slope <= child_end + 1e-6:
 							stack.append([depth + 1, start_slope, child_end])
 				prev_state = 1 if is_wall else 2
-			if prev_state == 2 and depth < PLAYER_VISION_RADIUS:
+			if prev_state == 2 and depth < r:
 				stack.append([depth + 1, start_slope, end_slope])
 
 	# Step 2: Keep only the 4-connected open component containing the player so detached rooms or
@@ -2512,9 +3015,142 @@ static func remember_visible_vaults(map_data: Dictionary, position: Vector2i, de
 	return changed
 
 
-static func reveal_visible(map_data: Dictionary, position: Vector2i) -> void:
-	_reveal_visible(map_data, position)
+static func reveal_visible(map_data: Dictionary, position: Vector2i, vision_radius: int = PLAYER_VISION_RADIUS) -> void:
+	_reveal_visible(map_data, position, vision_radius)
 	refresh_enemy_memory(map_data)
+
+
+static func is_closed_gate_tile(map_data: Dictionary, position: Vector2i) -> bool:
+	var gates: Dictionary = map_data.get("gates", {})
+	if not gates.has(position):
+		return false
+	var gate: Variant = gates[position]
+	return typeof(gate) == TYPE_DICTIONARY and not bool((gate as Dictionary).get("opened", false))
+
+
+static func gate_at(map_data: Dictionary, position: Vector2i) -> Dictionary:
+	var gates: Dictionary = map_data.get("gates", {})
+	var gate: Variant = gates.get(position, null)
+	return gate if typeof(gate) == TYPE_DICTIONARY else {}
+
+
+static func open_gate_at(map_data: Dictionary, position: Vector2i) -> void:
+	var gates: Dictionary = map_data.get("gates", {})
+	if gates.has(position) and typeof(gates[position]) == TYPE_DICTIONARY:
+		(gates[position] as Dictionary)["opened"] = true
+
+
+static func _select_non_bridge_gate_positions(
+	region_cells: Dictionary,
+	enemy_cells: Array[Vector2i],
+	region_index: int,
+	map_seed: int
+) -> Dictionary:
+	var selected_gates: Dictionary = {}
+	if enemy_cells.size() <= 1:
+		return selected_gates
+	var enemy_set: Dictionary = {}
+	for ep in enemy_cells:
+		enemy_set[ep] = true
+	# Build 8-way connected components of walkable region floor excluding all chokepoints.
+	var comp_of: Dictionary = {}
+	var num_comps := 0
+	for raw_cell in region_cells.keys():
+		var cell: Vector2i = raw_cell
+		if comp_of.has(cell) or enemy_set.has(cell):
+			continue
+		var cid := num_comps
+		num_comps += 1
+		var q: Array[Vector2i] = [cell]
+		comp_of[cell] = cid
+		var qi := 0
+		while qi < q.size():
+			var cur := q[qi]
+			qi += 1
+			for dir in MOVE_EIGHT_DIRECTIONS:
+				var nxt: Vector2i = cur + dir
+				if region_cells.has(nxt) and not comp_of.has(nxt) and not enemy_set.has(nxt):
+					comp_of[nxt] = cid
+					q.append(nxt)
+	if num_comps <= 1:
+		return selected_gates
+
+	# Record which components each chokepoint touches (8-way adjacent).
+	var edge_comps: Array = []
+	for ep in enemy_cells:
+		var touched: Array[int] = []
+		for dir in MOVE_EIGHT_DIRECTIONS:
+			var nxt: Vector2i = ep + dir
+			if comp_of.has(nxt):
+				var cid := int(comp_of[nxt])
+				if not touched.has(cid):
+					touched.append(cid)
+		edge_comps.append(touched)
+
+	var active: PackedByteArray = PackedByteArray()
+	active.resize(enemy_cells.size())
+	active.fill(1)
+	var base_cc := _count_zone_graph_components(num_comps, edge_comps, active, -1)
+
+	var target_count := maxi(1, roundi(float(enemy_cells.size()) * GATE_REPLACEMENT_RATIO))
+	var order: Array[int] = []
+	for i in range(enemy_cells.size()):
+		order.append(i)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = (int(map_seed) ^ (region_index * 0x51a7c3) ^ 0x29e1b7) & 0x7fffffffffffffff
+	for i in range(order.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var tmp := order[i]
+		order[i] = order[j]
+		order[j] = tmp
+
+	for idx in order:
+		if selected_gates.size() >= target_count:
+			break
+		var touched: Array = edge_comps[idx]
+		if touched.size() < 2:
+			continue
+		if _count_zone_graph_components(num_comps, edge_comps, active, idx) == base_cc:
+			active[idx] = 0
+			selected_gates[enemy_cells[idx]] = true
+	return selected_gates
+
+
+static func _count_zone_graph_components(num_comps: int, edge_comps: Array, active: PackedByteArray, skip_idx: int) -> int:
+	var adj: Array = []
+	adj.resize(num_comps)
+	for i in range(num_comps):
+		adj[i] = []
+	for e in range(edge_comps.size()):
+		if e == skip_idx or active[e] == 0:
+			continue
+		var touched: Array = edge_comps[e]
+		for a_i in range(touched.size()):
+			var u := int(touched[a_i])
+			for b_i in range(a_i + 1, touched.size()):
+				var v := int(touched[b_i])
+				(adj[u] as Array).append(v)
+				(adj[v] as Array).append(u)
+	var visited := PackedByteArray()
+	visited.resize(num_comps)
+	visited.fill(0)
+	var groups := 0
+	for start_c in range(num_comps):
+		if visited[start_c] != 0:
+			continue
+		groups += 1
+		var q: Array[int] = [start_c]
+		visited[start_c] = 1
+		var qi := 0
+		while qi < q.size():
+			var cur := q[qi]
+			qi += 1
+			for nb in adj[cur]:
+				var nid := int(nb)
+				if visited[nid] == 0:
+					visited[nid] = 1
+					q.append(nid)
+	return groups
 
 
 static func refresh_enemy_memory(map_data: Dictionary) -> void:

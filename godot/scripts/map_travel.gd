@@ -34,6 +34,10 @@ static func find_enemy_avoiding_route(
 	for enemy_position in _known_travel_enemy_positions(map_data, defeated_enemies):
 		if walkable.has(enemy_position):
 			enemy_cells[enemy_position] = true
+	var gates: Dictionary = map_data.get("gates", {})
+	for raw_gate_pos in gates.keys():
+		if raw_gate_pos is Vector2i and MapRules.is_closed_gate_tile(map_data, raw_gate_pos):
+			enemy_cells[raw_gate_pos] = true
 
 	var first_node := {
 		"position": start,
@@ -342,11 +346,15 @@ static func _update_avoided_rooms(map_data: Dictionary, progress: Dictionary, de
 	return blocked
 
 
-static func _blocked_rooms_from_history(_map_data: Dictionary, history: Dictionary) -> Dictionary:
+static func _blocked_rooms_from_history(map_data: Dictionary, history: Dictionary) -> Dictionary:
 	var blocked: Dictionary = {}
 	for snapshot in history.values():
 		var position: Vector2i = snapshot["position"]
 		blocked[position] = true
+	var gates: Dictionary = map_data.get("gates", {})
+	for raw_gate_pos in gates.keys():
+		if raw_gate_pos is Vector2i and MapRules.is_closed_gate_tile(map_data, raw_gate_pos):
+			blocked[raw_gate_pos] = true
 	return blocked
 
 

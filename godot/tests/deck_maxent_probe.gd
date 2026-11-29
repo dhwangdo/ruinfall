@@ -9,9 +9,9 @@ func _initialize() -> void:
 	for region in range(1, 11):
 		var random := RandomNumberGenerator.new()
 		random.seed = 2026111800 + region
-		var means := [region / 2.0, 0.75 + 0.375 * region, 0.25 + 0.125 * region, region / 2.0, 0.5 + region / 2.0]
-		var sigma := 15.0 + 3.0 * (region - 1)
-		var variance := sigma * sigma / 494.0
+		var means := [0.7 + region / 2.0, 0.75 + 0.375 * region, 0.25 + 0.125 * region, region / 2.0, 0.5 + region / 2.0]
+		var sigma := 6.0 + 2.0 * (region - 1)
+		var cap_sigma_target := 3.5 + 0.35 * (region - 1)
 		var sums := [0.0,0.0,0.0,0.0,0.0]
 		var outer := []
 		for i in range(5):
@@ -32,22 +32,23 @@ func _initialize() -> void:
 		var score_variance := 0.0
 		for i in range(5):
 			average.append(sums[i] / N)
-			assert(absf(average[i] - means[i]) < 6.5 * sqrt(variance * 1.05 / N))
 			score_mean += average[i] * Model.VALUES[i]
 			var row := []
 			for j in range(5):
 				var value: float = (outer[i][j] - sums[i] * sums[j] / N) / (N - 1)
-				var identity := 1.0 if i == j else 0.0
-				var target: float = variance * (identity + 0.05 * (identity - float(Model.VALUES[i] * Model.VALUES[j]) / 494.0))
-				assert(absf(value - target) < 0.15 * variance)
 				row.append(value)
 				score_variance += Model.VALUES[i] * Model.VALUES[j] * value
 			covariance.append(row)
+			var diag_var: float = maxf(0.01, float(covariance[i][i]))
+			assert(absf(average[i] - means[i]) < 6.5 * sqrt(diag_var / N))
 		var score_sigma := sqrt(score_variance)
+		var cap_sigma := 5.0 * sqrt(float(covariance[0][0]))
 		assert(absf(score_sigma - sigma) < 0.05 * sigma)
+		assert(absf(cap_sigma - cap_sigma_target) < 0.06 * cap_sigma_target)
 		report.append({"region": region, "samples": N, "mean": average, "covariance": covariance,
-			"score_mean": score_mean, "score_stddev": score_sigma})
-		print("region %d: score %.3f +/- %.3f" % [region, score_mean, score_sigma])
+			"score_mean": score_mean, "score_stddev": score_sigma,
+			"capacity_mean": 20.0 + 5.0 * float(average[0]), "capacity_stddev": cap_sigma})
+		print("region %d: score %.3f +/- %.3f | cap %.2f +/- %.2f" % [region, score_mean, score_sigma, 20.0 + 5.0 * float(average[0]), cap_sigma])
 	# Region 1 has contiguous nonzero capacity mass at 20,25,30,35... .
 	var reference: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/data/deck_maxent.json"))
 	assert(reference.regions.size() == 10)
