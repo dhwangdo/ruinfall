@@ -4,6 +4,7 @@ class_name PortMapGenerationRules
 const UINT32_MASK := 0xffffffff
 const UINT32_SCALE := 4294967296.0
 const CARDINAL_DIRECTIONS := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
+const TIME_ROOM_GATE_ENABLED := false
 
 
 static func _u32(value: int) -> int:
@@ -84,7 +85,7 @@ static func roll_region_location_counts(seed_value: int, region_index: int) -> D
 		"wayfinder": 3,
 		"demolitionSite": 1,
 		"leapOfFaith": 2,
-		"timeRoomGate": 1 if region_index < 5 else 0,
+		"timeRoomGate": (1 if region_index < 5 else 0) if TIME_ROOM_GATE_ENABLED else 0,
 	}
 
 
@@ -490,7 +491,7 @@ static func generate_floor(
 			center.x, center.y, 2.4 if portal else 2.0, 1.5 if portal else 1.4
 		)
 
-	var target := maxi(nodes.size(), floori(float(size) / 115.0))
+	var target := maxi(nodes.size(), floori(float(size) / 108.0))
 	for _attempt in range(target * 90):
 		if budget != null and budget.should_yield():
 			await budget.next_frame()
@@ -503,7 +504,7 @@ static func generate_floor(
 		var near_node := false
 		for node in nodes:
 			var node_index: int = node["index"]
-			if _squared_distance(node_index, y * width + x, width) < 52:
+			if _squared_distance(node_index, y * width + x, width) < 46:
 				near_node = true
 				break
 		if near_node:
@@ -730,9 +731,9 @@ static func generate_floor(
 
 static func _add_layout_node(nodes: Array[Dictionary], room_candidates: Array[Dictionary], floor_cells: PackedByteArray, forbidden: PackedByteArray, random: Dictionary, width: int, height: int, x: int, y: int, rx: float = -1.0, ry: float = -1.0) -> void:
 	if rx < 0.0:
-		rx = 2.4 + next_random(random) * 1.2
+		rx = 2.2 + next_random(random) * 1.1
 	if ry < 0.0:
-		ry = 1.9 + next_random(random) * 1.0
+		ry = 1.75 + next_random(random) * 0.9
 	var index := y * width + x
 	var cells: Array[int] = []
 	for yy in range(floori(float(y) - ry - 1.0), ceili(float(y) + ry + 1.0)):

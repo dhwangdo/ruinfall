@@ -32,7 +32,7 @@ static func format(card: Dictionary, battle_state: Dictionary = {}, use_battle_c
 				"피해를 %d 줍니다." % int(card.get("value", 11)),
 				"피해를 %d씩 %d번 줍니다." % [int(card.get("value", 11)), hits]
 			)
-			description += "\n재련됨 (%d회)." % completed_forges.size()
+			description += "\n재련됨."
 		description += "\n재련 x%d: [공격]" % maxi(0, 99 - completed_forges.size())
 	elif bool(card.get("forged", false)):
 		if effect == "double_hit":

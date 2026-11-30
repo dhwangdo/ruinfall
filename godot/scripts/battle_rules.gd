@@ -1404,7 +1404,15 @@ static func _resolve_card_attack_phase(next: Dictionary, card: Dictionary, effec
 		return {"total_damage": all_in_total_damage, "thorn_damage_total": all_in_thorns}
 	var base_damage := _compute_card_base_damage(next, card, effect)
 	var dice_bonus_consumed := false
-	if effect == "dice_gamble_strike":
+	var collapse_ray_triggered := false
+	if effect == "dice_collapse_ray":
+		var collapse_res := DiceRules.consume_qualifying(next, 15)
+		if not bool(collapse_res.get("consumed", false)):
+			next["message"] = "%s: 조건 미충족 (15+ 주사위 필요)" % card.get("name", "카드")
+			return {"total_damage": 0, "thorn_damage_total": 0}
+		dice_bonus_consumed = true
+		collapse_ray_triggered = true
+	elif effect == "dice_gamble_strike":
 		var gamble_res := DiceRules.consume_qualifying(next, 8)
 		if bool(gamble_res.get("consumed", false)):
 			base_damage += 15
@@ -1446,6 +1454,11 @@ static func _resolve_card_attack_phase(next: Dictionary, card: Dictionary, effec
 				damage_to_target += int(hit_result.get("damage", 0))
 				thorn_damage_total += int(hit_result.get("thorns", 0))
 			total_damage += damage_to_target
+	if collapse_ray_triggered and selected_enemy_index >= 0 and selected_enemy_index < next.get("enemies", []).size():
+		var target_enemy: Dictionary = next["enemies"][selected_enemy_index]
+		if int(target_enemy.get("hp", 0)) > 0:
+			target_enemy["weak"] = int(target_enemy.get("weak", 0)) + 2
+			target_enemy["vulnerable"] = int(target_enemy.get("vulnerable", 0)) + 2
 	_load_enemy_aliases(next, selected_enemy_index)
 	var hit_suffix := " (%d회 공격)" % hit_count if hit_count > 1 else ""
 	var target_suffix := " · 모든 적" if target_indexes.size() > 1 else ""
@@ -1698,17 +1711,18 @@ static func _apply_card_play_effect(next: Dictionary, card: Dictionary, card_id:
 				DiceRules.gain_dice(next, 1)
 				next["message"] += " · 주사위(%d) 소모 · 주사위 1개 획득" % int(counter_res.get("effective", 0))
 		"dice_lucky_punch":
-			var punch_res := DiceRules.consume_qualifying(next, 15)
+			var punch_res := DiceRules.consume_qualifying(next, 12)
 			if bool(punch_res.get("consumed", false)):
-				next["enemy_weak"] = int(next.get("enemy_weak", 0)) + 2
-				next["enemy_vulnerable"] = int(next.get("enemy_vulnerable", 0)) + 2
-				next["message"] += " · 주사위(%d) 소모 · 약화·취약 2 부여" % int(punch_res.get("effective", 0))
+				next["enemy_weak"] = int(next.get("enemy_weak", 0)) + 1
+				next["enemy_vulnerable"] = int(next.get("enemy_vulnerable", 0)) + 1
+				next["message"] += " · 주사위(%d) 소모 · 약화·취약 1 부여" % int(punch_res.get("effective", 0))
 		"dice_palm_reading":
 			var palm_res := DiceRules.consume_qualifying(next, 10)
 			if bool(palm_res.get("consumed", false)):
 				var avail := _available_draw_card_count(next)
 				next["pending_draws"] = mini(int(next.get("pending_draws", 0)) + 3, avail)
-				next["message"] += " · 주사위(%d) 소모 · 3장 드로우" % int(palm_res.get("effective", 0))
+				next["stars"] = int(next.get("stars", 0)) + 1
+				next["message"] += " · 주사위(%d) 소모 · 3장 드로우 · ★ 1 획득" % int(palm_res.get("effective", 0))
 		"dice_refracted_ray":
 			var ray_count := 1
 			var ray_res := DiceRules.consume_qualifying(next, 15)
@@ -1725,13 +1739,6 @@ static func _apply_card_play_effect(next: Dictionary, card: Dictionary, card_id:
 				var avail_godsend := _available_draw_card_count(next)
 				next["pending_draws"] = mini(int(next.get("pending_draws", 0)) + 2, avail_godsend)
 				next["message"] += " · 주사위(%d) 소모 · 에너지 +2 · 2장 드로우" % int(godsend_res.get("effective", 0))
-		"dice_break_spirit":
-			next["enemy_weak"] = int(next.get("enemy_weak", 0)) + 1
-			next["message"] += " · 약화 1 부여"
-			var spirit_res := DiceRules.consume_qualifying(next, 16)
-			if bool(spirit_res.get("consumed", false)):
-				next["enemy_strength"] = int(next.get("enemy_strength", 0)) - 4
-				next["message"] += " · 주사위(%d) 소모 · 힘 4 감소" % int(spirit_res.get("effective", 0))
 		"dice_catastrophe":
 			var cat_res := DiceRules.consume_qualifying(next, 18)
 			if bool(cat_res.get("consumed", false)):
@@ -2085,7 +2092,6 @@ static func _refresh_enemy_intent(state: Dictionary) -> void:
 	if not actions.is_empty():
 		if int(state.get("player_invulnerability_turns", 0)) > 0:
 			state["enemy_intent"] += " · 무적"
-			return
 		var action: Dictionary = actions[int(state["enemy_action_index"])]
 		if int(action.get("damage", 0)) <= 0:
 			return

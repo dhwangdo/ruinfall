@@ -32,6 +32,7 @@ const MapTravel = preload("res://scripts/map_travel.gd")
 const MapEnemies = preload("res://scripts/map_enemies.gd")
 const BattleRules = preload("res://scripts/battle_rules.gd")
 const EnemyCatalog = preload("res://scripts/enemy_catalog.gd")
+const EnemyTileArt = preload("res://scripts/enemy_tile_art.gd")
 const CardStickers = preload("res://scripts/stickers.gd")
 const MapMinimap = preload("res://scripts/map_minimap.gd")
 const MapHudStyle = preload("res://scripts/map_hud_style.gd")
@@ -91,6 +92,7 @@ const COLOR_CARD := Color("#e1dfd8")
 const WEB_UI_FONT: FontFile = preload("res://assets/fonts/PretendardVariable.woff2")
 const RUN_SAVE_PATH := "user://run_state.save"
 const SKIP_REGION_ZERO := true
+const MAP_SEARCH_ENABLED := false
 const SETTINGS_PATH := "user://settings.cfg"
 const INVENTORY_CAPACITY := 15
 const MAX_OWNED_DECKS := 3
@@ -519,7 +521,7 @@ func _input(event: InputEvent) -> void:
 			run_reset_hold.start("shortcut")
 			get_viewport().set_input_as_handled()
 			return
-		if event.keycode == KEY_F and (event.ctrl_pressed or event.meta_pressed) and not event.alt_pressed \
+		if MAP_SEARCH_ENABLED and event.keycode == KEY_F and (event.ctrl_pressed or event.meta_pressed) and not event.alt_pressed \
 			and screen_name == "map" and not is_instance_valid(player_name_setup_overlay) \
 			and not is_instance_valid(map_settings_overlay) and not is_instance_valid(map_debug_controller.active_card_catalog) \
 			and not auto_travel_active and not map_travel_active:
@@ -529,6 +531,19 @@ func _input(event: InputEvent) -> void:
 		if not text_focused and not is_instance_valid(player_name_setup_overlay) \
 			and not is_instance_valid(map_settings_overlay) and not is_instance_valid(active_map_search_panel) \
 			and not is_instance_valid(map_debug_controller.active_card_catalog):
+			if screen_name == "battleDeckCheck" and is_instance_valid(active_battle_deck_check_modal):
+				if event.keycode in [KEY_LEFT, KEY_UP]:
+					_step_battle_deck_preview(-1)
+					get_viewport().set_input_as_handled()
+					return
+				if event.keycode in [KEY_RIGHT, KEY_DOWN]:
+					_step_battle_deck_preview(1)
+					get_viewport().set_input_as_handled()
+					return
+				if event.keycode in [KEY_ENTER, KEY_KP_ENTER]:
+					_confirm_battle_deck()
+					get_viewport().set_input_as_handled()
+					return
 			if screen_name == "map" and event.keycode == KEY_B and not auto_travel_active and not map_travel_active:
 				map_debug_controller.count_activation(self)
 				get_viewport().set_input_as_handled()
@@ -1262,6 +1277,8 @@ func _start_run() -> void:
 		"sticker_service_uses": {},
 		"map": initial_map,
 		"defeated_enemies": [],
+		"defeated_enemy_counts": {},
+		"leap_of_faith_uses": 0,
 	}
 	run_state = next_run_state
 	_materialize_pending_floor_decks()
@@ -2039,6 +2056,8 @@ func _show_inventory() -> void:
 
 
 func _open_map_search() -> void:
+	if not MAP_SEARCH_ENABLED:
+		return
 	if screen_name != "map" or run_state.is_empty() or auto_travel_active or map_travel_active:
 		return
 	_clear_map_vault_preview()
@@ -2428,7 +2447,9 @@ func _use_current_map_tile() -> void:
 	elif room_type == "wayfinder":
 		special_terrain_controller.use_wayfinder(self, current)
 	elif room_type == "leapOfFaith":
-		special_terrain_controller.use_leap_of_faith(self, current)
+		var leap_dest := special_terrain_controller.use_leap_of_faith(self, current)
+		if leap_dest.x < 0 and is_instance_valid(active_map_view):
+			active_map_view.show_misfire_question_popup()
 	elif room_type == "timeRoomGate":
 		special_terrain_controller.enter_time_room(self, current)
 	elif room_type == "timeReturnPortal":
@@ -2436,6 +2457,8 @@ func _use_current_map_tile() -> void:
 	elif room_type == "portal":
 		var entries: Dictionary = map_data.get("safe_area_entries", {})
 		if not entries.has(region_index):
+			if is_instance_valid(active_map_view):
+				active_map_view.show_misfire_question_popup()
 			return
 		safe_area_unlock_pending_animation = false
 		run_state["position"] = entries[region_index]
@@ -2443,6 +2466,8 @@ func _use_current_map_tile() -> void:
 		run_state["region_battle_wins"] = 0
 	elif room_type == "safePortal":
 		if region_index >= MapRules.REGION_COUNT - 1:
+			if is_instance_valid(active_map_view):
+				active_map_view.show_misfire_question_popup()
 			return
 		_poll_background_map_generation()
 		var target_region := region_index + 1
@@ -2942,6 +2967,42 @@ func _build_gate_panel(gate: Dictionary, interactive: bool, gate_pos: Vector2i) 
 		if bool(parts.get("currency", false)):
 			line.add_child(CurrencyGlyphArt.make_control(float(font_sz) + 6.0, Color("#f2cf69")))
 
+		var ename := str(parts.get("enemy_name", ""))
+		if not ename.is_empty():
+			var etex: Texture2D = EnemyTileArt.texture_for({"name": ename})
+			if etex != null:
+				var e_wrap := CenterContainer.new()
+				e_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				e_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+				var e_rect := TextureRect.new()
+				e_rect.texture = etex
+				e_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				e_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+				e_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+				e_rect.custom_minimum_size = Vector2(sticker_px, sticker_px)
+				e_rect.size = Vector2(sticker_px, sticker_px)
+				e_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				e_wrap.add_child(e_rect)
+				line.add_child(e_wrap)
+
+		var tkind := str(parts.get("terrain_kind", ""))
+		if not tkind.is_empty():
+			var ttex: Texture2D = PortMapTileAppearance.ROOM_TEXTURES.get(tkind, null)
+			if ttex != null:
+				var t_wrap := CenterContainer.new()
+				t_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				t_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+				var t_rect := TextureRect.new()
+				t_rect.texture = ttex
+				t_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				t_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+				t_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+				t_rect.custom_minimum_size = Vector2(sticker_px, sticker_px)
+				t_rect.size = Vector2(sticker_px, sticker_px)
+				t_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				t_wrap.add_child(t_rect)
+				line.add_child(t_wrap)
+
 		var sid := str(parts.get("sticker_id", ""))
 		if not sid.is_empty():
 			var icon_wrap := CenterContainer.new()
@@ -3345,6 +3406,19 @@ func _show_battle_deck_check() -> void:
 func _select_battle_deck_preview(deck_id: String) -> void:
 	pending_battle_deck_id = deck_id
 	_show_battle_deck_check()
+
+
+func _step_battle_deck_preview(delta: int) -> void:
+	var owned_decks: Array = run_state.get("owned_decks", [])
+	if owned_decks.size() <= 1:
+		return
+	var current_idx := 0
+	for i in range(owned_decks.size()):
+		if str(owned_decks[i].get("id", "")) == pending_battle_deck_id:
+			current_idx = i
+			break
+	var next_idx := (current_idx + delta + owned_decks.size()) % owned_decks.size()
+	_select_battle_deck_preview(str(owned_decks[next_idx].get("id", "")))
 
 
 func _battle_deck_check_group_less(left: Dictionary, right: Dictionary) -> bool:
@@ -4649,6 +4723,13 @@ func _finish_battle_win() -> void:
 	if not run_state["defeated_enemies"].has(position):
 		run_state["defeated_enemies"].append(position)
 		run_state["region_battle_wins"] = int(run_state.get("region_battle_wins", 0)) + 1
+		var enemy_counts: Dictionary = run_state.get("defeated_enemy_counts", {})
+		for e in battle_state.get("enemies", []):
+			if e is Dictionary:
+				var ename := str((e as Dictionary).get("name", ""))
+				if not ename.is_empty():
+					enemy_counts[ename] = int(enemy_counts.get(ename, 0)) + 1
+		run_state["defeated_enemy_counts"] = enemy_counts
 		MapRules.mark_enemy_defeated(run_state["map"], position)
 		run_state["player_hp"] = int(battle_state["player_hp"])
 		special_terrain_controller.advance_time_paradox_track(run_state, position, is_boss)
@@ -4918,7 +4999,6 @@ func _show_map_card_hover_preview(anchor_rect: Rect2, card: Dictionary) -> void:
 	var viewport_size := get_viewport_rect().size
 	frame.global_position = CardHoverPreview.position_for(anchor_rect, viewport_size)
 	active_card_hover_preview = frame
-	_request_info_tooltip("keyword", card, active_map_view)
 
 
 func _compute_nonmodal_terrain_evals() -> Dictionary:
@@ -4940,6 +5020,8 @@ func _try_execute_nonmodal_terrain(terrain_pos: Vector2i) -> void:
 	rng.randomize()
 	var res := NonmodalTerrainRules.execute_terrain(run_state, terrain_pos, rng)
 	if not bool(res.get("ok", false)):
+		if is_instance_valid(active_map_view):
+			active_map_view.show_misfire_question_popup()
 		return
 	_hide_card_hover_preview()
 	_save_run()
@@ -5390,11 +5472,12 @@ func _build_map_top_hud() -> Control:
 	actions_box.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	actions_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	toolbar.add_child(actions_box)
-	var search_button := _button("검색", Callable(self, "_open_map_search"), MapHudStyle.button_size(tid, "search"))
-	active_map_search_button = search_button
-	MapHudStyle.style_action_button(search_button, tid, "search", map_control_font)
-	search_button.disabled = auto_travel_active or map_travel_active
-	actions_box.add_child(search_button)
+	if MAP_SEARCH_ENABLED:
+		var search_button := _button("검색", Callable(self, "_open_map_search"), MapHudStyle.button_size(tid, "search"))
+		active_map_search_button = search_button
+		MapHudStyle.style_action_button(search_button, tid, "search", map_control_font)
+		search_button.disabled = auto_travel_active or map_travel_active
+		actions_box.add_child(search_button)
 	actions_box.add_child(_map_restart_button())
 	var inventory_button := _button("인벤토리", Callable(self, "_show_deck"), MapHudStyle.button_size(tid, "inventory"))
 	MapHudStyle.style_action_button(inventory_button, tid, "inventory", map_control_font)

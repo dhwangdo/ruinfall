@@ -68,7 +68,8 @@ func configure(data: Dictionary, player: Vector2i, _region: int, marker: String,
 	for drop in floor_cards + floor_consumable_drops:
 		item_positions[Vector2i(int(drop.get("x", -1)), int(drop.get("y", -1)))] = true
 	for drop in floor_deck_drops:
-		deck_positions[Vector2i(int(drop.get("x", -1)), int(drop.get("y", -1)))] = true
+		if not bool(drop.get("player_dropped", false)):
+			deck_positions[Vector2i(int(drop.get("x", -1)), int(drop.get("y", -1)))] = true
 	_set_layout_size(display_size, false)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	queue_redraw()

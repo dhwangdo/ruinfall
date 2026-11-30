@@ -71,6 +71,7 @@ var map_data: Dictionary = {}
 var debug_mode := false
 var floor_card_positions: Dictionary = {}
 var floor_deck_positions: Dictionary = {}
+var floor_deck_unpicked_positions: Dictionary = {}
 var floor_consumable_positions: Dictionary = {}
 var player_position := Vector2i.ZERO
 var player_avatar := "human"
@@ -107,6 +108,8 @@ var tile_size := MAP_TILE_SIZE_DEFAULT
 var gold_popup_text := ""
 var gold_popup_amount := 0
 var gold_popup_remaining := 0.0
+var misfire_popup_remaining := 0.0
+const MISFIRE_POPUP_DURATION := 0.95
 var ping_flash_time := 0.0
 var _mouse_down := false
 var _dragged := false
@@ -118,6 +121,9 @@ var _hovered_deck_vault_position := Vector2i(-1, -1)
 var _hovered_floor_card_position := Vector2i(-1, -1)
 var _hovered_gate_position := Vector2i(-1, -1)
 var _hovered_nonmodal_tile := Vector2i(-1, -1)
+var _cursor_local_pos := Vector2(-1.0, -1.0)
+var _cursor_hint_kind := ""
+var _cursor_hint_tile := Vector2i(-1, -1)
 var nonmodal_evals: Dictionary = {}
 var _nonmodal_lit_slots: Dictionary = {}
 var _nonmodal_preview_cards: Dictionary = {}
@@ -164,6 +170,7 @@ var _fog_shroud_layer: Node2D
 var _fog_built_sig: Array = []
 var _deck_icon_draws: Array[Rect2] = []
 var _blue_deck_icon_draws: Array[Rect2] = []
+var _unpicked_deck_bracket_draws: Array[Rect2] = []
 var _deck_icon_layer: Node2D
 var _overlay_layer: Node2D
 var _time_room_cosmos_layer: ColorRect
@@ -295,6 +302,7 @@ func _ready() -> void:
 	add_child(_terrain_sprite_layer)
 	_overlay_layer = Node2D.new()
 	_overlay_layer.name = "MapOverlayMarkers"
+	_overlay_layer.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_overlay_layer.draw.connect(_draw_overlay_markers)
 	add_child(_overlay_layer)
 	_ensure_gold_pile_atlas_baked()
@@ -375,6 +383,7 @@ func configure(data: Dictionary, player: Vector2i, defeated: Array, center: Vect
 	ping_label = ping_text
 	floor_card_positions.clear()
 	floor_deck_positions.clear()
+	floor_deck_unpicked_positions.clear()
 	floor_consumable_positions.clear()
 	for drop in floor_cards:
 		var drop_position := Vector2i(int(drop.get("x", -1)), int(drop.get("y", -1)))
@@ -385,6 +394,8 @@ func configure(data: Dictionary, player: Vector2i, defeated: Array, center: Vect
 		var dropped_deck: Dictionary = drop.get("deck", {})
 		var is_blue: bool = dropped_deck.get("editions", []).has("giftFromFuture") or bool(dropped_deck.get("is_future_gift", false))
 		floor_deck_positions[deck_pos] = is_blue or bool(floor_deck_positions.get(deck_pos, false))
+		if not bool(drop.get("player_dropped", false)):
+			floor_deck_unpicked_positions[deck_pos] = true
 	for drop in floor_consumable_drops:
 		var drop_position := Vector2i(int(drop.get("x", -1)), int(drop.get("y", -1)))
 		if not floor_consumable_positions.has(drop_position):
@@ -430,7 +441,7 @@ func configure(data: Dictionary, player: Vector2i, defeated: Array, center: Vect
 	_last_cfg_seen_size = seen_sz
 	_last_cfg_visible_size = vis_sz
 	var in_time_room := not map_data.is_empty() and MapRules.is_time_room_map(map_data)
-	set_process(in_time_room or gold_popup_remaining > 0.0 or _has_ping() or _motion_is_animating())
+	set_process(in_time_room or gold_popup_remaining > 0.0 or misfire_popup_remaining > 0.0 or _has_ping() or _motion_is_animating())
 	queue_redraw()
 	call_deferred("_focus_player_if_needed")
 
@@ -442,6 +453,14 @@ func show_gold_popup(amount: int) -> void:
 	gold_popup_text = "+%d" % amount
 	gold_popup_remaining = 1.25
 	set_process(true)
+	queue_redraw()
+
+
+func show_misfire_question_popup() -> void:
+	misfire_popup_remaining = MISFIRE_POPUP_DURATION
+	set_process(true)
+	if is_instance_valid(_overlay_layer):
+		_overlay_layer.queue_redraw()
 	queue_redraw()
 
 
@@ -500,7 +519,7 @@ func set_ping(position: Vector2i, label: String) -> void:
 	ping_label = label
 	ping_flash_time = 0.0
 	_last_ping_arrow_click_msec = 0
-	set_process(gold_popup_remaining > 0.0 or _has_ping() or _motion_is_animating())
+	set_process(gold_popup_remaining > 0.0 or misfire_popup_remaining > 0.0 or _has_ping() or _motion_is_animating())
 	queue_redraw()
 
 
@@ -520,6 +539,7 @@ func _draw() -> void:
 		_gold_sprite_layer.queue_redraw()
 	_deck_icon_draws.clear()
 	_blue_deck_icon_draws.clear()
+	_unpicked_deck_bracket_draws.clear()
 	if is_instance_valid(_deck_icon_layer):
 		_deck_icon_layer.queue_redraw()
 	_enemy_sprite_draws.clear()
@@ -1684,6 +1704,10 @@ func _process(delta: float) -> void:
 		if gold_popup_remaining == 0.0:
 			gold_popup_text = ""
 		needs_redraw = true
+	if misfire_popup_remaining > 0.0:
+		misfire_popup_remaining = maxf(0.0, misfire_popup_remaining - delta)
+		if not needs_redraw and is_instance_valid(_overlay_layer):
+			_overlay_layer.queue_redraw()
 	if _has_ping():
 		ping_flash_time += delta
 		needs_redraw = true
@@ -1730,7 +1754,7 @@ func _process(delta: float) -> void:
 		if not needs_redraw and is_instance_valid(_overlay_layer):
 			_overlay_layer.queue_redraw()
 	set_process(in_time_room or has_chasm_stars or has_nonmodal_anim or _nonmodal_flash_remaining > 0.0
-		or gold_popup_remaining > 0.0 or _has_ping() or _motion_is_animating())
+		or gold_popup_remaining > 0.0 or misfire_popup_remaining > 0.0 or _has_ping() or _motion_is_animating())
 	if needs_redraw:
 		queue_redraw()
 
@@ -2060,7 +2084,53 @@ func _draw_overlay_markers() -> void:
 		var alpha := clampf(gold_popup_remaining / 0.35, 0.0, 1.0)
 		var bottom_y := minf(player_rect.position.y, visual_top) - 4.0 - elapsed * 16.0
 		CurrencyGlyphArt.draw_pickup_popup(_overlay_layer, player_rect.get_center().x, bottom_y, gold_popup_amount, alpha)
+	if misfire_popup_remaining > 0.0:
+		_draw_misfire_question_popup(_overlay_layer)
 	_draw_nonmodal_overlay_effects(_overlay_layer)
+	_draw_cursor_interact_badge(_overlay_layer)
+
+
+func _draw_misfire_question_popup(canvas: CanvasItem) -> void:
+	var elapsed := MISFIRE_POPUP_DURATION - misfire_popup_remaining
+	var fade_in := clampf(elapsed / 0.08, 0.0, 1.0)
+	var fade_out := clampf(misfire_popup_remaining / 0.34, 0.0, 1.0)
+	var alpha := fade_in * fade_out
+	if alpha <= 0.01:
+		return
+	var player_rect := _cell_rect(player_position)
+	var visual_top := _player_visual_rect(player_rect).position.y
+	var center_x := player_rect.get_center().x
+	var base_y := minf(player_rect.position.y, visual_top) - 6.0 - elapsed * 24.0
+	var font := _get_price_badge_font()
+	var font_size := 26
+	var text := "?"
+	var text_w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	var origin := Vector2(roundf(center_x - text_w * 0.5), roundf(base_y))
+	var outline_col := Color(0.02, 0.02, 0.03, alpha)
+	var r := 2.1
+	for step in range(8):
+		var ang := float(step) * TAU / 8.0
+		canvas.draw_string(font, origin + Vector2(cos(ang) * r, sin(ang) * r), text,
+			HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, outline_col)
+	canvas.draw_string(font, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size,
+		Color(0.97, 0.92, 0.76, alpha))
+
+
+func _draw_cursor_interact_badge(canvas: CanvasItem) -> void:
+	if _cursor_hint_kind.is_empty() or _cursor_local_pos.x < 0.0 or _mouse_down or _dragged:
+		return
+	var icon_side := 30.0
+	var pos := _cursor_local_pos + Vector2(14.0, 14.0)
+	pos.x = clampf(pos.x, 2.0, maxf(2.0, size.x - icon_side - 2.0))
+	pos.y = clampf(pos.y, 2.0, maxf(2.0, size.y - icon_side - 2.0))
+	var icon_rect := Rect2(Vector2(roundf(pos.x), roundf(pos.y)), Vector2(icon_side, icon_side))
+	if _cursor_hint_kind == "gate":
+		TileAppearance.draw_sealed_gate(canvas, icon_rect.grow(-2.0), true)
+	elif _cursor_hint_kind == "tinkerer":
+		var map_seed := int(map_data.get("seed", 0))
+		TileAppearance.draw_tinkerer_sticker(canvas, icon_rect, icon_side, _cursor_hint_tile, map_seed, false, icon_side * 0.85)
+	elif TileAppearance.ROOM_TEXTURES.has(_cursor_hint_kind):
+		TileAppearance.draw_room_art(canvas, icon_rect.grow(4.0), _cursor_hint_kind, Color.WHITE)
 
 
 static func _get_price_badge_font() -> Font:
@@ -2314,6 +2384,8 @@ func _draw_future_vault_backgrounds() -> void:
 func _draw_terrain_sprites() -> void:
 	for rect in _blue_deck_icon_draws:
 		_terrain_sprite_layer.draw_texture_rect(DeckIconArt.RARE, rect, false)
+	for bracket_rect in _unpicked_deck_bracket_draws:
+		_draw_unpicked_deck_brackets(_terrain_sprite_layer, bracket_rect)
 	var map_seed := int(map_data.get("seed", map_data.get("map_seed", 0)))
 	for item in _terrain_icon_draws:
 		var icon_rect: Rect2 = item.rect
@@ -2573,10 +2645,34 @@ func _draw_deck_drop_symbol(rect: Rect2, position: Vector2i, is_blue: bool = fal
 	if alpha > 0.01:
 		_deck_backdrop_draws.append({"rect": visual_rect, "is_blue": is_blue, "alpha": alpha})
 	_deck_hover_targets.append({"position": position, "rect": rect.merge(visual_rect)})
+	if floor_deck_unpicked_positions.has(position):
+		var bracket_rect := visual_rect.grow(1.5) if visual_rect.size.x > rect.size.x else rect.grow(-maxf(1.5, rect.size.x * 0.04))
+		_unpicked_deck_bracket_draws.append(bracket_rect)
 	if is_blue:
 		_blue_deck_icon_draws.append(visual_rect)
 	else:
 		_deck_icon_draws.append(visual_rect)
+
+
+static func _draw_unpicked_deck_brackets(canvas: CanvasItem, rect: Rect2) -> void:
+	var leg := clampf(minf(rect.size.x, rect.size.y) * 0.25, 3.0, 14.0)
+	var w := clampf(minf(rect.size.x, rect.size.y) * 0.042, 1.5, 2.5)
+	var x0 := rect.position.x
+	var y0 := rect.position.y
+	var x1 := rect.position.x + rect.size.x
+	var y1 := rect.position.y + rect.size.y
+	var corners: Array[PackedVector2Array] = [
+		PackedVector2Array([Vector2(x0, y0 + leg), Vector2(x0, y0), Vector2(x0 + leg, y0)]),
+		PackedVector2Array([Vector2(x1 - leg, y0), Vector2(x1, y0), Vector2(x1, y0 + leg)]),
+		PackedVector2Array([Vector2(x0, y1 - leg), Vector2(x0, y1), Vector2(x0 + leg, y1)]),
+		PackedVector2Array([Vector2(x1 - leg, y1), Vector2(x1, y1), Vector2(x1, y1 - leg)]),
+	]
+	var shadow_col := Color(0.03, 0.05, 0.04, 0.85)
+	var fg_col := Color("#4ee088")
+	for poly in corners:
+		canvas.draw_polyline(poly, shadow_col, w + 2.0, true)
+	for poly in corners:
+		canvas.draw_polyline(poly, fg_col, w, true)
 
 
 func _draw_deck_icons() -> void:
@@ -2853,12 +2949,21 @@ func _update_deck_vault_hover(point: Vector2) -> void:
 			var has_nm_preview_card := is_seen and _nonmodal_preview_cards.has(position)
 			var nm_eval: Dictionary = nonmodal_evals.get(nm_tpos, {}) if nm_tpos.x >= 0 else {}
 			var standing_ready := is_nm_terrain_head and player_position == position and bool(nm_eval.get("ready", false))
-			mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if standing_ready else Control.CURSOR_ARROW
+			var next_cursor_kind := _interactable_cursor_kind(position, is_seen)
+			mouse_default_cursor_shape = Control.CURSOR_ARROW
+			var overlay_dirty := false
 			var next_hover_nm := position if is_nm_terrain_head else Vector2i(-1, -1)
 			if _hovered_nonmodal_tile != next_hover_nm:
 				_hovered_nonmodal_tile = next_hover_nm
-				if is_instance_valid(_overlay_layer):
-					_overlay_layer.queue_redraw()
+				overlay_dirty = true
+			var next_cursor_tile := position if not next_cursor_kind.is_empty() else Vector2i(-1, -1)
+			if _cursor_hint_kind != next_cursor_kind or _cursor_hint_tile != next_cursor_tile or (not next_cursor_kind.is_empty() and _cursor_local_pos != point):
+				_cursor_hint_kind = next_cursor_kind
+				_cursor_hint_tile = next_cursor_tile
+				_cursor_local_pos = point if not next_cursor_kind.is_empty() else Vector2(-1.0, -1.0)
+				overlay_dirty = true
+			if overlay_dirty and is_instance_valid(_overlay_layer):
+				_overlay_layer.queue_redraw()
 
 			if is_seen and MapRules.is_closed_gate_tile(map_data, position):
 				_clear_floor_card_hover()
@@ -2883,10 +2988,17 @@ func _update_deck_vault_hover(point: Vector2) -> void:
 				_clear_floor_card_hover()
 			return
 	mouse_default_cursor_shape = Control.CURSOR_ARROW
+	var deck_overlay_dirty := false
 	if _hovered_nonmodal_tile != Vector2i(-1, -1):
 		_hovered_nonmodal_tile = Vector2i(-1, -1)
-		if is_instance_valid(_overlay_layer):
-			_overlay_layer.queue_redraw()
+		deck_overlay_dirty = true
+	if not _cursor_hint_kind.is_empty():
+		_cursor_hint_kind = ""
+		_cursor_hint_tile = Vector2i(-1, -1)
+		_cursor_local_pos = Vector2(-1.0, -1.0)
+		deck_overlay_dirty = true
+	if deck_overlay_dirty and is_instance_valid(_overlay_layer):
+		_overlay_layer.queue_redraw()
 	_clear_gate_hover()
 	_clear_floor_card_hover()
 	if _hovered_deck_vault_position == position:
@@ -2894,6 +3006,17 @@ func _update_deck_vault_hover(point: Vector2) -> void:
 	_hovered_deck_vault_position = position
 	var global_rect: Rect2 = get_global_transform_with_canvas() * anchor_rect
 	deck_vault_preview_requested.emit(position, global_rect)
+
+
+func _interactable_cursor_kind(position: Vector2i, is_seen: bool) -> String:
+	if not is_seen or map_data.is_empty():
+		return ""
+	if MapRules.is_closed_gate_tile(map_data, position):
+		return "gate"
+	var rt := MapRules.room_type_at(map_data, position)
+	if rt == "tinkerer" or TileAppearance.ROOM_TEXTURES.has(rt):
+		return rt
+	return ""
 
 
 func _clear_floor_card_hover() -> void:
@@ -2919,10 +3042,17 @@ func _clear_gate_hover() -> void:
 
 func _clear_deck_vault_hover() -> void:
 	mouse_default_cursor_shape = Control.CURSOR_ARROW
+	var overlay_dirty := false
 	if _hovered_nonmodal_tile != Vector2i(-1, -1):
 		_hovered_nonmodal_tile = Vector2i(-1, -1)
-		if is_instance_valid(_overlay_layer):
-			_overlay_layer.queue_redraw()
+		overlay_dirty = true
+	if not _cursor_hint_kind.is_empty():
+		_cursor_hint_kind = ""
+		_cursor_hint_tile = Vector2i(-1, -1)
+		_cursor_local_pos = Vector2(-1.0, -1.0)
+		overlay_dirty = true
+	if overlay_dirty and is_instance_valid(_overlay_layer):
+		_overlay_layer.queue_redraw()
 	_clear_gate_hover()
 	_clear_floor_card_hover()
 	_clear_deck_hover_only()

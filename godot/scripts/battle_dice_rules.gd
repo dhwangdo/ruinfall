@@ -190,8 +190,8 @@ static func polarize(state: Dictionary) -> Dictionary:
 		return {"applied": false}
 	var low_before := effective_value(state, int(dice[low_idx]))
 	var high_before := effective_value(state, int(dice[high_idx]))
-	var low_after := maxi(MIN_FACE, low_before - 2)
-	var high_after := mini(MAX_FACE, high_before + 2)
+	var low_after := maxi(MIN_FACE, low_before - 3)
+	var high_after := mini(MAX_FACE, high_before + 3)
 	dice[low_idx] = low_after
 	dice[high_idx] = high_after
 	state["dice"] = dice

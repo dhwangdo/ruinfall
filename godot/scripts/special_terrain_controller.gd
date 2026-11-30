@@ -262,6 +262,7 @@ func use_leap_of_faith(host: Node, origin: Vector2i) -> Vector2i:
 	map_data["room_types"][origin] = "empty"
 	if dest.x >= 0:
 		run_state["position"] = dest
+		run_state["leap_of_faith_uses"] = int(run_state.get("leap_of_faith_uses", 0)) + 1
 	return dest
 
 

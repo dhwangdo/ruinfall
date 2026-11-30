@@ -1,5 +1,6 @@
 extends Control
 
+var has_attack := false
 var damage := 0
 var hits := 1
 var consumed_hits := 0
@@ -19,18 +20,19 @@ func configure(enemy: Dictionary, state: Dictionary) -> void:
 	var actions: Array = enemy.get("actions", [])
 	var action: Dictionary = actions[clampi(int(enemy.get("action_index", 0)), 0, actions.size() - 1)] if not actions.is_empty() else {}
 	hits = maxi(1, int(action.get("hits", 1)))
-	damage = int(state.get("enemy_attack", 0)) / hits if action.has("damage") else 0
+	has_attack = not bool(enemy.get("stunned", false)) and int(action.get("damage", 0)) > 0
+	damage = maxi(0, int(state.get("enemy_attack", 0)) / hits) if has_attack else 0
 	secondary = description(action, enemy)
-	var width := float(hits * 46) if damage > 0 else 0.0
-	custom_minimum_size = Vector2(width, 65 if damage > 0 else 0) * portrait_scale
-	visible = damage > 0
+	var width := float(hits * 46) if has_attack else 0.0
+	custom_minimum_size = Vector2(width, 65 if has_attack else 0) * portrait_scale
+	visible = has_attack
 	size = custom_minimum_size
 	queue_redraw()
 
 
 func set_consumed_hits(count: int) -> void:
 	consumed_hits = clampi(count, 0, hits)
-	visible = damage > 0 and consumed_hits < hits
+	visible = has_attack and consumed_hits < hits
 	queue_redraw()
 
 
@@ -61,7 +63,7 @@ static func description(action: Dictionary, enemy: Dictionary) -> String:
 
 func _draw() -> void:
 	draw_set_transform(Vector2.ZERO, 0, Vector2.ONE * portrait_scale)
-	if damage > 0:
+	if has_attack:
 		for index in range(consumed_hits, hits):
 			var origin := Vector2(float(index) * 46, 0)
 			var blade := PackedVector2Array([

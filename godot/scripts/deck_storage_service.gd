@@ -866,7 +866,7 @@ static func drop_owned_deck(host: Node, deck_id: String) -> void:
 			run_state["deck"] = decks[0].get("cards", []).duplicate(true)
 	var position: Vector2i = run_state.get("position", Vector2i.ZERO)
 	var floor_drops: Array = run_state.get("floor_deck_drops", []).duplicate(true)
-	floor_drops.append({"x": position.x, "y": position.y, "deck": dropped_deck})
+	floor_drops.append({"x": position.x, "y": position.y, "deck": dropped_deck, "player_dropped": true})
 	run_state["floor_deck_drops"] = floor_drops
 	host._sync_active_deck()
 	host._save_run()

@@ -3,21 +3,21 @@ class_name PortMapRules
 
 const WIDTH := 212
 const REGION_COUNT := 8
-const REGION_HEIGHT := 47
+const REGION_HEIGHT := 54
 const ROCK_BARRIER_HEIGHT := 5
 const REGION_STRIDE := REGION_HEIGHT + ROCK_BARRIER_HEIGHT
 const HEIGHT := REGION_COUNT * REGION_HEIGHT + (REGION_COUNT - 1) * ROCK_BARRIER_HEIGHT
 const START := Vector2i(106, 23)
 const TIME_ROOM_ORIGIN := Vector2i(0, 0)
 const TIME_ROOM_LENGTH := 8
-const MAP_VERSION := 35
+const MAP_VERSION := 36
 const GATE_REPLACEMENT_RATIO := 0.15
 const ENEMY_MIN_MANHATTAN_DIST := 4
-const START_COMPONENT_MIN_TILES := 45
-const START_COMPONENT_MAX_TILES := 105
-const REGION_COMPONENT_MAX_TILES := 172
-const PRUNE_MERGE_MAX_TILES := 220
-const MIN_SPLIT_FRAGMENT_TILES := 17
+const START_COMPONENT_MIN_TILES := 42
+const START_COMPONENT_MAX_TILES := 96
+const REGION_COMPONENT_MAX_TILES := 152
+const PRUNE_MERGE_MAX_TILES := 195
+const MIN_SPLIT_FRAGMENT_TILES := 16
 const LOOSE_CARD_STICKER_CHANCE := 0.10
 const CHOICE_ALTAR_COUNT_PER_REGION := 3
 const CHOICE_ALTAR_RARE_CHANCE := 0.20
@@ -193,8 +193,7 @@ static func generate_region(map_data: Dictionary, region_index: int, map_seed: i
 		safe_area_blocked, [], budget))
 	if budget != null and budget.cancelled:
 		return
-	var former_vault_count := roundi(float(int(location_counts["deckVault"]) + former_prefab_count) * 1.2)
-	location_counts["deckVault"] = roundi(float(former_vault_count) * 1.2)
+	location_counts["deckVault"] = roundi(float(int(location_counts["deckVault"]) + former_prefab_count) * 1.17)
 	for local_y in range(REGION_HEIGHT):
 		if budget != null and budget.should_yield():
 			await budget.next_frame()
@@ -2619,7 +2618,7 @@ static func _place_prefab(map_data: Dictionary, top_left: Vector2i, grid: Array,
 
 static func _add_region_gold(map_data: Dictionary, region_index: int, map_seed: int, main_floor: PackedByteArray, budget: RefCounted = null) -> void:
 	var region_point := Vector2i(region_index, 0)
-	var pile_count := 28 + floori(MapGenerationRules.seeded_roll(region_point, map_seed, 7304) * 8.0)
+	var pile_count := 14 + floori(MapGenerationRules.seeded_roll(region_point, map_seed, 7304) * 4.0)
 	var start_y := region_index * REGION_STRIDE
 	var room_types: Dictionary = map_data["room_types"]
 	var walkable: Dictionary = map_data["walkable"]
@@ -2686,7 +2685,7 @@ static func _add_region_gold(map_data: Dictionary, region_index: int, map_seed: 
 		var position: Vector2i = pile["position"]
 		var browser_position := Vector2i(position.x - START.x, position.y)
 		var roll := MapGenerationRules.seeded_roll(browser_position, map_seed, 7302)
-		var weight := 0.2 + roll * roll * 2.4
+		var weight := 0.65 + roll * 0.70
 		total_weight += weight
 		weights.append({
 			"position": position,
@@ -2695,13 +2694,14 @@ static func _add_region_gold(map_data: Dictionary, region_index: int, map_seed: 
 			"tie_break": MapGenerationRules.seeded_roll(browser_position, map_seed, 7303),
 			"amount": 0,
 		})
+	var region_gold_total := 500
 	var allocated := 0
 	for item in weights:
 		if budget != null and budget.should_yield():
 			await budget.next_frame()
 			if budget.cancelled:
 				return
-		var exact := float(1000 - selected.size()) * float(item["weight"]) / total_weight
+		var exact := float(region_gold_total - selected.size()) * float(item["weight"]) / total_weight
 		item["amount"] = floori(exact) + 1
 		item["remainder"] = exact - floori(exact)
 		allocated += int(item["amount"])
@@ -2710,7 +2710,7 @@ static func _add_region_gold(map_data: Dictionary, region_index: int, map_seed: 
 		var right_remainder := float(right["remainder"])
 		return left_remainder > right_remainder if left_remainder != right_remainder else float(left["tie_break"]) < float(right["tie_break"])
 	)
-	var undistributed := 1000 - allocated
+	var undistributed := region_gold_total - allocated
 	for index in range(undistributed):
 		if budget != null and budget.should_yield():
 			await budget.next_frame()

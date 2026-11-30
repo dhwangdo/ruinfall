@@ -23,7 +23,8 @@ func configure(data: Dictionary, region_number: int, target_position: Vector2i,
 	marker_id = player_marker
 	deck_positions.clear()
 	for drop in floor_deck_drops:
-		deck_positions[Vector2i(int(drop.get("x", -1)), int(drop.get("y", -1)))] = true
+		if not bool(drop.get("player_dropped", false)):
+			deck_positions[Vector2i(int(drop.get("x", -1)), int(drop.get("y", -1)))] = true
 	custom_minimum_size = Vector2(380, 240)
 	set_process(true)
 	queue_redraw()

@@ -15,6 +15,7 @@ const ICONS := {
 	"trait": preload("res://assets/ui/status/trait.svg"),
 	"buff": preload("res://assets/ui/status/buff.svg"),
 	"shield": preload("res://assets/ui/status/shield.svg"),
+	"invincible": preload("res://assets/ui/status/invincible.svg"),
 	"magic_resistance": preload("res://assets/ui/status/magic_resistance.svg"),
 	"repeat_attack": preload("res://assets/ui/status/repeat_attack.svg"),
 	"dice": preload("res://assets/ui/status/dice.svg"),
@@ -55,8 +56,10 @@ static func status(text: String, tooltip: String, enemy := false) -> Dictionary:
 			break
 	var category := "debuff" if status_id != "buff" else "buff"
 	if status_id == "buff":
-		if text.begins_with("강인함") or text.begins_with("방어 ") or text.begins_with("무적"):
+		if text.begins_with("강인함") or text.begins_with("방어 "):
 			status_id = "shield"
+		elif text.begins_with("무적"):
+			status_id = "invincible"
 		elif text.contains("마법 저항"):
 			status_id = "magic_resistance"
 		elif text.begins_with("다음 공격") or text.begins_with("다음 카드"):
