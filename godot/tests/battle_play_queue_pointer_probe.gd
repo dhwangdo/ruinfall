@@ -1,4 +1,6 @@
 extends SceneTree
+
+const PlainCards = preload("res://tests/fixtures/plain_battle_cards.gd")
 const EnemyTargetArea = preload("res://scripts/battle_enemy_target_area.gd")
 
 var untargeted := OS.get_cmdline_user_args().has("--untargeted")
@@ -83,13 +85,13 @@ func run() -> void:
 	var rules = load("res://scripts/battle_rules.gd")
 	var cards: Array = []
 	for index in 5:
-		var card: Dictionary = catalog.STARTER_CARDS[1 if untargeted else 0].duplicate(true)
+		var card: Dictionary = PlainCards.CARDS[1 if untargeted else 0].duplicate(true)
 		if discard_first and index == 0:
-			card = catalog.BASIC_CARDS[0].duplicate(true)
+			card = PlainCards.HAND_DISCARD_BLOCK.duplicate(true)
 		card.merge({"id": 500 + index, "revealed": true}, true)
 		cards.append(card)
 	if discard_first and not discard_queued:
-		var filler: Dictionary = catalog.STARTER_CARDS[1].duplicate(true)
+		var filler: Dictionary = PlainCards.CARDS[1].duplicate(true)
 		filler.merge({"id": 505, "revealed": true}, true)
 		cards.append(filler)
 	game.run_state = {"deck": cards, "max_hp": 50, "player_name": "probe"}

@@ -63,7 +63,7 @@ func tick(host: Node, delta: float) -> void:
 
 
 func show(host: Node) -> void:
-	host._clear_map_vault_preview()
+	host._clear_map_deck_preview()
 	host.screen_name = "stickerService"
 	service_preview_host = null
 	service_apply_button = null

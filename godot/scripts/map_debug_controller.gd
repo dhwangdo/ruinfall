@@ -305,7 +305,7 @@ func _valid_deck_request(payload: Dictionary) -> bool:
 func _open_card_catalog(game) -> void:
 	if is_instance_valid(active_card_catalog):
 		return
-	game._clear_map_vault_preview()
+	game._clear_map_deck_preview()
 	var all_cards: Dictionary = DebugDecks.create_all_cards_deck(1)
 	var deck: Dictionary = all_cards.get("deck", {})
 	var cards: Array = deck.get("cards", []).duplicate(true)

@@ -223,7 +223,7 @@ static func rarity_band_color(rarity: String) -> Color:
 
 static func _rarity_band(rarity: String) -> Color:
 	match rarity:
-		"starter": return Color("#555b60")
+		"starter", "basic": return Color("#555b60")
 		"status": return Color("#e34b58")
 		"special": return Color("#3472a2")
 		"rare": return Color("#7138a6")

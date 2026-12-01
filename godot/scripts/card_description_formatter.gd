@@ -12,10 +12,8 @@ static func format(card: Dictionary, battle_state: Dictionary = {}, use_battle_c
 	var effect := str(card.get("effect", ""))
 	if effect in ["strategy_book", "obsidian_dagger", "dash", "combat_manual", "exchange"]:
 		var source_cards: Array = CardCatalog.RARE_CARDS
-		if effect in ["dash", "exchange"]:
+		if effect in ["dash", "exchange", "combat_manual"]:
 			source_cards = CardCatalog.SPECIAL_CARDS
-		elif effect == "combat_manual":
-			source_cards = CardCatalog.BASIC_CARDS
 		for blueprint in source_cards:
 			if str(blueprint.get("effect", "")) == effect:
 				description = str(blueprint.get("description", description))

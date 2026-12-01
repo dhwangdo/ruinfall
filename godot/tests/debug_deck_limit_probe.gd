@@ -25,13 +25,18 @@ func run() -> void:
 	for index in range(101):
 		game.run_state.floor_deck_drops.append({"x": 0, "y": 0,
 			"deck": {"id": str(index), "name": "deck " + str(index), "cards": []}})
-	assert(game._owned_deck_limit() == 3)
-	for index in range(4):
+	assert(game._owned_deck_limit() == 4)
+	for index in range(5):
 		game._pick_up_floor_deck(str(index))
-	assert(game.run_state.owned_decks.size() == 3)
+	assert(game.run_state.owned_decks.size() == 4)
+	var normal_selector := Selector.new()
+	root.add_child(normal_selector)
+	normal_selector.configure("deck 0", 0, 20, game.run_state.owned_decks, 4, "0")
+	assert(normal_selector._menu._slot_count == 4 and normal_selector._menu._entries.size() == 4)
+	normal_selector.free()
 	game.map_debug_controller.session.active = true
 	assert(game._owned_deck_limit() == 100)
-	for index in range(3, 101):
+	for index in range(4, 101):
 		game._pick_up_floor_deck(str(index))
 	assert(game.run_state.owned_decks.size() == 100 and game.run_state.floor_deck_drops.size() == 1)
 	# Turning debug off preserves existing decks but prohibits further pickup.
@@ -42,7 +47,7 @@ func run() -> void:
 	root.add_child(selector)
 	selector.configure("deck 0", 0, 20, game.run_state.owned_decks, 100, "0")
 	assert(selector._large_deck_menu.item_count == 100)
-	assert(selector._menu._slot_count == 3, "do not construct 100 radial entries")
+	assert(selector._menu._slot_count == 4, "do not construct 100 radial entries")
 	selector.free()
 	game.run_state.owned_decks = []
 	game.map_debug_controller.session.active = true
@@ -53,5 +58,5 @@ func run() -> void:
 	assert(game.run_state.owned_decks.size() == 100)
 	game.free()
 	await process_frame
-	print("PASS: ordinary limit 3, debug limit 100, individual/bulk pickup caps, retained overflow, 100-entry selector")
+	print("PASS: ordinary limit 4 and four-entry selector, debug limit 100, individual/bulk pickup caps, retained overflow, 100-entry selector")
 	quit()

@@ -1,5 +1,7 @@
 extends SceneTree
 
+const PlainCards = preload("res://tests/fixtures/plain_battle_cards.gd")
+
 const Rules = preload("res://scripts/battle_rules.gd")
 const Status = preload("res://scripts/battle_status_rules.gd")
 const Catalog = preload("res://scripts/card_catalog.gd")
@@ -8,7 +10,7 @@ var serial := 100
 
 
 func card(effect: String) -> Dictionary:
-	for pool in [Catalog.STARTER_CARDS, Catalog.BASIC_CARDS, Catalog.SPECIAL_CARDS, Catalog.RARE_CARDS]:
+	for pool in [PlainCards.CARDS, Catalog.BASIC_CARDS, Catalog.SPECIAL_CARDS, Catalog.RARE_CARDS]:
 		for blueprint in pool:
 			if blueprint.effect == effect:
 				var result: Dictionary = blueprint.duplicate(true)
@@ -66,7 +68,7 @@ func _initialize() -> void:
 	before.hand = [strike]
 	after = Rules.play_card(before, strike.id)
 	assert(after.player_weak == 0 and after.enemies[0].hp == 988)
-	for effect in ["patch_gap", "sharpen_edge", "composure", "cover_weakness"]:
+	for effect in ["composure", "cover_weakness"]:
 		before = state()
 		before.player_weak = 3
 		before.player_vulnerable = 3

@@ -8,8 +8,7 @@ const DEBUG_CARD_RARITIES := [
 	{"rarity": "legendary", "label": "전설 카드"},
 	{"rarity": "rare", "label": "희귀 카드"},
 	{"rarity": "special", "label": "특별 카드"},
-	{"rarity": "basic", "label": "일반 카드"},
-	{"rarity": "starter", "label": "시작 카드"},
+	{"rarity": "basic", "label": "기초 카드"},
 	{"rarity": "status", "label": "상태이상 카드"},
 ]
 
@@ -100,7 +99,7 @@ static func _make_debug_deck(deck_id: String, deck_name: String, cards: Array[Di
 static func _all_card_blueprints() -> Array[Dictionary]:
 	var blueprints: Array[Dictionary] = []
 	var seen := {}
-	for pool in [CardCatalog.STARTER_CARDS, CardCatalog.BASIC_CARDS, CardCatalog.LEGACY_SPECIAL_CARDS,
+	for pool in [CardCatalog.BASIC_CARDS, CardCatalog.LEGACY_SPECIAL_CARDS,
 		CardCatalog.SPECIAL_CARDS,
 		CardCatalog.RARE_CARDS, CardCatalog.LEGENDARY_CARDS]:
 		for blueprint in pool:

@@ -1,16 +1,19 @@
 extends SceneTree
 
+const PlainCards = preload("res://tests/fixtures/plain_battle_cards.gd")
+
 const Rules = preload("res://scripts/battle_rules.gd")
 const Catalog = preload("res://scripts/card_catalog.gd")
 const Enemies = preload("res://scripts/enemy_catalog.gd")
 const Codex = preload("res://scripts/map_debug_enemy_codex.gd")
 const Text = preload("res://scripts/card_description_text.gd")
+const Formatter = preload("res://scripts/card_description_formatter.gd")
 
 var next_id := 100
 
 
 func card(effect: String) -> Dictionary:
-	for pool in [Catalog.STARTER_CARDS, Catalog.BASIC_CARDS, Catalog.SPECIAL_CARDS, Catalog.RARE_CARDS, Catalog.LEGENDARY_CARDS]:
+	for pool in [PlainCards.CARDS, Catalog.BASIC_CARDS, Catalog.SPECIAL_CARDS, Catalog.RARE_CARDS, Catalog.LEGENDARY_CARDS]:
 		for blueprint in pool:
 			if blueprint.effect == effect:
 				next_id += 1
@@ -63,12 +66,15 @@ func _initialize() -> void:
 			song = before.piles[0].pop_back()
 			assert(song.forged)
 			before.hand = [song]
+		var preview_state := before.duplicate(true)
+		preview_state.agility = 3
+		assert(Formatter.format(song, preview_state, true).contains("방어를 9"))
 		after = Rules.play_card(before, song.id)
-		assert(after.player_block == 5)
+		assert(after.player_block == 6)
 		after = Rules.end_turn(after)
-		assert(after.player_block == 5)
+		assert(after.player_block == 6)
 		after = Rules.end_turn(after)
-		assert(after.player_block == (5 if forged else 0))
+		assert(after.player_block == (6 if forged else 0))
 		after = Rules.end_turn(after)
 		assert(after.player_block == 0)
 
@@ -87,8 +93,9 @@ func _initialize() -> void:
 	var evade := card("defend")
 	evade.discard_cost = 1
 	before.hand = [evade, takwolsu]
+	var stars_before_discard := int(before.stars)
 	after = Rules.play_card(before, evade.id)
-	assert(after.hand.size() == 2 and after.strength == 1 and after.stars == 2)
+	assert(after.hand.size() == 2 and after.strength == 1 and after.stars == stars_before_discard)
 
 	# File discard uses the same triggers. Turn-end cleanup triggers neither.
 	before = play(state(), "recycling")
@@ -143,7 +150,7 @@ func _initialize() -> void:
 	after = Rules.play_card(before, 9000)
 	assert(after.player_block == 15)
 
-	assert(Catalog.LEGENDARY_CARDS.size() == 1 and Catalog.LEGENDARY_CARDS[0].effect == "cassiopeia")
+	assert(Catalog.LEGENDARY_CARDS.size() == 3 and Catalog.LEGENDARY_CARDS[0].effect == "cassiopeia")
 	for pool in [Catalog.SPECIAL_CARDS, Catalog.RARE_CARDS]:
 		for item in pool:
 			assert(item.effect not in ["star_ark", "mass_deal"])

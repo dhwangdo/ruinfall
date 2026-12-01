@@ -193,7 +193,7 @@ static func generate_region(map_data: Dictionary, region_index: int, map_seed: i
 		safe_area_blocked, [], budget))
 	if budget != null and budget.cancelled:
 		return
-	location_counts["deckVault"] = roundi(float(int(location_counts["deckVault"]) + former_prefab_count) * 1.17)
+	location_counts["floorDeckSpawn"] = roundi(float(int(location_counts["floorDeckSpawn"]) + former_prefab_count) * 1.17)
 	for local_y in range(REGION_HEIGHT):
 		if budget != null and budget.should_yield():
 			await budget.next_frame()
@@ -341,7 +341,7 @@ static func generate_region(map_data: Dictionary, region_index: int, map_seed: i
 			await budget.next_frame()
 			if budget.cancelled:
 				return
-		if str(ordinary_locations[pos_key]) == "deckVault":
+		if str(ordinary_locations[pos_key]) == "floorDeckSpawn":
 			var pos: Vector2i = pos_key
 			map_data["room_types"].erase(pos)
 			floor_spawns.append(pos)
@@ -1342,7 +1342,7 @@ static func _place_post_enemy_features(
 				break
 
 	# 3. Place Floor Decks intentionally (dead-end zones guaranteed, deeper zones prioritized, start zone light).
-	var deck_target := int(location_counts.get("deckVault", 20))
+	var deck_target := int(location_counts.get("floorDeckSpawn", 20))
 	var decks_in_comp := PackedInt32Array()
 	decks_in_comp.resize(comp_count)
 	decks_in_comp.fill(0)
@@ -1372,7 +1372,7 @@ static func _place_post_enemy_features(
 			return {}
 		if tile.x >= 0:
 			used_tiles[tile] = true
-			locations[tile] = "deckVault"
+			locations[tile] = "floorDeckSpawn"
 			decks_in_comp[c] += 1
 			placed_decks += 1
 
@@ -1399,7 +1399,7 @@ static func _place_post_enemy_features(
 			return {}
 		if tile.x >= 0:
 			used_tiles[tile] = true
-			locations[tile] = "deckVault"
+			locations[tile] = "floorDeckSpawn"
 			decks_in_comp[c] += 1
 			placed_decks += 1
 
@@ -1449,7 +1449,7 @@ static func _place_post_enemy_features(
 			decks_in_comp[best_c] = 99
 			continue
 		used_tiles[tile] = true
-		locations[tile] = "deckVault"
+		locations[tile] = "floorDeckSpawn"
 		decks_in_comp[best_c] += 1
 		placed_decks += 1
 
@@ -2611,6 +2611,7 @@ static func _place_prefab(map_data: Dictionary, top_left: Vector2i, grid: Array,
 			else:
 				map_data["walkable"][position] = true
 				if row.substr(x, 1) == "V":
+					# Retired prefab format only; normal generation uses floorDeckSpawn.
 					map_data["room_types"][position] = "deckVault"
 				else:
 					map_data["room_types"][position] = "vaultInterior"
@@ -3017,7 +3018,15 @@ static func remember_visible_vaults(map_data: Dictionary, position: Vector2i, de
 
 static func reveal_visible(map_data: Dictionary, position: Vector2i, vision_radius: int = PLAYER_VISION_RADIUS) -> void:
 	_reveal_visible(map_data, position, vision_radius)
+	# Remote map reveals also populate seen; only real FOV belongs in this ledger.
+	var directly_seen: Dictionary = map_data.get("directly_seen", {})
+	directly_seen.merge(map_data.get("visible_now", {}), true)
+	map_data["directly_seen"] = directly_seen
 	refresh_enemy_memory(map_data)
+
+
+static func has_direct_sight_history(map_data: Dictionary, position: Vector2i) -> bool:
+	return map_data.get("visible_now", {}).has(position) or map_data.get("directly_seen", {}).has(position)
 
 
 static func is_closed_gate_tile(map_data: Dictionary, position: Vector2i) -> bool:

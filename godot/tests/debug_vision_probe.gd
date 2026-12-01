@@ -2,7 +2,7 @@ extends SceneTree
 
 const Rules = preload("res://scripts/map_rules.gd")
 const MapView = preload("res://scripts/map_view.gd")
-const Preview = preload("res://scripts/map_vault_preview_data.gd")
+const Preview = preload("res://scripts/map_deck_preview_data.gd")
 const Editions = preload("res://scripts/deck_editions.gd")
 
 class Motion extends RefCounted:
@@ -49,10 +49,14 @@ func _initialize() -> void:
 	view._update_motion_visible_enemies()
 	assert(motion.visible.is_empty())
 	view.free()
-	var state := {"map": map, "position": player}
-	assert(Preview.resolve(state, near, true).id == "near")
-	assert(Preview.resolve(state, far, true).id == "far")
+	var state := {"map": map, "position": player, "floor_deck_drops": [
+		{"x": near.x, "y": near.y, "deck": {"id": "near"}},
+		{"x": far.x, "y": far.y, "deck": {"id": "far"}}]}
+	assert(Preview.resolve(state, near, true).is_empty())
+	assert(Preview.resolve(state, far, true).is_empty())
 	assert(Preview.resolve(state, near, false).is_empty())
+	map.directly_seen = {near: true}
+	assert(Preview.resolve(state, near, false).id == "near")
 	assert(Rules.is_cell_seen_for_display(map, far, true))
 	assert(not Rules.is_cell_seen_for_display(map, far, false))
 	assert(not Rules.is_cell_seen_for_display(map, Vector2i(-1, 0), true))

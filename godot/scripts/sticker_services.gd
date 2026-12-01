@@ -35,7 +35,7 @@ static func transmuter_candidates(card: Dictionary) -> Array[Dictionary]:
 	var candidates: Array[Dictionary] = []
 	if bool(card.get("edition_bound", false)):
 		return candidates
-	for pool in [CardCatalog.STARTER_CARDS, CardCatalog.BASIC_CARDS, CardCatalog.SPECIAL_CARDS,
+	for pool in [CardCatalog.BASIC_CARDS, CardCatalog.SPECIAL_CARDS,
 		CardCatalog.RARE_CARDS, CardCatalog.LEGENDARY_CARDS]:
 		for blueprint in pool:
 			if str(blueprint.get("rarity", "")) != str(card.get("rarity", "")):

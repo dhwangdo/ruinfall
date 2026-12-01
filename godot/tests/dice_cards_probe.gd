@@ -1,5 +1,7 @@
 extends SceneTree
 
+const PlainCards = preload("res://tests/fixtures/plain_battle_cards.gd")
+
 const Rules = preload("res://scripts/battle_rules.gd")
 const DiceRules = preload("res://scripts/battle_dice_rules.gd")
 const Catalog = preload("res://scripts/card_catalog.gd")
@@ -12,7 +14,7 @@ var next_id := 5000
 
 
 func make_card(effect: String, forged: bool = false) -> Dictionary:
-	for pool in [Catalog.STARTER_CARDS, Catalog.BASIC_CARDS, Catalog.SPECIAL_CARDS, Catalog.RARE_CARDS, Catalog.LEGENDARY_CARDS]:
+	for pool in [PlainCards.CARDS, Catalog.BASIC_CARDS, Catalog.SPECIAL_CARDS, Catalog.RARE_CARDS, Catalog.LEGENDARY_CARDS]:
 		for blueprint in pool:
 			if str(blueprint.get("effect", "")) == effect:
 				next_id += 1

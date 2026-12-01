@@ -11,7 +11,6 @@ const DEFENSE_EFFECTS := [
 ]
 const FIXED_DEFENSE_VALUES := {
 	"iron_wave": 5,
-	"iron_song": 5,
 	"water_wave": 5,
 	"iron_rampage": 8,
 }
@@ -79,9 +78,9 @@ static func _preview_defense_text(card: Dictionary, source: String, state: Dicti
 	state = state.duplicate()
 	BattleRules.sync_hand_stats(state)
 	var effect := str(card.get("effect", ""))
-	var base_value := int(FIXED_DEFENSE_VALUES.get(effect, card.get("value", 0)))
+	var base_value := int(card.get("block_value", FIXED_DEFENSE_VALUES.get(effect, card.get("value", 0))))
 	if not bool(card.get("grants_block", false)) and not FIXED_DEFENSE_VALUES.has(effect) and effect not in [
-		"defend", "scale_armor", "deflect", "star_guard",
+		"defend", "scale_armor", "deflect", "star_guard", "iron_song",
 	]:
 		return source
 	var multiplier := float(state.get("defense_multiplier", 1.0))

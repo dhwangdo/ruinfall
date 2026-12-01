@@ -19,8 +19,9 @@ from scipy.special import logsumexp
 ROOT = Path(__file__).resolve().parents[2]
 A = np.array([12., 8., 6., 15., 5.])
 A_INT = [12, 8, 6, 15, 5]
-MEAN_BASE = np.array([1.0, 1.125, .375, .5, 1.])
-MEAN_GROWTH = np.array([.5, .375, .125, .5, .5])
+MEAN_BASE = np.array([1.0, 1.125, .375, .5, .5])
+MEAN_GROWTH = np.array([.5, .375, .125, .5, .25])
+MINIMUM_BASIC_CARDS = 2
 SIGMA_BASE, SIGMA_GROWTH = 6., 2.
 CAP_SIGMA_BASE, CAP_SIGMA_GROWTH = 3.5, .35
 EDITION_SOURCE = (ROOT / "godot/scripts/deck_editions.gd").read_text(encoding="utf-8")
@@ -68,8 +69,9 @@ def fit(region):
                         cap = cap_base - 20 * gambit
                         if compression:
                             cap = (cap * 4) // 5
-                        if cap > 0 and y1 + y2 + bound <= cap:
-                            best_w = max(best_w, min(max_w, cap - y2))
+                        if cap > 0 and y1 + y2 + bound + MINIMUM_BASIC_CARDS <= cap:
+                            # Generated stickers need distinct special-or-higher hosts.
+                            best_w = max(best_w, min(max_w, cap - y2 - MINIMUM_BASIC_CARDS))
                     if best_w >= 0:
                         for w in range(best_w + 1):
                             states.append((x, y1, y2, z, w))
@@ -197,6 +199,8 @@ if __name__ == "__main__":
                 sigma_growth=SIGMA_GROWTH,
                 cap_sigma_base=CAP_SIGMA_BASE,
                 cap_sigma_growth=CAP_SIGMA_GROWTH,
+                minimum_basic_cards=MINIMUM_BASIC_CARDS,
+                generated_sticker_rarities=["special", "rare", "legendary"],
                 regions=records,
             ),
             separators=(",", ":"),

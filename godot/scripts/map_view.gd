@@ -12,7 +12,7 @@ const EnemyCatalog = preload("res://scripts/enemy_catalog.gd")
 const EnemyTileArt = preload("res://scripts/enemy_tile_art.gd")
 const PlayerTileArt = preload("res://scripts/player_tile_art.gd")
 const DeckIconArt = preload("res://scripts/deck_icon_art.gd")
-const VaultRules = preload("res://scripts/deck_vault_rules.gd")
+const FloorDeckGeneration = preload("res://scripts/floor_deck_generation.gd")
 const CompactCardView = preload("res://scripts/compact_card_view.gd")
 const ConsumableTicketVisual = preload("res://scripts/consumable_ticket_visual.gd")
 const TIME_ROOM_COSMOS_SHADER = preload("res://shaders/time_room_cosmos.gdshader")
@@ -58,8 +58,8 @@ signal tile_pressed(position: Vector2i)
 signal floor_items_pressed
 signal camera_changed(center: Vector2, zoom: float)
 signal ping_clear_requested
-signal deck_vault_preview_requested(position: Vector2i, anchor_global_rect: Rect2)
-signal deck_vault_preview_clear_requested
+signal deck_preview_requested(position: Vector2i, anchor_global_rect: Rect2)
+signal deck_preview_clear_requested
 signal floor_card_hover_requested(anchor_global_rect: Rect2, card: Dictionary)
 signal floor_card_hover_clear_requested
 signal gate_hover_requested(anchor_global_rect: Rect2, gate: Dictionary)
@@ -117,7 +117,7 @@ var _press_position := Vector2.ZERO
 var _screen_touches: Dictionary = {}
 var _ignore_touch_mouse_release := false
 var _last_ping_arrow_click_msec := 0
-var _hovered_deck_vault_position := Vector2i(-1, -1)
+var _hovered_deck_position := Vector2i(-1, -1)
 var _hovered_floor_card_position := Vector2i(-1, -1)
 var _hovered_gate_position := Vector2i(-1, -1)
 var _hovered_nonmodal_tile := Vector2i(-1, -1)
@@ -204,7 +204,7 @@ var _debug_fast_enemy_positions: Array[Vector2i] = []
 
 
 func _ready() -> void:
-	mouse_exited.connect(_clear_deck_vault_hover)
+	mouse_exited.connect(_clear_deck_hover)
 	_enemy_state_font = _web_map_font(900)
 	_enemy_name_font = _web_map_font(700)
 	_time_room_cosmos_material = ShaderMaterial.new()
@@ -372,7 +372,7 @@ func configure(data: Dictionary, player: Vector2i, defeated: Array, center: Vect
 	floor_cards: Array = [], floor_deck_drops: Array = [], floor_consumable_drops: Array = [],
 	ping: Vector2i = Vector2i(-1, -1), ping_text: String = "",
 	motion: RefCounted = null, camera_duration_ms: float = 0.0) -> void:
-	_clear_deck_vault_hover()
+	_clear_deck_hover()
 	var old_player := _last_cfg_player
 	_motion = motion
 	_camera_duration_ms = maxf(camera_duration_ms, 0.0)
@@ -2732,11 +2732,11 @@ func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mouse_button := event as InputEventMouseButton
 		if mouse_button.button_index == MOUSE_BUTTON_WHEEL_UP and mouse_button.pressed:
-			_clear_deck_vault_hover()
+			_clear_deck_hover()
 			_zoom_at(mouse_button.position, MAP_WHEEL_ZOOM_SENSITIVITY)
 			accept_event()
 		elif mouse_button.button_index == MOUSE_BUTTON_WHEEL_DOWN and mouse_button.pressed:
-			_clear_deck_vault_hover()
+			_clear_deck_hover()
 			_zoom_at(mouse_button.position, -MAP_WHEEL_ZOOM_SENSITIVITY)
 			accept_event()
 		elif mouse_button.button_index == MOUSE_BUTTON_LEFT:
@@ -2751,7 +2751,7 @@ func _gui_input(event: InputEvent) -> void:
 					accept_event()
 					return
 				if _mouse_down and not _dragged:
-					_clear_deck_vault_hover()
+					_clear_deck_hover()
 				if _mouse_down and not _dragged:
 					if _is_ping_arrow_at(mouse_button.position):
 						var now := Time.get_ticks_msec()
@@ -2798,12 +2798,12 @@ func _gui_input(event: InputEvent) -> void:
 				var distance: float = points[0].distance_to(points[1])
 				if previous_distance > 0.0 and distance > 0.0:
 					_zoom_between(previous_midpoint, midpoint, distance / previous_distance)
-				_clear_deck_vault_hover()
+				_clear_deck_hover()
 				accept_event()
 	elif event is InputEventMagnifyGesture:
 		var magnify := event as InputEventMagnifyGesture
 		_zoom_at_factor(magnify.position, magnify.factor)
-		_clear_deck_vault_hover()
+		_clear_deck_hover()
 		accept_event()
 	elif event is InputEventMouseMotion:
 		var motion := event as InputEventMouseMotion
@@ -2811,7 +2811,7 @@ func _gui_input(event: InputEvent) -> void:
 			if not _dragged and motion.position.distance_to(_press_position) > 6.0:
 				_dragged = true
 				_last_ping_arrow_click_msec = 0
-				_clear_deck_vault_hover()
+				_clear_deck_hover()
 			if _dragged:
 				camera_center -= motion.relative / tile_size
 				_snap_motion_camera()
@@ -2819,7 +2819,7 @@ func _gui_input(event: InputEvent) -> void:
 				camera_changed.emit(camera_center, tile_size)
 				accept_event()
 		else:
-			_update_deck_vault_hover(motion.position)
+			_update_deck_hover(motion.position)
 
 
 func focus_if_player_left_view() -> void:
@@ -2841,7 +2841,7 @@ func _focus_player_if_needed() -> void:
 
 
 func _zoom_at(mouse_position: Vector2, direction: float) -> void:
-	_clear_deck_vault_hover()
+	_clear_deck_hover()
 	var factor := pow(MAP_ZOOM_FACTOR_PER_STEP, direction)
 	_zoom_at_factor(mouse_position, factor)
 
@@ -2871,7 +2871,7 @@ func zoom_by(direction: float) -> void:
 
 
 func reset_zoom() -> void:
-	_clear_deck_vault_hover()
+	_clear_deck_hover()
 	tile_size = MAP_TILE_SIZE_DEFAULT
 	camera_center = Vector2(player_position) + Vector2(0.5, 0.5)
 	_snap_motion_camera()
@@ -2909,7 +2909,7 @@ func _snapped_cell_rect(position: Vector2i) -> Rect2:
 	return Rect2(x0, y0, maxf(1.0, x1 - x0), maxf(1.0, y1 - y0))
 
 
-func _update_deck_vault_hover(point: Vector2) -> void:
+func _update_deck_hover(point: Vector2) -> void:
 	var position := _world_position(point)
 	var is_seen := MapRules.is_cell_seen_for_display(map_data, position, debug_mode)
 	var room_key := "%d,%d" % [position.x, position.y]
@@ -3001,11 +3001,14 @@ func _update_deck_vault_hover(point: Vector2) -> void:
 		_overlay_layer.queue_redraw()
 	_clear_gate_hover()
 	_clear_floor_card_hover()
-	if _hovered_deck_vault_position == position:
+	if not MapRules.has_direct_sight_history(map_data, position):
+		_clear_deck_hover_only()
 		return
-	_hovered_deck_vault_position = position
+	if _hovered_deck_position == position:
+		return
+	_hovered_deck_position = position
 	var global_rect: Rect2 = get_global_transform_with_canvas() * anchor_rect
-	deck_vault_preview_requested.emit(position, global_rect)
+	deck_preview_requested.emit(position, global_rect)
 
 
 func _interactable_cursor_kind(position: Vector2i, is_seen: bool) -> String:
@@ -3027,10 +3030,10 @@ func _clear_floor_card_hover() -> void:
 
 
 func _clear_deck_hover_only() -> void:
-	if _hovered_deck_vault_position == Vector2i(-1, -1):
+	if _hovered_deck_position == Vector2i(-1, -1):
 		return
-	_hovered_deck_vault_position = Vector2i(-1, -1)
-	deck_vault_preview_clear_requested.emit()
+	_hovered_deck_position = Vector2i(-1, -1)
+	deck_preview_clear_requested.emit()
 
 
 func _clear_gate_hover() -> void:
@@ -3040,7 +3043,7 @@ func _clear_gate_hover() -> void:
 	gate_hover_clear_requested.emit()
 
 
-func _clear_deck_vault_hover() -> void:
+func _clear_deck_hover() -> void:
 	mouse_default_cursor_shape = Control.CURSOR_ARROW
 	var overlay_dirty := false
 	if _hovered_nonmodal_tile != Vector2i(-1, -1):

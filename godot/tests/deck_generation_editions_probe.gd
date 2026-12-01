@@ -1,5 +1,7 @@
 extends SceneTree
 
+const PlainCards = preload("res://tests/fixtures/plain_battle_cards.gd")
+
 const Catalog = preload("res://scripts/card_catalog.gd")
 const Editions = preload("res://scripts/deck_editions.gd")
 const Stickers = preload("res://scripts/stickers.gd")
@@ -46,7 +48,11 @@ func _initialize() -> void:
 				assert(card.id == id)
 				id += 1
 				rare += 1 if Editor.is_high_rarity(card) else 0
-				sticker_count += Stickers.card_sticker_ids(card).size()
+				var attached_count := Stickers.card_sticker_ids(card).size()
+				assert(attached_count <= 1)
+				if attached_count > 0:
+					assert(card.rarity in ["special", "rare", "legendary"])
+				sticker_count += attached_count
 				if Editor.is_bound(card):
 					bound_count += 1
 					assert(card.effect in ["cassiopeia", "leo", "horologium"] and Services.transmuter_candidates(card).is_empty())
@@ -109,7 +115,7 @@ func _initialize() -> void:
 	bound_card.edition_bound = true
 	bound_card.id = 1
 	bound_card = Stickers.with_card_stickers(bound_card, ["bookmark"])
-	var target: Dictionary = Catalog.STARTER_CARDS[0].duplicate(true)
+	var target: Dictionary = PlainCards.CARDS[0].duplicate(true)
 	target.id = 2
 	assert(not Services.can_altar_transfer(bound_card, target))
 	assert(Services.can_altar_transfer(Stickers.with_card_stickers(target, ["kite"]), Stickers.with_card_stickers(bound_card, [])))

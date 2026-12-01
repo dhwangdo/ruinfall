@@ -1,5 +1,7 @@
 extends SceneTree
 
+const PlainCards = preload("res://tests/fixtures/plain_battle_cards.gd")
+
 class Game extends "res://scripts/main.gd":
 	func _ready() -> void:
 		_install_theme()
@@ -30,7 +32,7 @@ func run() -> void:
 	var catalog = load("res://scripts/card_catalog.gd")
 	var rules = load("res://scripts/battle_rules.gd")
 	var enemy := {"name": "주황 슬라임", "hp": 30, "max_hp": 30, "gives_toxic_slime": true, "actions": [{"damage": 0}]}
-	var deck: Array = catalog.create_starter_deck()
+	var deck: Array = PlainCards.deck()
 	game.run_state = {"deck": deck, "max_hp": 50, "player_name": "probe"}
 	game.battle_state = rules.start_battle(deck, 50, enemy, 50)
 	var token_id := -1
@@ -86,7 +88,7 @@ func run() -> void:
 	await process_frame
 	await process_frame
 	var non_targeted_id := -1
-	var defense: Dictionary = catalog.STARTER_CARDS[1].duplicate(true)
+	var defense: Dictionary = PlainCards.CARDS[1].duplicate(true)
 	defense["id"] = 777777
 	game.battle_state["hand"].append(defense)
 	game._show_battle()

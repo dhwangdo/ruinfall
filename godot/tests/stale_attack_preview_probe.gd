@@ -1,5 +1,7 @@
 extends SceneTree
 
+const PlainCards = preload("res://tests/fixtures/plain_battle_cards.gd")
+
 const Rules = preload("res://scripts/battle_rules.gd")
 const Catalog = preload("res://scripts/card_catalog.gd")
 const Preview = preload("res://scripts/battle_card_preview.gd")
@@ -11,7 +13,7 @@ func _initialize() -> void:
 		{"hp": 100, "actions": [{"damage": 0}]},
 		{"hp": 100, "actions": [{"damage": 0}]}
 	]}, 70)
-	var strike: Dictionary = Catalog.STARTER_CARDS[0].duplicate(true)
+	var strike: Dictionary = PlainCards.CARDS[0].duplicate(true)
 	strike.id = 101
 	state.player_weak = 2
 	state.enemies[0].hp = 0
@@ -37,7 +39,7 @@ func _initialize() -> void:
 	Rules._expire_temporary_bonuses(state)
 	assert(state.strength == 0)
 	assert(game._card_description(strike).contains("피해를 3 줍니다."))
-	var manual: Dictionary = Catalog.BASIC_CARDS.filter(func(c): return c.effect == "combat_manual")[0].duplicate(true)
+	var manual: Dictionary = Catalog.SPECIAL_CARDS.filter(func(c): return c.effect == "combat_manual")[0].duplicate(true)
 	state.hand = [strike, manual]
 	assert(game._card_description(strike).contains("피해를 4 줍니다."))
 	state.hand = [strike]

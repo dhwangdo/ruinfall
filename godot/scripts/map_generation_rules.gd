@@ -62,7 +62,7 @@ static func safe_area_center(seed_value: int, region_index: int, width: int, reg
 
 static func roll_region_location_counts(seed_value: int, region_index: int) -> Dictionary:
 	var rng := create_rng(seed_value ^ _imul(region_index + 1, 0x127ae39))
-	var deck_vault := 16 + floori(next_random(rng) * 7.0)
+	var floor_decks := 16 + floori(next_random(rng) * 7.0)
 	# The paused shop quotas still consume their draws, matching the browser sequence.
 	next_random(rng)
 	next_random(rng)
@@ -75,7 +75,7 @@ static func roll_region_location_counts(seed_value: int, region_index: int) -> D
 	for _index in range(3):
 		next_random(rng)
 	return {
-		"deckVault": deck_vault,
+		"floorDeckSpawn": floor_decks,
 		"shop": 0,
 		"bloodShop": 0,
 		"portal": portal,
@@ -192,7 +192,7 @@ static func place_region_prefabs(
 					if value != "#" and value != " ":
 						floor_cells.append(index)
 					if value == "V":
-						landmarks[index] = "deckVault"
+						landmarks[index] = "floorDeckSpawn"
 						_append_unique_int(required_cells, index)
 			for port in transformed["ports"]:
 				for step in range(padding + 1):
@@ -326,7 +326,7 @@ static func place_region_locations(map_data: Dictionary, counts: Dictionary, see
 		for x in range(width):
 			var position := Vector2i(x, start_y + local_y)
 			var index := local_y * width + x
-			if room_types.has(position) and ["portal", "deckVault"].has(str(room_types[position])):
+			if room_types.has(position) and ["portal", "floorDeckSpawn"].has(str(room_types[position])):
 				occupied.append(index)
 				landmarks[index] = str(room_types[position])
 			if x >= safe_center.x - 16 and x <= safe_center.x + 2 \
@@ -337,7 +337,7 @@ static func place_region_locations(map_data: Dictionary, counts: Dictionary, see
 				and index != floori(float(width) / 2.0):
 				available.append(index)
 	var result: Dictionary = {}
-	var kinds: Array[String] = ["shop", "bloodShop", "deckVault", "wayfinder", "stickerAltar", "tinkerer", "cardTransmuter", "demolitionSite", "timeRoomGate"]
+	var kinds: Array[String] = ["shop", "bloodShop", "floorDeckSpawn", "wayfinder", "stickerAltar", "tinkerer", "cardTransmuter", "demolitionSite", "timeRoomGate"]
 	for kind in kinds:
 		var count := int(counts.get(kind, 0))
 		if count == 0:

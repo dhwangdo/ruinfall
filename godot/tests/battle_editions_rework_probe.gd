@@ -1,5 +1,7 @@
 extends SceneTree
 
+const PlainCards = preload("res://tests/fixtures/plain_battle_cards.gd")
+
 const Rules = preload("res://scripts/battle_rules.gd")
 const Status = preload("res://scripts/battle_status_rules.gd")
 const Catalog = preload("res://scripts/card_catalog.gd")
@@ -10,7 +12,7 @@ var serial := 1000
 
 
 func card(effect: String) -> Dictionary:
-	for pool in [Catalog.STARTER_CARDS, Catalog.BASIC_CARDS, Catalog.SPECIAL_CARDS, Catalog.RARE_CARDS]:
+	for pool in [PlainCards.CARDS, Catalog.BASIC_CARDS, Catalog.SPECIAL_CARDS, Catalog.RARE_CARDS]:
 		for blueprint in pool:
 			if blueprint.effect == effect:
 				var result: Dictionary = blueprint.duplicate(true)
@@ -26,7 +28,7 @@ func state(editions: Array = [], deck: Array = []) -> Dictionary:
 
 
 func _initialize() -> void:
-	var deck := Catalog.create_starter_deck()
+	var deck := PlainCards.deck()
 	assert(deck.size() == 16)
 	var starter_strikes := 0
 	var starter_defends := 0
@@ -141,9 +143,9 @@ func _initialize() -> void:
 	var strike := card("strike")
 	before.hand = [manual, strategy, strike]
 	Rules.sync_hand_stats(before)
-	assert(before.strength == 6 and before.agility == 6)
+	assert(before.strength == 7 and before.agility == 7)
 	after = Rules.play_card(before, strike.id)
-	assert(after.enemies[0].hp == 9988)
+	assert(after.enemies[0].hp == 9987)
 	before.hand.erase(manual)
 	Rules.sync_hand_stats(before)
 	assert(before.strength == 4 and before.agility == 4)

@@ -1,5 +1,7 @@
 extends SceneTree
 
+const PlainCards = preload("res://tests/fixtures/plain_battle_cards.gd")
+
 class Game extends "res://scripts/main.gd":
 	func _ready() -> void:
 		_install_theme()
@@ -16,11 +18,11 @@ func run() -> void:
 	game.size = Vector2(1280, 820)
 	var catalog = load("res://scripts/card_catalog.gd")
 	var rules = load("res://scripts/battle_rules.gd")
-	var deck: Array = catalog.create_starter_deck()
+	var deck: Array = PlainCards.deck()
 	game.run_state = {"deck": deck, "max_hp": 50, "player_name": "probe"}
 	game.battle_state = rules.start_battle(deck, 50,
 		{"name": "적", "hp": 100, "max_hp": 100, "actions": [{"damage": 0}]}, 50)
-	var ordinary: Dictionary = catalog.STARTER_CARDS[1].duplicate(true)
+	var ordinary: Dictionary = PlainCards.CARDS[1].duplicate(true)
 	ordinary.merge({"id": 800, "revealed": true}, true)
 	var incoming := [ordinary, catalog.create_toxic_slime_card(801), catalog.create_soil_card(802),
 		catalog.create_rock_card(803), catalog.create_fermented_slime_card(804), catalog.create_relic_card(805)]

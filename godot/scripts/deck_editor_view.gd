@@ -47,7 +47,7 @@ class RowRemovalOverlay extends Control:
 static func show(host: Node) -> void:
 	if host.screen_name != "deck" or host.deck_editor_effect_started_usec < 0:
 		host.deck_editor_effect_started_usec = Time.get_ticks_usec()
-	host._clear_map_vault_preview()
+	host._clear_map_deck_preview()
 	host._hide_card_hover_preview()
 	host.auto_travel_active = false
 	host.auto_travel_path.clear()

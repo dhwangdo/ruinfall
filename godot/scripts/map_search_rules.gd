@@ -6,7 +6,7 @@ const StickerServices = preload("res://scripts/sticker_services.gd")
 const CardStickers = preload("res://scripts/stickers.gd")
 const DeckEditions = preload("res://scripts/deck_editions.gd")
 const DeckVaultCardView = preload("res://scripts/deck_vault_card_view.gd")
-const VaultPreview = preload("res://scripts/map_vault_preview_data.gd")
+const DeckPreviewData = preload("res://scripts/map_deck_preview_data.gd")
 
 const CARD_RARITY_ORDER := {"legendary": 0, "rare": 1, "special": 2, "basic": 3, "starter": 4, "status": 5}
 const ALL_REGIONS := -1
@@ -56,12 +56,14 @@ static func build_entries(run_state: Dictionary) -> Array[Dictionary]:
 				place_search_text += " " + str(CardStickers.STICKERS.get(place_sticker_id, {}).get("name", "스티커"))
 			_add_entry(entries, "place", place_label, region, seen_position, place_search_text, 999, "", place_sticker_id)
 		if room_type == "deckVault":
+			if not MapRules.has_direct_sight_history(map_data, seen_position):
+				continue
 			var vault_key := _position_key(seen_position)
 			if bool(opened_vaults.get(vault_key, false)):
 				continue
 			var vault: Dictionary = vaults.get(vault_key, {})
 			if vault.is_empty():
-				vault = VaultPreview.resolve(run_state, seen_position)
+				vault = DeckPreviewData.resolve(run_state, seen_position)
 			if vault.is_empty():
 				continue
 			var deck_name := str(vault.get("name", "덱 금고"))
@@ -85,7 +87,7 @@ static func build_entries(run_state: Dictionary) -> Array[Dictionary]:
 			card_position, "바닥 카드", "", "")
 	for drop in run_state.get("floor_deck_drops", []):
 		var deck_position := Vector2i(int(drop.get("x", -1)), int(drop.get("y", -1)))
-		if not seen.has(deck_position):
+		if not MapRules.has_direct_sight_history(map_data, deck_position):
 			continue
 		var deck: Dictionary = drop.get("deck", {})
 		var name := str(deck.get("name", "금고 덱"))

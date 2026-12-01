@@ -1,5 +1,7 @@
 extends SceneTree
 
+const PlainCards = preload("res://tests/fixtures/plain_battle_cards.gd")
+
 const Rules = preload("res://scripts/battle_rules.gd")
 const Catalog = preload("res://scripts/card_catalog.gd")
 const Preview = preload("res://scripts/battle_card_preview.gd")
@@ -12,9 +14,9 @@ func _initialize() -> void:
 	book.id = 1
 	var second: Dictionary = book.duplicate(true)
 	second.id = 2
-	var strike: Dictionary = Catalog.STARTER_CARDS[0].duplicate(true)
+	var strike: Dictionary = PlainCards.CARDS[0].duplicate(true)
 	strike.id = 3
-	var defend: Dictionary = Catalog.STARTER_CARDS[1].duplicate(true)
+	var defend: Dictionary = PlainCards.CARDS[1].duplicate(true)
 	defend.id = 4
 	var state := Rules.start_battle([], 70, {"enemies": [
 		{"hp": 999, "actions": [{"damage": 0}]}

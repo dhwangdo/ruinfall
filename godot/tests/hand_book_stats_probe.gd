@@ -1,12 +1,14 @@
 extends SceneTree
 
+const PlainCards = preload("res://tests/fixtures/plain_battle_cards.gd")
+
 const Rules = preload("res://scripts/battle_rules.gd")
 const Catalog = preload("res://scripts/card_catalog.gd")
 const Preview = preload("res://scripts/battle_card_preview.gd")
 var serial := 9000
 
 func card(effect: String) -> Dictionary:
-	for pool in [Catalog.STARTER_CARDS, Catalog.BASIC_CARDS, Catalog.SPECIAL_CARDS, Catalog.RARE_CARDS]:
+	for pool in [PlainCards.CARDS, Catalog.BASIC_CARDS, Catalog.SPECIAL_CARDS, Catalog.RARE_CARDS]:
 		for blueprint in pool:
 			if blueprint.effect == effect:
 				var result: Dictionary = blueprint.duplicate(true)
@@ -27,21 +29,21 @@ func _initialize() -> void:
 	state.agility = 4
 	state.hand = [manual, book, strike]
 	Rules.sync_hand_stats(state)
-	assert(state.strength == 9 and state.agility == 10)
+	assert(state.strength == 10 and state.agility == 11)
 	for repeat in 10:
 		Rules.sync_hand_stats(state)
-	assert(state.strength == 9 and state.agility == 10, "Sync never stacks the same contribution")
+	assert(state.strength == 10 and state.agility == 11, "Sync never stacks the same contribution")
 	var second := card("combat_manual")
 	state.piles = [[second], []]
 	state.pending_draws = 1
 	state = Rules.draw_from_file(state, 0)
-	assert(state.strength == 11 and state.agility == 12, "Drawing applies real stats immediately")
+	assert(state.strength == 13 and state.agility == 14, "Drawing applies real stats immediately")
 	state = Rules.move_hand_card_to_file(state, book.id, 1)
-	assert(state.strength == 7 and state.agility == 8, "Moving a book to a file removes its real stats")
+	assert(state.strength == 9 and state.agility == 10, "Moving a book to a file removes its real stats")
 	state.player_weak = 2
-	assert(Preview.describe(strike, strike.description, state).contains("피해를 6 줍니다."))
+	assert(Preview.describe(strike, strike.description, state).contains("피해를 7 줍니다."))
 	var attack := Rules.play_card(state, strike.id)
-	assert(attack.enemies[0].hp == 994, "Damage uses total strength once, then weakness")
+	assert(attack.enemies[0].hp == 993, "Damage uses total strength once, then weakness")
 	# A discarded manual must stop affecting the defense of the pending card.
 	state = fresh()
 	var block := card("defend")
@@ -72,9 +74,9 @@ func _initialize() -> void:
 		state.piles[0].append(card("strike"))
 	Rules.sync_hand_stats(state)
 	state = Rules.end_turn(state)
-	assert(state.strength == 2 and state.agility == 2)
+	assert(state.strength == 3 and state.agility == 3)
 	state = Rules.end_turn(state)
-	assert(state.strength == 2 and state.agility == 2)
+	assert(state.strength == 3 and state.agility == 3)
 	# Negative agility after book removal never reduces existing block or grants negative block.
 	state = fresh()
 	state.agility = -8

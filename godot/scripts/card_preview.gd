@@ -65,7 +65,7 @@ static func compact(
 	var header_style := StyleBoxFlat.new()
 	var header_color := Color("#756a60")
 	match str(card.get("rarity", "")):
-		"starter":
+		"starter", "basic":
 			header_color = Color("#555b60")
 		"status":
 			header_color = Color("#e34b58")

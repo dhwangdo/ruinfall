@@ -1,5 +1,7 @@
 extends SceneTree
 
+const PlainCards = preload("res://tests/fixtures/plain_battle_cards.gd")
+
 const Rules = preload("res://scripts/battle_rules.gd")
 const Catalog = preload("res://scripts/card_catalog.gd")
 
@@ -24,7 +26,7 @@ func setup(count: int) -> Game:
 	game.size = Vector2(1280, 820)
 	var cards: Array = []
 	for index in count:
-		var card: Dictionary = Catalog.STARTER_CARDS[1].duplicate(true)
+		var card: Dictionary = PlainCards.CARDS[1].duplicate(true)
 		card.merge({"id": 100 + index, "revealed": true}, true)
 		cards.append(card)
 	game.run_state = {"deck": cards, "max_hp": 50, "player_name": "probe"}

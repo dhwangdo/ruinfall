@@ -406,7 +406,7 @@ func open_demolition_site(host: Node, position: Vector2i) -> void:
 
 
 func _show_demolition_site(host: Node) -> void:
-	host._clear_map_vault_preview()
+	host._clear_map_deck_preview()
 	host.screen_name = "specialTerrain"
 	var run_state: Dictionary = host.run_state
 	var viewport_size: Vector2 = host.get_viewport_rect().size

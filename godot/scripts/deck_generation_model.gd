@@ -14,6 +14,7 @@ static func _prepare() -> void:
 		return
 	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(TABLE_PATH))
 	assert(data.get("model", "") == "maxent-v2", "Missing maximum entropy deck coefficients")
+	assert(int(data.get("minimum_basic_cards", -1)) == 2, "Rebuild deck_maxent.json for sticker host constraints")
 	for i in range(5):
 		assert(int(data.weights[i]) == VALUES[i], "Deck values changed: rebuild deck_maxent.json")
 	assert(data.edition_ids.size() == Editions.IDS.size(), "Edition catalogue changed: rebuild deck_maxent.json")
@@ -71,8 +72,8 @@ static func final_capacity(v: Array, editions: Array) -> int:
 static func compatible(v: Array, editions: Array) -> bool:
 	var capacity := final_capacity(v, editions)
 	var bound_count := int(editions.has("legendCassiopeia")) + int(editions.has("legendLeo")) + int(editions.has("legendHorologium"))
-	return capacity > 0 and int(v[1]) + int(v[2]) + bound_count <= capacity \
-		and int(v[4]) <= capacity - int(v[2])
+	return capacity > 0 and int(v[1]) + int(v[2]) + bound_count + 2 <= capacity \
+		and int(v[4]) <= capacity - int(v[2]) - 2
 
 
 static func _pattern_compatible(v: Array, pattern: Array) -> bool:
@@ -80,8 +81,8 @@ static func _pattern_compatible(v: Array, pattern: Array) -> bool:
 	if int(pattern[1]) > 0:
 		capacity = floori(capacity * 0.8)
 	var bound_count := int(pattern[2])
-	return capacity > 0 and int(v[1]) + int(v[2]) + bound_count <= capacity \
-		and int(v[4]) <= capacity - int(v[2])
+	return capacity > 0 and int(v[1]) + int(v[2]) + bound_count + 2 <= capacity \
+		and int(v[4]) <= capacity - int(v[2]) - 2
 
 
 static func valid(v: Array) -> bool:
@@ -113,7 +114,7 @@ static func _fallback_roll(region: int, random: RandomNumberGenerator) -> Dictio
 	var edition_total := 0
 	for value in Editions.SCORES.values():
 		edition_total += int(value)
-	var means := [0.7 + r / 2.0, 0.75 + 0.375 * r, 0.25 + 0.125 * r, minf(float(edition_total - 1), r / 2.0), 0.5 + r / 2.0]
+	var means := [0.7 + r / 2.0, 0.75 + 0.375 * r, 0.25 + 0.125 * r, minf(float(edition_total - 1), r / 2.0), 0.25 + r / 4.0]
 	var v: Array = []
 	while true:
 		v = []

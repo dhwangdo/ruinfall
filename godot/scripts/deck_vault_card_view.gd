@@ -16,7 +16,7 @@ const RARITY_RANK := {
 }
 
 
-static func create(deck: Dictionary) -> Dictionary:
+static func create(deck: Dictionary, show_normal_empty_slots := true) -> Dictionary:
 	var groups_by_key: Dictionary = {}
 	var groups: Array[Dictionary] = []
 	var cards: Array = deck.get("cards", [])
@@ -60,13 +60,14 @@ static func create(deck: Dictionary) -> Dictionary:
 			"width": 82 + mini(5, maxi(0, group["card_ids"].size() - 1)) * 7})
 	for slot_index in range(maxi(0, rare_capacity - (cards.size() if royal else rare_count))):
 		items.append({"kind": "rare-slot", "slot": slot_index, "width": 82})
-	if rare_capacity > 0 and not royal:
+	if rare_capacity > 0 and not royal and (not normal_cards.is_empty() or (show_normal_empty_slots and normal_capacity > normal_count)):
 		items.append({"kind": "divider", "width": 11})
 	for group in normal_cards:
 		items.append({"kind": "card", "group": group,
 			"width": 82 + mini(5, maxi(0, group["card_ids"].size() - 1)) * 7})
-	for slot_index in range(maxi(0, normal_capacity - normal_count)):
-		items.append({"kind": "normal-slot", "slot": slot_index, "width": 82})
+	if show_normal_empty_slots:
+		for slot_index in range(maxi(0, normal_capacity - normal_count)):
+			items.append({"kind": "normal-slot", "slot": slot_index, "width": 82})
 	return {
 		"items": items,
 		"rare_slot_count": rare_count,

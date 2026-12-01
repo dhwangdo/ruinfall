@@ -10,7 +10,7 @@ var _future_background_layer: Node2D
 var map_data: Dictionary = {}
 var world_position := Vector2i.ZERO
 var map_seed := 0
-const VaultRules = preload("res://scripts/deck_vault_rules.gd")
+const FloorDeckGeneration = preload("res://scripts/floor_deck_generation.gd")
 
 
 func configure(data: Dictionary, position: Vector2i, display_size := Vector2(48, 48), seed := 0) -> void:

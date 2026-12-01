@@ -2,6 +2,7 @@ extends RefCounted
 class_name PortCardCatalog
 
 const GenerationModel = preload("res://scripts/deck_generation_model.gd")
+const CardSampling = preload("res://scripts/deck_card_sampling.gd")
 
 const CardStickers = preload("res://scripts/stickers.gd")
 const DeckEditions = preload("res://scripts/deck_editions.gd")
@@ -25,69 +26,46 @@ const DECK_NAME_SYLLABLES: Array[String] = [
 	"엘", "알", "일", "올", "울", "벨", "델", "셀", "젤", "첼", "켈", "텔", "펠", "헬",
 ]
 
-const STARTER_CARDS: Array[Dictionary] = [
-	{
-		"name": "타격",
-		"kind": "strike",
-		"effect": "strike", "use_mode": "targeted",
-		"rarity": "starter",
-		"cost": 1,
-		"value": 6,
-		"description": "피해를 6 줍니다.",
-	},
-	{
-		"name": "수비",
-		"kind": "skill",
-		"effect": "defend", "use_mode": "untargeted",
-		"rarity": "starter",
-		"cost": 1,
-		"value": 5,
-		"description": "방어를 5 얻습니다.",
-	},
-]
-
 const BASIC_CARDS: Array[Dictionary] = [
-	{"name": "연속 베기", "kind": "strike", "effect": "double_hit", "use_mode": "targeted", "rarity": "basic", "cost": 1, "value": 6, "forge_cost": 1, "description": "피해를 6 줍니다.\n[한 번 더 공격합니다.]\n재련: [1코스트]"},
+	{"name": "연속 베기", "basic_role": "attack", "kind": "strike", "effect": "double_hit", "use_mode": "targeted", "rarity": "basic", "cost": 1, "value": 6, "forge_cost": 1, "description": "피해를 6 줍니다.\n[한 번 더 공격합니다.]\n재련: [1코스트]"},
 	{
-		"name": "몸 사리기", "kind": "skill", "effect": "defend", "use_mode": "untargeted", "rarity": "basic",
-		"cost": 1, "value": 8, "discard_cost": 1,
-		"description": "버리기 1.\n방어를 8 얻습니다.",
+		"name": "몸 사리기", "basic_role": "defense", "kind": "skill", "effect": "defend", "use_mode": "untargeted", "rarity": "basic",
+		"cost": 1, "value": 8, "discard_pile_top": true,
+		"description": "방어를 8 얻습니다.\n파일에서 카드를 1장 버립니다.",
 	},
 	{
-		"name": "잽", "kind": "strike", "effect": "strike", "use_mode": "targeted", "rarity": "basic",
+		"name": "잽", "basic_role": "attack", "kind": "strike", "effect": "strike", "use_mode": "targeted", "rarity": "basic",
 		"cost": 0, "value": 6, "description": "피해를 6 줍니다.",
 	},
 	{
-		"name": "자와 컴퍼스", "kind": "strike", "effect": "ruler_compass", "use_mode": "targeted", "rarity": "basic",
+		"name": "자와 컴퍼스", "basic_role": "attack", "kind": "strike", "effect": "ruler_compass", "use_mode": "targeted", "rarity": "basic",
 		"cost": 1, "value": 6, "description": "피해를 6 줍니다.\n★을 얻습니다.",
 	},
 	{
-		"name": "기회 포착", "kind": "strike", "effect": "strike", "use_mode": "targeted", "rarity": "basic",
+		"name": "기회 포착", "basic_role": "attack", "kind": "strike", "effect": "strike", "use_mode": "targeted", "rarity": "basic",
 		"cost": 1, "value": 9, "discard_pile_top": true,
 		"description": "피해를 9 줍니다.\n파일에서 카드를 1장 버립니다.",
 	},
 	{
-		"name": "돌진", "kind": "strike", "effect": "strike", "use_mode": "targeted", "rarity": "basic",
+		"name": "돌진", "basic_role": "attack", "kind": "strike", "effect": "strike", "use_mode": "targeted", "rarity": "basic",
 		"cost": 2, "value": 15, "discard_cost": 1,
 		"description": "버리기 1.\n피해를 15 줍니다.",
 	},
 	{
-		"name": "기회 창출", "kind": "skill", "effect": "deflect", "use_mode": "untargeted", "rarity": "basic",
-		"cost": 1, "value": 5, "discard_pile_top": true,
-		"description": "방어를 5 얻습니다.\n파일에서 카드를 1장 버립니다.",
+		"name": "기회 창출", "basic_role": "defense", "kind": "skill", "effect": "deflect", "use_mode": "untargeted", "rarity": "basic",
+		"cost": 1, "value": 5, "draw": 1,
+		"description": "방어를 5 얻습니다.\n카드를 1장 뽑습니다.",
 	},
 	{
-		"name": "별의 장막", "kind": "skill", "effect": "star_guard", "use_mode": "untargeted", "rarity": "basic",
-		"cost": 2, "value": 10,
-		"description": "방어를 10 얻습니다.\n★을 얻습니다.",
+		"name": "별의 장막", "basic_role": "defense", "kind": "skill", "effect": "star_guard", "use_mode": "untargeted", "rarity": "basic",
+		"cost": 2, "value": 13,
+		"description": "방어를 13 얻습니다.\n★을 얻습니다.",
 	},
 	{
-		"name": "전투 교본", "kind": "skill", "effect": "combat_manual", "use_mode": "unplayable", "rarity": "basic",
-		"value": 2, "playable": false,
-		"description": "사용 불가.\n손패에 있는 동안 힘과 강인함을 2 얻습니다.",
+		"name": "맞받아치기", "basic_role": "defense", "kind": "strike", "effect": "counter_strike", "use_mode": "targeted", "rarity": "basic",
+		"cost": 1, "value": 3, "block_value": 7, "grants_block": true,
+		"description": "방어를 7 얻습니다.\n피해를 3 줍니다.",
 	},
-	{"name": "빈틈 메우기", "kind": "skill", "effect": "patch_gap", "use_mode": "untargeted", "rarity": "basic", "cost": 1, "remove_player_debuffs": {"vulnerable": 2}, "description": "취약을 2 제거합니다."},
-	{"name": "날 세우기", "kind": "skill", "effect": "sharpen_edge", "use_mode": "untargeted", "rarity": "basic", "cost": 1, "remove_player_debuffs": {"weak": 2}, "description": "약화를 2 제거합니다."},
 ]
 
 # Legacy special cards remain excluded from normal rewards and generated pools.
@@ -107,6 +85,7 @@ const LEGACY_SPECIAL_CARDS: Array[Dictionary] = [
 ]
 
 const SPECIAL_CARDS: Array[Dictionary] = [
+	{"name": "전투 교본", "kind": "skill", "effect": "combat_manual", "use_mode": "unplayable", "rarity": "special", "value": 3, "playable": false, "description": "사용 불가.\n손패에 있는 동안 힘과 강인함을 3 얻습니다."},
 	{"name": "돌격!!", "kind": "strike", "effect": "strike", "use_mode": "targeted", "rarity": "special", "cost": 0, "value": 12, "self_debuffs": {"vulnerable": 1}, "description": "피해를 12 줍니다.\n취약을 1 얻습니다."},
 	{"name": "광학 연구", "kind": "skill", "effect": "optics_research", "use_mode": "untargeted", "rarity": "special", "cost": 1, "value": 1, "exhaust": true, "rule": true, "playable": true, "description": "룰. 턴 시작 시 광채 1장을 얻습니다."},
 	{"name": "빛무리", "kind": "skill", "effect": "light_cluster", "use_mode": "untargeted", "rarity": "special", "cost": 0, "value": 1, "playable": true, "description": "광채 1장을 얻습니다."},
@@ -117,7 +96,7 @@ const SPECIAL_CARDS: Array[Dictionary] = [
 	{"name": "금속화", "kind": "skill", "effect": "metalization", "use_mode": "untargeted", "rarity": "special", "cost": 1, "value": 2, "upgraded_value": 4, "exhaust": true, "playable": true, "forge_target_name": "사용 불가 카드", "description": "강인함을 2[4] 얻습니다.\n소멸.\n재련: [사용 불가 카드]"},
 	{"name": "모래 뿌리기", "kind": "skill", "effect": "sand_toss", "use_mode": "targeted", "rarity": "special", "cost": 0, "value": 1, "discard_cost": 1, "playable": true, "description": "버리기 1.\n약화를 1 부여합니다."},
 	{"name": "탁월수", "kind": "skill", "effect": "saeongjima", "use_mode": "unplayable", "rarity": "special", "value": 2, "draw": 2, "playable": false, "description": "사용 불가.\n이 카드가 버려지면 카드를 무작위로 2장 뽑습니다."},
-	{"name": "철의 노래", "kind": "skill", "effect": "iron_song", "use_mode": "untargeted", "rarity": "special", "cost": 1, "value": 5, "forge_target_name": "사용 불가 카드", "playable": true, "description": "방어를 5 얻습니다.\n다음 턴[과 다다음 턴] 시작 시 반복합니다.\n재련: [사용 불가 카드]"},
+	{"name": "철의 노래", "kind": "skill", "effect": "iron_song", "use_mode": "untargeted", "rarity": "special", "cost": 1, "value": 6, "forge_target_name": "사용 불가 카드", "playable": true, "description": "방어를 6 얻습니다.\n다음 턴[과 다다음 턴] 시작 시 반복합니다.\n재련: [사용 불가 카드]"},
 	{"name": "별의 샘", "kind": "skill", "effect": "osiris_sun", "use_mode": "untargeted", "rarity": "special", "cost": 1, "value": 1, "exhaust": true, "rule": true, "playable": true, "description": "룰. 턴 시작 시 ★을 얻습니다."},
 	{"name": "백스텝", "kind": "skill", "effect": "defend", "use_mode": "untargeted", "rarity": "special", "cost": 0, "value": 5, "playable": true, "description": "방어를 5 얻습니다."},
 	{"name": "정리 타격", "kind": "strike", "effect": "boomerang", "use_mode": "targeted", "rarity": "special", "cost": 1, "value": 9, "draw": 1, "discard_pile_top": true, "playable": true, "description": "피해를 9 줍니다.\n파일에서 카드를 1장 버립니다.\n카드를 1장 뽑습니다."},
@@ -224,35 +203,18 @@ const LEGENDARY_CARDS: Array[Dictionary] = [
 ]
 
 
-static func create_starter_deck(_random: RandomNumberGenerator = null) -> Array[Dictionary]:
+static func create_starter_deck(random: RandomNumberGenerator = null) -> Array[Dictionary]:
+	return create_region_one_starter_deck_a(1, random)
+
+
+## The only starting deck: capacity 20, 17 basics across exactly 2 attack / 2 defense kinds.
+static func create_region_one_starter_deck_a(first_id: int = 1, random: RandomNumberGenerator = null) -> Array[Dictionary]:
+	if random == null:
+		random = RandomNumberGenerator.new()
+		random.randomize()
 	var deck: Array[Dictionary] = []
-	for blueprint in STARTER_CARDS:
-		for _copy_index in range(8):
-			deck.append(_make_card(blueprint, deck.size() + 1))
-	return deck
-
-
-## Direct Region-1 Start Deck A: capacity 20, 0 rare slots, 1 of every BASIC_CARDS (11) + 3 Strike + 3 Defend = 17 cards.
-static func create_region_one_starter_deck_a(first_id: int = 1) -> Array[Dictionary]:
-	var deck: Array[Dictionary] = []
-	var next_id := first_id
-	for blueprint in BASIC_CARDS:
-		deck.append(_make_card(blueprint, next_id))
-		next_id += 1
-	for blueprint in STARTER_CARDS:
-		for _copy_index in range(3):
-			deck.append(_make_card(blueprint, next_id))
-			next_id += 1
-	return deck
-
-
-## Direct Region-1 Start Deck B: capacity 15, 0 rare slots, single Special card '묵직한 한 방'.
-static func create_region_one_starter_deck_b(first_id: int = 1) -> Array[Dictionary]:
-	var deck: Array[Dictionary] = []
-	for blueprint in SPECIAL_CARDS:
-		if str(blueprint.get("name", "")) == "묵직한 한 방":
-			deck.append(_make_card(blueprint, first_id))
-			break
+	for blueprint in CardSampling.basic_cards(BASIC_CARDS, 17, 20, random, 4):
+		deck.append(_make_card(blueprint, first_id + deck.size()))
 	return deck
 
 
@@ -350,13 +312,13 @@ static func materialize_field_card_spawns(spawns: Array, first_id: int, random: 
 
 static func create_region_deck(region_number: int, first_id: int, random: RandomNumberGenerator) -> Dictionary:
 	var k := maxi(1, region_number)
-	var shape := roll_region_shape(k, random)
-	var editions := GenerationModel.editions_for(shape, random)
-	# Roll once per eligible deck, not again when sticker placement retries.
-	var has_bound_legend := editions.has("legendCassiopeia") or editions.has("legendLeo") or editions.has("legendHorologium")
-	var single_card_deck := not has_bound_legend and random.randf() < SINGLE_CARD_DECK_CHANCE
-	var single_blueprint: Dictionary = _single_card_deck_blueprint(editions, random) if single_card_deck else {}
 	while true:
+		var shape := roll_region_shape(k, random)
+		var editions := GenerationModel.editions_for(shape, random)
+		# One single-card roll applies to the whole generated deck.
+		var has_bound_legend := editions.has("legendCassiopeia") or editions.has("legendLeo") or editions.has("legendHorologium")
+		var single_card_deck := not has_bound_legend and random.randf() < SINGLE_CARD_DECK_CHANCE
+		var single_blueprint: Dictionary = _single_card_deck_blueprint(editions, random) if single_card_deck else {}
 		var capacity := 20 + 5 * int(shape.x)
 		if editions.has("gambit"):
 			capacity -= 20
@@ -364,7 +326,7 @@ static func create_region_deck(region_number: int, first_id: int, random: Random
 			capacity = floori(float(capacity) * 0.8)
 		var bound_legend_count := int(editions.has("legendCassiopeia")) + int(editions.has("legendLeo")) + int(editions.has("legendHorologium"))
 		var rare_slots := int(shape.y1) + int(shape.y2) + bound_legend_count
-		if capacity <= 0 or rare_slots > capacity:
+		if capacity <= 0 or rare_slots > capacity or (not single_card_deck and capacity - rare_slots < 2):
 			continue
 		var cards: Array[Dictionary] = []
 		var next_id := first_id
@@ -389,18 +351,32 @@ static func create_region_deck(region_number: int, first_id: int, random: Random
 			legend["edition_bound"] = true
 			cards.append(legend)
 			next_id += 1
-		# y2 rare slots stay empty. Only the non-rare capacity receives filler.
-		for _slot in range(capacity - rare_slots):
-			if single_card_deck:
+		# Reserve rare slots before drawing basic/special/empty counts from a 1.33x bag.
+		var filler_capacity := capacity - rare_slots
+		if single_card_deck:
+			for _slot in range(filler_capacity):
 				cards.append(_make_card(single_blueprint, next_id))
 				next_id += 1
-				continue
-			var filler_roll := random.randf()
-			if filler_roll < 0.15:
-				continue
-			var pool: Array = STARTER_CARDS if filler_roll < 0.45 else BASIC_CARDS if filler_roll < 0.75 else SPECIAL_CARDS
-			cards.append(_make_card(pool[random.randi_range(0, pool.size() - 1)], next_id))
-			next_id += 1
+		else:
+			var filler_counts := CardSampling.roll_filler_counts(filler_capacity, random)
+			var basic_count := int(filler_counts.basic)
+			var special_count := int(filler_counts.special)
+			# Guarantee two basic kinds, using empty slots before replacing specials.
+			var missing_basics := maxi(0, 2 - basic_count)
+			var empty_count := filler_capacity - basic_count - special_count
+			special_count -= maxi(0, missing_basics - empty_count)
+			basic_count += missing_basics
+			# Only special/rare/legendary copies host generated stickers. Reserve enough
+			# before choosing kinds; consume empty slots first, then excess basics.
+			var missing_specials := maxi(0, int(shape.w) - cards.size() - special_count)
+			empty_count = filler_capacity - basic_count - special_count
+			basic_count -= maxi(0, missing_specials - empty_count)
+			special_count += missing_specials
+			var filler := CardSampling.basic_cards(BASIC_CARDS, basic_count, capacity, random)
+			filler.append_array(CardSampling.special_cards(SPECIAL_CARDS, special_count, capacity, random))
+			for blueprint in filler:
+				cards.append(_make_card(blueprint, next_id))
+				next_id += 1
 		if single_card_deck and editions.has("royal"):
 			cards.clear()
 			next_id = first_id
@@ -409,16 +385,9 @@ static func create_region_deck(region_number: int, first_id: int, random: Random
 				next_id += 1
 		var sticker_candidates: Array[int] = []
 		for index in range(cards.size()):
-			if not CardStickers.compatible_stickers(cards[index]).is_empty():
+			if str(cards[index].get("rarity", "")) in ["special", "rare", "legendary"] \
+					and not CardStickers.compatible_stickers(cards[index]).is_empty():
 				sticker_candidates.append(index)
-		while sticker_candidates.size() < int(shape.w) and cards.size() < capacity - int(shape.y2):
-			var blueprint: Dictionary = BASIC_CARDS[random.randi_range(0, BASIC_CARDS.size() - 1)]
-			var extra := _make_card(blueprint, next_id)
-			if CardStickers.compatible_stickers(extra).is_empty():
-				continue
-			sticker_candidates.append(cards.size())
-			cards.append(extra)
-			next_id += 1
 		if int(shape.w) > sticker_candidates.size():
 			continue
 		for _sticker in range(int(shape.w)):
@@ -442,26 +411,14 @@ static func roll_region_shape(region_number: int, random: RandomNumberGenerator)
 static func create_region_zero_deck(preset: int, first_id: int, random: RandomNumberGenerator) -> Dictionary:
 	var capacity := 25 if preset == 0 else 20
 	var rare_slots := 1 if preset == 0 else 0
-	var starter_copies := 5 if preset == 0 else 4
-	var basic_count := 3 if preset == 0 else 6
+	var basic_count := 13 if preset == 0 else 14
 	var special_count := 0 if preset == 0 else 2
 	var cards: Array[Dictionary] = []
 	var next_id := first_id
-	for blueprint in STARTER_CARDS:
-		for _copy in range(starter_copies):
-			cards.append(_make_card(blueprint, next_id))
-			next_id += 1
-	var basic_pool := BASIC_CARDS.duplicate()
-	for _i in range(basic_count):
-		if basic_pool.is_empty():
-			basic_pool = BASIC_CARDS.duplicate()
-		cards.append(_make_card(basic_pool.pop_at(random.randi_range(0, basic_pool.size() - 1)), next_id))
-		next_id += 1
-	var special_pool := SPECIAL_CARDS.duplicate()
-	for _i in range(special_count):
-		if special_pool.is_empty():
-			special_pool = SPECIAL_CARDS.duplicate()
-		cards.append(_make_card(special_pool.pop_at(random.randi_range(0, special_pool.size() - 1)), next_id))
+	var filler := CardSampling.basic_cards(BASIC_CARDS, basic_count, capacity, random)
+	filler.append_array(CardSampling.special_cards(SPECIAL_CARDS, special_count, capacity, random))
+	for blueprint in filler:
+		cards.append(_make_card(blueprint, next_id))
 		next_id += 1
 	return {
 		"deck": {

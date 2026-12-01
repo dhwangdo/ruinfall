@@ -5,7 +5,7 @@ const MapRules = preload("res://scripts/map_rules.gd")
 
 static func resolve(state: Dictionary, position: Vector2i, debug_mode: bool = false) -> Dictionary:
 	var map_data: Dictionary = state.get("map", {})
-	var is_seen := MapRules.is_cell_seen_for_display(map_data, position, debug_mode)
+	var is_seen := MapRules.has_direct_sight_history(map_data, position)
 	if not is_seen:
 		return {}
 	for drop in state.get("floor_deck_drops", []):

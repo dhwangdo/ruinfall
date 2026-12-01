@@ -1,5 +1,7 @@
 extends SceneTree
 
+const PlainCards = preload("res://tests/fixtures/plain_battle_cards.gd")
+
 const Catalog = preload("res://scripts/card_catalog.gd")
 const Rules = preload("res://scripts/battle_rules.gd")
 
@@ -55,8 +57,8 @@ func settled(game: Game) -> void:
 func run() -> void:
 	create_timer(25.0).timeout.connect(func() -> void: quit(2))
 	root.size = Vector2i(1280, 820)
-	var cards := [card(Catalog.STARTER_CARDS[1], 100), card(Catalog.STARTER_CARDS[0], 101),
-		card(Catalog.STARTER_CARDS[0], 102)]
+	var cards := [card(PlainCards.CARDS[1], 100), card(PlainCards.CARDS[0], 101),
+		card(PlainCards.CARDS[0], 102)]
 	var game := setup(cards, 3)
 	await process_frame
 	await process_frame
@@ -122,8 +124,8 @@ func run() -> void:
 	await process_frame
 	print("PASS: dead targets cancel without silently choosing another enemy")
 
-	var choice_cards := [card(Catalog.STARTER_CARDS[1], 200), card(Catalog.BASIC_CARDS[0], 201),
-		card(Catalog.STARTER_CARDS[0], 202), card(Catalog.STARTER_CARDS[1], 203)]
+	var choice_cards := [card(PlainCards.CARDS[1], 200), card(PlainCards.HAND_DISCARD_BLOCK, 201),
+		card(PlainCards.CARDS[0], 202), card(PlainCards.CARDS[1], 203)]
 	game = setup(choice_cards, 4)
 	await process_frame
 	await process_frame

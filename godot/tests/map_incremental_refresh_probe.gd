@@ -3,11 +3,13 @@ extends SceneTree
 class Game extends "res://scripts/main.gd":
 	var full_builds := 0
 	var encounters := 0
+	var saves := 0
 	func _ready() -> void:
 		_install_theme()
 	func _process(_delta: float) -> void:
 		pass
 	func _save_run() -> bool:
+		saves += 1
 		return true
 	func _save_settings() -> void:
 		pass
@@ -44,21 +46,32 @@ func _run() -> void:
 	await process_frame
 	await process_frame
 	var view_id := game.active_map_view.get_instance_id()
-	var mini_id := game.active_map_minimap.get_instance_id()
-	var wait_id := game.active_map_wait_button.get_instance_id()
+	assert(not is_instance_valid(game.active_map_minimap), "Legacy minimap must not be constructed")
+	assert(not is_instance_valid(game.active_map_search_button))
+	assert(not is_instance_valid(game.active_map_wait_button))
 	var selector_id := game.active_map_deck_selector.get_instance_id()
 	game.run_state.player_hp = 42
 	game._try_move(start + Vector2i.RIGHT)
 	assert(game.run_state.position == start + Vector2i.RIGHT and game.run_state.gold == 12)
-	assert(game._map_hud.hp_text.text == "42 / 50" and game._map_hud.gold.text == "$ 12")
-	assert(game.active_map_minimap.player_position == game.run_state.position)
+	assert(game._map_hud.hp_text.text == "42 / 50" and game._map_hud.gold.text == "12")
+	var previous_saves := game.saves
+	var f8 := InputEventKey.new()
+	f8.keycode = KEY_F8
+	f8.pressed = true
+	game._input(f8)
+	assert(game.saves == previous_saves, "F8 must no longer save")
+	var tile_size: float = game.active_map_view.tile_size
+	for keycode in [KEY_PLUS, KEY_MINUS, KEY_0, KEY_KP_ADD, KEY_KP_SUBTRACT, KEY_KP_0]:
+		var event := InputEventKey.new()
+		event.keycode = keycode
+		event.pressed = true
+		game._unhandled_key_input(event)
+		assert(game.active_map_view.tile_size == tile_size, "Retired zoom keys must not change map scale")
 	game._start_auto_travel()
-	assert(game.active_map_wait_button.disabled and game.active_map_search_button.disabled)
 	game.auto_travel_step_in_progress = true
 	game._try_move(start + Vector2i.RIGHT * 2)
 	game.auto_travel_step_in_progress = false
 	game._stop_auto_travel("test")
-	assert(not game.active_map_wait_button.disabled and not game.active_map_search_button.disabled)
 	game._on_map_tile_pressed(start + Vector2i.RIGHT * 4)
 	game._process_map_travel(1.0)
 	game._process_map_travel(1.0)
@@ -70,8 +83,8 @@ func _run() -> void:
 	for frame in 4:
 		await process_frame
 		assert(game.active_map_view.get_instance_id() == view_id)
-		assert(game.active_map_minimap.get_instance_id() == mini_id)
-		assert(game.active_map_wait_button.get_instance_id() == wait_id)
+		assert(not is_instance_valid(game.active_map_minimap))
+		assert(not is_instance_valid(game.active_map_wait_button))
 		assert(game.active_map_deck_selector.get_instance_id() == selector_id)
 	assert(game.full_builds == 1, "Walking, O start/stop, click travel and waiting must not rebuild the screen")
 	# Battle collision keeps the existing transition and does not refresh the map.
@@ -85,5 +98,5 @@ func _run() -> void:
 	assert(game.full_builds == 2 and game.active_map_view.get_instance_id() != view_id)
 	game.queue_free()
 	await process_frame
-	print("PASS: stable map/minimap/buttons across walking, O, click travel, wait, wall; HUD/gold/vision update; battle/return preserved")
+	print("PASS: stable map without legacy minimap/search; retired F8 and zoom keys inactive; walking, O, click travel, HUD and battle transitions preserved")
 	quit()

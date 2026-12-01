@@ -1,7 +1,7 @@
 extends RefCounted
 
 const MapRules := preload("res://scripts/map_rules.gd")
-const VaultRules := preload("res://scripts/deck_vault_rules.gd")
+const FloorDeckGeneration := preload("res://scripts/floor_deck_generation.gd")
 const GenerationBudget := preload("res://scripts/map_generation_budget.gd")
 
 var _thread := Thread.new()
@@ -64,7 +64,7 @@ func _advance_cooperative() -> void:
 			return
 		if raw_pos is Vector2i:
 			var pos: Vector2i = raw_pos
-			var generated := VaultRules.generate(chunk, pos, 1)
+			var generated := FloorDeckGeneration.generate(chunk, pos, 1)
 			var deck: Dictionary = generated["deck"]
 			deck["id"] = "found-r%d-%d-%d" % [maxi(0, region_index), pos.x, pos.y]
 			pregen["%d,%d" % [pos.x, pos.y]] = deck
@@ -192,7 +192,7 @@ func _pregenerate_chunk_floor_decks(chunk: Dictionary) -> void:
 			return
 		if raw_pos is Vector2i:
 			var pos: Vector2i = raw_pos
-			var gen := VaultRules.generate(chunk, pos, 1)
+			var gen := FloorDeckGeneration.generate(chunk, pos, 1)
 			var pregen_deck: Dictionary = gen["deck"]
 			var region_index := MapRules.region_index_at(pos)
 			pregen_deck["id"] = "found-r%d-%d-%d" % [maxi(0, region_index), pos.x, pos.y]

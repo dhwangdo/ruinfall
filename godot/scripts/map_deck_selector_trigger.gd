@@ -4,6 +4,7 @@ class_name GodotMapDeckSelectorTrigger
 const SelectorMenu = preload("res://scripts/map_deck_selector_menu.gd")
 
 const SELECTOR_SIZE := 82.0 * 1.2
+const QUICK_DECK_SLOTS := 4
 const SELECTOR_BORDER := 3.0 * 1.2
 const SELECTOR_NAME_WIDTH := 66.0 * 1.2
 const CARD_FONT: FontFile = preload("res://assets/fonts/PretendardVariable.woff2")
@@ -111,14 +112,14 @@ func _configure_menu() -> void:
 			_large_deck_menu.set_item_checked(index, str(deck.get("id", "")) == _active_deck_id)
 	if not is_instance_valid(_menu):
 		return
-	_menu.call("configure", _owned_decks if _owned_decks.size() <= 3 else [], mini(_max_owned_decks, 3), _active_deck_id,
+	_menu.call("configure", _owned_decks if _owned_decks.size() <= QUICK_DECK_SLOTS else [], mini(_max_owned_decks, QUICK_DECK_SLOTS), _active_deck_id,
 		_active_deck_count, _active_deck_capacity)
 
 
 func _on_selector_pressed() -> void:
 	if _drag_moved:
 		return
-	if _owned_decks.size() > 3 and is_instance_valid(_large_deck_menu):
+	if _owned_decks.size() > QUICK_DECK_SLOTS and is_instance_valid(_large_deck_menu):
 		_large_deck_menu.popup_centered(Vector2i(360, 480))
 		return
 	if is_instance_valid(_menu):

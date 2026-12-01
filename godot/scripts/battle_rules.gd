@@ -1472,7 +1472,7 @@ static func _apply_card_defense_and_resistance(next: Dictionary, card: Dictionar
 	var gains_block := bool(card.get("grants_block", false)) or effect in ["defend", "scale_armor", "deflect", "star_guard", "iron_song", "iron_wave", "water_wave"]
 	var defense := 0
 	if gains_block:
-		var base_block := int(card.get("value", 0))
+		var base_block := int(card.get("block_value", card.get("value", 0)))
 		if effect == "dice_safety_net":
 			var safety_res := DiceRules.consume_qualifying(next, 5)
 			if bool(safety_res.get("consumed", false)):

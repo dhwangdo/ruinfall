@@ -24,8 +24,8 @@ const BattleTurnPresentation = preload("res://scripts/battle_turn_presentation.g
 const MapWaitNotice = preload("res://scripts/map_wait_notice.gd")
 const MapStatusBadges = preload("res://scripts/map_status_badges.gd")
 const MapDeckSelector = preload("res://scripts/map_deck_selector_trigger.gd")
-const MapDeckVaultPreview = preload("res://scripts/map_deck_vault_preview.gd")
-const MapVaultPreviewData = preload("res://scripts/map_vault_preview_data.gd")
+const MapDeckPreview = preload("res://scripts/map_deck_preview.gd")
+const MapDeckPreviewData = preload("res://scripts/map_deck_preview_data.gd")
 const DeckVaultCardView = preload("res://scripts/deck_vault_card_view.gd")
 const DeckEditorHeadingFont = preload("res://assets/fonts/PretendardVariable700.tres")
 const MapTravel = preload("res://scripts/map_travel.gd")
@@ -93,9 +93,11 @@ const WEB_UI_FONT: FontFile = preload("res://assets/fonts/PretendardVariable.wof
 const RUN_SAVE_PATH := "user://run_state.save"
 const SKIP_REGION_ZERO := true
 const MAP_SEARCH_ENABLED := false
+# Legacy standalone minimap; retained for reference, excluded from gameplay.
+const MAP_MINIMAP_ENABLED := false
 const SETTINGS_PATH := "user://settings.cfg"
 const INVENTORY_CAPACITY := 15
-const MAX_OWNED_DECKS := 3
+const MAX_OWNED_DECKS := 4
 const DEBUG_MAX_OWNED_DECKS := 100
 # File cards retain their hand-card scale, with 27px exposed per layer.
 const PILE_CARD_WIDTH := 133.1
@@ -159,13 +161,13 @@ var active_map_deck_selector: Button
 var active_map_wait_button: Button
 var active_map_search_button: Button
 var active_map_wait_notice: Control
-const MAP_VAULT_PREVIEW_HOVER_DELAY := 0.1
-var active_map_vault_preview: Control
-var map_vault_preview_position := Vector2i(-1, -1)
-var map_vault_preview_anchor := Rect2()
-var pending_map_vault_preview_position := Vector2i(-1, -1)
-var pending_map_vault_preview_anchor := Rect2()
-var map_vault_preview_hover_remaining := -1.0
+const MAP_DECK_PREVIEW_HOVER_DELAY := 0.1
+var active_map_deck_preview: Control
+var map_deck_preview_position := Vector2i(-1, -1)
+var map_deck_preview_anchor := Rect2()
+var pending_map_deck_preview_position := Vector2i(-1, -1)
+var pending_map_deck_preview_anchor := Rect2()
+var map_deck_preview_hover_remaining := -1.0
 var pointer_position := Vector2.ZERO
 var map_encounter_generation := 0
 var active_map_minimap: Control
@@ -206,7 +208,6 @@ var sticker_service_controller := StickerServiceControllerScript.new()
 var special_terrain_controller := SpecialTerrainControllerScript.new()
 var pending_portal_type := ""
 var minimap_player_marker := "cross"
-var minimap_enabled := false
 var minimap_size := Vector2(245.0, 245.0)
 var minimap_position := Vector2(24.0, 84.0)
 var map_deck_selector_position_ratio := Vector2(-1.0, -1.0)
@@ -233,7 +234,7 @@ var mechanic_tooltip_overlay: Control
 var mechanic_tooltip_anchor: Control
 var run_map_generation_job: RefCounted
 
-const VaultRules = preload("res://scripts/deck_vault_rules.gd")
+const FloorDeckGeneration = preload("res://scripts/floor_deck_generation.gd")
 const SafeAreaLockBadge = preload("res://scripts/safe_area_lock_badge.gd")
 const PlayerTileArt = preload("res://scripts/player_tile_art.gd")
 const MapGateRules = preload("res://scripts/map_gate_rules.gd")
@@ -253,7 +254,7 @@ var _ui_glyph_warm_box: Control
 func _ready() -> void:
 	if not OS.has_feature("web"):
 		DisplayServer.window_set_title("RUINFALL")
-	get_viewport().size_changed.connect(_clear_map_vault_preview)
+	get_viewport().size_changed.connect(_clear_map_deck_preview)
 	get_viewport().size_changed.connect(card_info_tooltip.clear)
 	_install_theme()
 	_load_settings()
@@ -267,7 +268,7 @@ func _ready() -> void:
 func _start_ui_glyph_prewarm() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
-	var sample := "설정 닫기 잠깐! 전투에 들어가기 전에 사용할 덱을 확인합니다. 애니메이션 툴팁 카드의 ★·재련 설명에 잠시 머물면 동작 예시를 보여줍니다. 미니맵 표시 탐사 화면에 미니맵을 표시합니다. 단축키 안내 "
+	var sample := "설정 닫기 전투 전 덱 확인 전투에 들어가기 전에 사용할 덱을 확인합니다. 애니메이션 툴팁 카드의 ★·재련 설명에 잠시 머물면 동작 예시를 보여줍니다. 단축키 안내 "
 	for row in RunShortcutsScript.rows():
 		sample += str(row[0]) + " " + str(row[1]) + " "
 	var seen: Dictionary = {}
@@ -325,7 +326,6 @@ func _load_settings() -> void:
 		return
 	battle_deck_check_enabled = bool(config.get_value("game", "battle_deck_check_enabled", true))
 	animation_tooltips_enabled = bool(config.get_value("game", "animation_tooltips_enabled", true))
-	minimap_enabled = bool(config.get_value("game", "minimap_enabled", false))
 	map_hud_theme = MapHudStyle.DEFAULT_THEME
 	var saved_minimap_size: Variant = config.get_value("game", "map_minimap_size", minimap_size)
 	if saved_minimap_size is Vector2:
@@ -346,7 +346,8 @@ func _save_settings() -> void:
 	config.load(SETTINGS_PATH)
 	config.set_value("game", "battle_deck_check_enabled", battle_deck_check_enabled)
 	config.set_value("game", "animation_tooltips_enabled", animation_tooltips_enabled)
-	config.set_value("game", "minimap_enabled", minimap_enabled)
+	if config.has_section_key("game", "minimap_enabled"):
+		config.erase_section_key("game", "minimap_enabled")
 	config.set_value("game", "map_hud_theme", MapHudStyle.DEFAULT_THEME)
 	config.set_value("game", "minimap_player_marker", "cross")
 	config.set_value("game", "map_minimap_size", minimap_size)
@@ -356,17 +357,16 @@ func _save_settings() -> void:
 
 
 func _open_map_settings() -> void:
-	_clear_map_vault_preview()
+	_clear_map_deck_preview()
 	if is_instance_valid(map_settings_overlay):
 		return
 	map_settings_overlay = MapSettingsPanel.new()
 	map_settings_overlay.configure([], "cross",
-		battle_deck_check_enabled, animation_tooltips_enabled, minimap_enabled)
+		battle_deck_check_enabled, animation_tooltips_enabled)
 	map_settings_overlay.close_requested.connect(_close_map_settings_overlay)
 	map_settings_overlay.marker_selected.connect(_on_map_settings_marker_selected)
 	map_settings_overlay.battle_deck_check_changed.connect(_on_battle_deck_check_changed)
 	map_settings_overlay.animation_tooltips_changed.connect(_on_animation_tooltips_changed)
-	map_settings_overlay.minimap_enabled_changed.connect(_on_minimap_enabled_changed)
 	add_child(map_settings_overlay)
 
 
@@ -396,13 +396,6 @@ func _on_animation_tooltips_changed(enabled: bool) -> void:
 	_save_settings()
 
 
-func _on_minimap_enabled_changed(enabled: bool) -> void:
-	minimap_enabled = enabled
-	if is_instance_valid(active_map_minimap):
-		active_map_minimap.visible = enabled
-	_save_settings()
-
-
 func _open_title_settings() -> void:
 	_show_settings("title")
 
@@ -426,7 +419,7 @@ func _show_settings(return_screen: String) -> void:
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(body)
 	body.add_child(_settings_toggle_row(
-		"잠깐!",
+		"전투 전 덱 확인",
 		"전투에 들어가기 전에 사용할 덱을 확인합니다.",
 		battle_deck_check_enabled,
 		Callable(self, "_on_battle_deck_check_changed")
@@ -437,22 +430,16 @@ func _show_settings(return_screen: String) -> void:
 		animation_tooltips_enabled,
 		Callable(self, "_on_animation_tooltips_changed")
 	))
-	body.add_child(_settings_toggle_row(
-		"미니맵 표시",
-		"탐사 화면에 미니맵을 표시합니다.",
-		minimap_enabled,
-		Callable(self, "_on_minimap_enabled_changed")
-	))
 	body.add_child(HSeparator.new())
 	body.add_child(_label("단축키 안내", 20, COLOR_TEXT))
 	var shortcuts := RunShortcutsScript.rows()
 	for shortcut in shortcuts:
 		var shortcut_row := HBoxContainer.new()
 		shortcut_row.add_theme_constant_override("separation", 18)
-		var key_label := _label(str(shortcut[0]), 15, COLOR_GOLD)
+		var key_label := _label(str(shortcut[0]), 16, COLOR_GOLD)
 		key_label.custom_minimum_size.x = 180
 		shortcut_row.add_child(key_label)
-		var help_label := _label(str(shortcut[1]), 14, COLOR_MUTED)
+		var help_label := _label(str(shortcut[1]), 16, COLOR_MUTED)
 		help_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		shortcut_row.add_child(help_label)
 		body.add_child(shortcut_row)
@@ -469,8 +456,8 @@ func _settings_toggle_row(title_text: String, description_text: String, enabled:
 	row.add_child(line)
 	var copy := VBoxContainer.new()
 	copy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	copy.add_child(_label(title_text, 16, COLOR_TEXT))
-	var description := _label(description_text, 12, COLOR_MUTED)
+	copy.add_child(_label(title_text, 18, COLOR_TEXT))
+	var description := _label(description_text, 15, COLOR_MUTED)
 	description.autowrap_mode = TextServer.AUTOWRAP_WORD
 	copy.add_child(description)
 	line.add_child(copy)
@@ -510,11 +497,6 @@ func _input(event: InputEvent) -> void:
 		_reload_last_save()
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_F8:
-			if not auto_travel_active and not map_travel_active:
-				_save_run()
-			get_viewport().set_input_as_handled()
-			return
 		var focus_owner := get_viewport().gui_get_focus_owner()
 		var text_focused := focus_owner is LineEdit or focus_owner is TextEdit or focus_owner is OptionButton
 		if event.keycode == KEY_R and not text_focused and not is_instance_valid(player_name_setup_overlay):
@@ -558,19 +540,19 @@ func _input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 				return
 	if event is InputEventMouseButton and event.pressed:
-		if not is_instance_valid(active_map_vault_preview) \
-			or not active_map_vault_preview.contains_global_point(event.position):
-			_cancel_pending_map_vault_preview()
-	if is_instance_valid(active_map_vault_preview):
+		if not is_instance_valid(active_map_deck_preview) \
+			or not active_map_deck_preview.contains_global_point(event.position):
+			_cancel_pending_map_deck_preview()
+	if is_instance_valid(active_map_deck_preview):
 		if event is InputEventMouseMotion:
-			_request_map_vault_preview_clear()
+			_request_map_deck_preview_clear()
 		if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
-			_clear_map_vault_preview()
+			_clear_map_deck_preview()
 			get_viewport().set_input_as_handled()
 			return
 		if event is InputEventMouseButton and event.pressed \
-			and not active_map_vault_preview.contains_global_point(event.position):
-			_clear_map_vault_preview()
+			and not active_map_deck_preview.contains_global_point(event.position):
+			_clear_map_deck_preview()
 	if screen_name == "encounter":
 		get_viewport().set_input_as_handled()
 		return
@@ -730,18 +712,6 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	elif key_event.keycode == KEY_G:
 		_quick_pick_up_floor_items()
 		get_viewport().set_input_as_handled()
-	elif key_event.keycode in [KEY_PLUS, KEY_KP_ADD] or (key_event.keycode == KEY_EQUAL and key_event.shift_pressed):
-		if is_instance_valid(active_map_view):
-			active_map_view.zoom_by(1)
-		get_viewport().set_input_as_handled()
-	elif key_event.keycode in [KEY_MINUS, KEY_UNDERSCORE, KEY_KP_SUBTRACT]:
-		if is_instance_valid(active_map_view):
-			active_map_view.zoom_by(-1)
-		get_viewport().set_input_as_handled()
-	elif key_event.keycode in [KEY_0, KEY_KP_0]:
-		if is_instance_valid(active_map_view):
-			active_map_view.reset_zoom()
-		get_viewport().set_input_as_handled()
 	elif key_event.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_E, KEY_GREATER] \
 		or (key_event.keycode == KEY_PERIOD and key_event.shift_pressed):
 		auto_travel_active = false
@@ -780,7 +750,7 @@ func _process(delta: float) -> void:
 		return
 	_update_map_wait_notice()
 	_update_map_deck_selector_host()
-	_tick_map_vault_preview_hover(delta)
+	_tick_map_deck_preview_hover(delta)
 	sticker_service_controller.tick(self, delta)
 	if screen_name != "map" or run_state.is_empty() or is_instance_valid(player_name_setup_overlay):
 		_finish_auto_explore_capture("map_unavailable")
@@ -1216,22 +1186,14 @@ func _start_run() -> void:
 	var bg_start_region := 1
 
 	if SKIP_REGION_ZERO:
-		var deck_a_cards := CardCatalog.create_region_one_starter_deck_a(1)
-		var deck_b_cards := CardCatalog.create_region_one_starter_deck_b(deck_a_cards.size() + 1)
+		var deck_a_cards := CardCatalog.create_region_one_starter_deck_a(1, starter_rng)
 		var deck_a_name := _random_deck_name(20)
-		var deck_b_name := _random_deck_name(15)
-		for _retry in range(8):
-			if deck_b_name != deck_a_name:
-				break
-			deck_b_name = _random_deck_name(15)
 		owned_decks_init = [
 			{"id": "starter", "name": deck_a_name, "capacity": 20, "rare_slot_capacity": 0,
 				"cards": deck_a_cards.duplicate(true), "editions": []},
-			{"id": "starter_b", "name": deck_b_name, "capacity": 15, "rare_slot_capacity": 0,
-				"cards": deck_b_cards.duplicate(true), "editions": []},
 		]
 		active_cards_init = deck_a_cards
-		next_card_id_init = deck_a_cards.size() + deck_b_cards.size() + 1
+		next_card_id_init = deck_a_cards.size() + 1
 		initial_map["generated_regions"][0] = true
 		MapRules.generate_region(initial_map, 1, map_seed)
 		start_pos = Vector2i(MapRules.START.x, 1 * MapRules.REGION_STRIDE)
@@ -1343,7 +1305,7 @@ func _materialize_pending_floor_decks() -> bool:
 				card["id"] = next_card_id
 				next_card_id += 1
 		else:
-			var generated := VaultRules.generate(map_data, pos, next_card_id)
+			var generated := FloorDeckGeneration.generate(map_data, pos, next_card_id)
 			deck = generated["deck"]
 			next_card_id = int(generated["next_card_id"])
 		deck["id"] = "found-r%d-%d-%d-%d" % [maxi(0, region_index), pos.x, pos.y, deck_first_id]
@@ -1736,10 +1698,11 @@ func _map_layout_key() -> Array:
 
 func _refresh_map_after_turn() -> void:
 	if screen_name != "map" or not is_instance_valid(active_map_view) \
-		or not is_instance_valid(active_map_minimap) or _map_hud.get("layout_key", []) != _map_layout_key():
+		or (MAP_MINIMAP_ENABLED and not is_instance_valid(active_map_minimap)) \
+		or _map_hud.get("layout_key", []) != _map_layout_key():
 		_show_map()
 		return
-	_clear_map_vault_preview()
+	_clear_map_deck_preview()
 	var current: Vector2i = run_state["position"]
 	var region := MapRules.region_index_at(current)
 	if MapRules.remember_visible_vaults(run_state["map"], current, map_debug_controller.session.active):
@@ -1752,10 +1715,10 @@ func _refresh_map_after_turn() -> void:
 		map_visual_motion, pending_map_camera_duration_ms)
 	active_map_view.set_nonmodal_evals(_compute_nonmodal_terrain_evals())
 	pending_map_camera_duration_ms = 0.0
-	active_map_minimap.visible = minimap_enabled
-	active_map_minimap.configure(run_state["map"], current, region, minimap_player_marker,
-		run_state.get("floor_cards", []), run_state.get("floor_deck_drops", []),
-		run_state.get("floor_consumable_drops", []), minimap_size, minimap_zoom, minimap_view_offset)
+	if MAP_MINIMAP_ENABLED and is_instance_valid(active_map_minimap):
+		active_map_minimap.configure(run_state["map"], current, region, minimap_player_marker,
+			run_state.get("floor_cards", []), run_state.get("floor_deck_drops", []),
+			run_state.get("floor_consumable_drops", []), minimap_size, minimap_zoom, minimap_view_offset)
 	_map_hud.hp.value = clampi(int(run_state["player_hp"]), 0, int(_map_hud.hp.max_value))
 	var low_hp := float(run_state["player_hp"]) <= float(run_state["max_hp"]) * 0.30
 	MapHudStyle.style_hp_fill_only(_map_hud.hp, map_hud_theme, low_hp)
@@ -1841,34 +1804,34 @@ func _show_map() -> void:
 	map_view.floor_items_pressed.connect(_quick_pick_up_floor_items)
 	map_view.camera_changed.connect(_on_map_camera_changed)
 	map_view.ping_clear_requested.connect(_clear_map_ping)
-	map_view.deck_vault_preview_requested.connect(_schedule_map_vault_preview)
-	map_view.deck_vault_preview_clear_requested.connect(_request_map_vault_preview_clear)
+	map_view.deck_preview_requested.connect(_schedule_map_deck_preview)
+	map_view.deck_preview_clear_requested.connect(_request_map_deck_preview_clear)
 	map_view.floor_card_hover_requested.connect(_show_map_card_hover_preview)
 	map_view.floor_card_hover_clear_requested.connect(_hide_card_hover_preview)
 	map_view.gate_hover_requested.connect(_show_map_gate_hover_tooltip)
 	map_view.gate_hover_clear_requested.connect(_hide_gate_hover_tooltip)
 	map_view.set_nonmodal_evals(_compute_nonmodal_terrain_evals())
 	map_viewport.add_child(map_view)
-	var minimap := MapMinimap.new()
-	minimap.debug_mode = map_debug_controller.session.active
-	minimap.visible = minimap_enabled
-	active_map_minimap = minimap
-	minimap.configure(run_state["map"], current_position, region_index, minimap_player_marker,
-		run_state.get("floor_cards", []), run_state.get("floor_deck_drops", []),
-		run_state.get("floor_consumable_drops", []), minimap_size, minimap_zoom, minimap_view_offset)
-	minimap.size_changed.connect(_on_minimap_size_changed)
-	minimap.zoom_changed.connect(_on_minimap_zoom_changed)
-	minimap.view_offset_changed.connect(_on_minimap_view_offset_changed)
-	minimap.position_changed.connect(_on_minimap_position_changed)
-	minimap.anchor_left = 0.0
-	minimap.anchor_right = 0.0
-	minimap.anchor_top = 0.0
-	minimap.anchor_bottom = 0.0
-	minimap.offset_left = minimap_position.x
-	minimap.offset_top = minimap_position.y
-	minimap.offset_right = minimap_position.x + minimap_size.x
-	minimap.offset_bottom = minimap_position.y + minimap_size.y
-	map_surface.add_child(minimap)
+	if MAP_MINIMAP_ENABLED:
+		var minimap := MapMinimap.new()
+		minimap.debug_mode = map_debug_controller.session.active
+		active_map_minimap = minimap
+		minimap.configure(run_state["map"], current_position, region_index, minimap_player_marker,
+			run_state.get("floor_cards", []), run_state.get("floor_deck_drops", []),
+			run_state.get("floor_consumable_drops", []), minimap_size, minimap_zoom, minimap_view_offset)
+		minimap.size_changed.connect(_on_minimap_size_changed)
+		minimap.zoom_changed.connect(_on_minimap_zoom_changed)
+		minimap.view_offset_changed.connect(_on_minimap_view_offset_changed)
+		minimap.position_changed.connect(_on_minimap_position_changed)
+		minimap.anchor_left = 0.0
+		minimap.anchor_right = 0.0
+		minimap.anchor_top = 0.0
+		minimap.anchor_bottom = 0.0
+		minimap.offset_left = minimap_position.x
+		minimap.offset_top = minimap_position.y
+		minimap.offset_right = minimap_position.x + minimap_size.x
+		minimap.offset_bottom = minimap_position.y + minimap_size.y
+		map_surface.add_child(minimap)
 	active_map_top_hud = toolbar_frame
 	map_surface.add_child(toolbar_frame)
 	var top_right_badges := VBoxContainer.new()
@@ -2060,7 +2023,7 @@ func _open_map_search() -> void:
 		return
 	if screen_name != "map" or run_state.is_empty() or auto_travel_active or map_travel_active:
 		return
-	_clear_map_vault_preview()
+	_clear_map_deck_preview()
 	if is_instance_valid(active_map_search_panel) and not active_map_search_panel.is_queued_for_deletion():
 		active_map_search_panel.focus_search()
 		return
@@ -2099,98 +2062,98 @@ func _clear_map_ping() -> void:
 
 
 func _on_map_camera_changed(center: Vector2, zoom: float) -> void:
-	_clear_map_vault_preview()
+	_clear_map_deck_preview()
 	map_camera_center = center
 	map_zoom = zoom
 
 
-func _schedule_map_vault_preview(position: Vector2i, anchor: Rect2) -> void:
+func _schedule_map_deck_preview(position: Vector2i, anchor: Rect2) -> void:
 	if screen_name != "map" or auto_travel_active or map_travel_active \
 		or is_instance_valid(player_name_setup_overlay) or is_instance_valid(map_settings_overlay):
-		_cancel_pending_map_vault_preview()
+		_cancel_pending_map_deck_preview()
 		return
-	if is_instance_valid(active_map_vault_preview) and position == map_vault_preview_position:
-		_cancel_pending_map_vault_preview()
+	if is_instance_valid(active_map_deck_preview) and position == map_deck_preview_position:
+		_cancel_pending_map_deck_preview()
 		return
-	if is_instance_valid(active_map_vault_preview):
-		_clear_map_vault_preview()
-	pending_map_vault_preview_position = position
-	pending_map_vault_preview_anchor = anchor
-	map_vault_preview_hover_remaining = MAP_VAULT_PREVIEW_HOVER_DELAY
+	if is_instance_valid(active_map_deck_preview):
+		_clear_map_deck_preview()
+	pending_map_deck_preview_position = position
+	pending_map_deck_preview_anchor = anchor
+	map_deck_preview_hover_remaining = MAP_DECK_PREVIEW_HOVER_DELAY
 
 
-func _cancel_pending_map_vault_preview() -> void:
-	pending_map_vault_preview_position = Vector2i(-1, -1)
-	pending_map_vault_preview_anchor = Rect2()
-	map_vault_preview_hover_remaining = -1.0
+func _cancel_pending_map_deck_preview() -> void:
+	pending_map_deck_preview_position = Vector2i(-1, -1)
+	pending_map_deck_preview_anchor = Rect2()
+	map_deck_preview_hover_remaining = -1.0
 
 
-func _tick_map_vault_preview_hover(delta: float) -> void:
-	if map_vault_preview_hover_remaining < 0.0:
+func _tick_map_deck_preview_hover(delta: float) -> void:
+	if map_deck_preview_hover_remaining < 0.0:
 		return
 	if screen_name != "map" or auto_travel_active or map_travel_active \
 		or is_instance_valid(player_name_setup_overlay) or is_instance_valid(map_settings_overlay) \
-		or not pending_map_vault_preview_anchor.has_point(pointer_position):
-		_cancel_pending_map_vault_preview()
+		or not pending_map_deck_preview_anchor.has_point(pointer_position):
+		_cancel_pending_map_deck_preview()
 		if is_instance_valid(active_map_view):
-			active_map_view.call("_clear_deck_vault_hover")
+			active_map_view.call("_clear_deck_hover")
 		return
-	map_vault_preview_hover_remaining -= delta
-	if map_vault_preview_hover_remaining <= 0.0:
-		var pos := pending_map_vault_preview_position
-		var anchor := pending_map_vault_preview_anchor
-		_cancel_pending_map_vault_preview()
-		_show_map_vault_preview(pos, anchor)
+	map_deck_preview_hover_remaining -= delta
+	if map_deck_preview_hover_remaining <= 0.0:
+		var pos := pending_map_deck_preview_position
+		var anchor := pending_map_deck_preview_anchor
+		_cancel_pending_map_deck_preview()
+		_show_map_deck_preview(pos, anchor)
 
 
-func _show_map_vault_preview(position: Vector2i, anchor: Rect2) -> void:
+func _show_map_deck_preview(position: Vector2i, anchor: Rect2) -> void:
 	if screen_name != "map" or auto_travel_active or map_travel_active \
 		or is_instance_valid(player_name_setup_overlay) or is_instance_valid(map_settings_overlay):
 		return
-	if is_instance_valid(active_map_vault_preview) and position == map_vault_preview_position:
+	if is_instance_valid(active_map_deck_preview) and position == map_deck_preview_position:
 		return
-	var deck: Dictionary = MapVaultPreviewData.resolve(run_state, position, map_debug_controller.session.active)
+	var deck: Dictionary = MapDeckPreviewData.resolve(run_state, position, map_debug_controller.session.active)
 	if deck.is_empty():
 		return
-	_clear_map_vault_preview()
-	active_map_vault_preview = MapDeckVaultPreview.new()
-	active_map_vault_preview.name = "MapDeckVaultPreview"
+	_clear_map_deck_preview()
+	active_map_deck_preview = MapDeckPreview.new()
+	active_map_deck_preview.name = "MapDeckPreview"
 	# Keep the existing full-card popup (z=128) above the deck panel.
-	active_map_vault_preview.z_index = 120
-	active_map_vault_preview.card_hover_requested.connect(_show_card_hover_preview)
-	active_map_vault_preview.card_hover_clear_requested.connect(_hide_card_hover_preview)
-	active_map_vault_preview.preview_pointer_exited.connect(_request_map_vault_preview_clear)
-	add_child(active_map_vault_preview)
-	map_vault_preview_position = position
-	map_vault_preview_anchor = anchor
-	active_map_vault_preview.configure(deck, anchor)
+	active_map_deck_preview.z_index = 120
+	active_map_deck_preview.card_hover_requested.connect(_show_card_hover_preview.bind(false))
+	active_map_deck_preview.card_hover_clear_requested.connect(_hide_card_hover_preview)
+	active_map_deck_preview.preview_pointer_exited.connect(_request_map_deck_preview_clear)
+	add_child(active_map_deck_preview)
+	map_deck_preview_position = position
+	map_deck_preview_anchor = anchor
+	active_map_deck_preview.configure(deck, anchor)
 
 
-func _request_map_vault_preview_clear() -> void:
-	_cancel_pending_map_vault_preview()
+func _request_map_deck_preview_clear() -> void:
+	_cancel_pending_map_deck_preview()
 	# Mouse exit precedes entry into the adjoining panel. Check after dispatch.
-	_close_map_vault_preview_if_outside.call_deferred()
+	_close_map_deck_preview_if_outside.call_deferred()
 
 
-func _close_map_vault_preview_if_outside() -> void:
-	if not is_instance_valid(active_map_vault_preview):
+func _close_map_deck_preview_if_outside() -> void:
+	if not is_instance_valid(active_map_deck_preview):
 		return
 	var point := pointer_position
-	if map_vault_preview_anchor.has_point(point) or active_map_vault_preview.contains_global_point(point):
+	if map_deck_preview_anchor.has_point(point) or active_map_deck_preview.contains_global_point(point):
 		return
 	if is_instance_valid(active_card_hover_preview) and active_card_hover_preview.get_global_rect().has_point(point):
 		return
-	_clear_map_vault_preview()
+	_clear_map_deck_preview()
 
 
-func _clear_map_vault_preview() -> void:
-	_cancel_pending_map_vault_preview()
-	if not is_instance_valid(active_map_vault_preview):
+func _clear_map_deck_preview() -> void:
+	_cancel_pending_map_deck_preview()
+	if not is_instance_valid(active_map_deck_preview):
 		return
 	_hide_card_hover_preview()
-	var preview := active_map_vault_preview
-	active_map_vault_preview = null
-	map_vault_preview_position = Vector2i(-1, -1)
+	var preview := active_map_deck_preview
+	active_map_deck_preview = null
+	map_deck_preview_position = Vector2i(-1, -1)
 	if preview.get_parent() == self:
 		remove_child(preview)
 	preview.queue_free()
@@ -2204,7 +2167,7 @@ func _notification(what: int) -> void:
 	if what in [NOTIFICATION_WM_WINDOW_FOCUS_OUT, NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
 		card_info_tooltip.clear()
 		run_reset_hold.cancel()
-		_clear_map_vault_preview()
+		_clear_map_deck_preview()
 	elif what == NOTIFICATION_DRAG_BEGIN and screen_name == "battle":
 		var payload: Variant = get_viewport().gui_get_drag_data()
 		if payload is Dictionary and str(payload.get("kind", "")) == "battle-card" \
@@ -3028,7 +2991,7 @@ func _build_gate_panel(gate: Dictionary, interactive: bool, gate_pos: Vector2i) 
 
 func _open_gate_modal(gate_pos: Vector2i) -> void:
 	_close_gate_modal()
-	_clear_map_vault_preview()
+	_clear_map_deck_preview()
 	_hide_card_hover_preview()
 	_hide_gate_hover_tooltip()
 	var map_data: Dictionary = run_state.get("map", {})
@@ -3183,7 +3146,7 @@ func _close_battle_deck_check_modal() -> void:
 
 func _show_battle_deck_check() -> void:
 	_close_battle_deck_check_modal()
-	_clear_map_vault_preview()
+	_clear_map_deck_preview()
 	_hide_card_hover_preview()
 	screen_name = "battleDeckCheck"
 	var overlay := Control.new()
@@ -4971,7 +4934,7 @@ func _deck_editor_card_widget(card: Dictionary, count: int = 1) -> BattleCardDra
 	return DeckEditorView.card_widget(self, card, count)
 
 
-func _show_card_hover_preview(source: Control, card: Dictionary) -> void:
+func _show_card_hover_preview(source: Control, card: Dictionary, show_keywords := true) -> void:
 	_hide_card_hover_preview()
 	if get_viewport().gui_is_dragging() or not is_instance_valid(source) or card.is_empty():
 		return
@@ -4984,7 +4947,8 @@ func _show_card_hover_preview(source: Control, card: Dictionary) -> void:
 	var viewport_size := get_viewport_rect().size
 	frame.global_position = CardHoverPreview.position_for(source_rect, viewport_size)
 	active_card_hover_preview = frame
-	_request_info_tooltip("keyword", card, source)
+	if show_keywords:
+		_request_info_tooltip("keyword", card, source)
 
 
 func _show_map_card_hover_preview(anchor_rect: Rect2, card: Dictionary) -> void:
@@ -5647,7 +5611,7 @@ func _card_header_style(card: Dictionary) -> StyleBoxFlat:
 	var rarity := str(card.get("rarity", "starter"))
 	var header_color := Color("#756a60")
 	match rarity:
-		"starter":
+		"starter", "basic":
 			header_color = Color("#555b60")
 		"status":
 			header_color = Color("#e34b58")
@@ -5692,7 +5656,7 @@ func _clear_screen() -> void:
 	active_battle_stars_container = null
 	active_battle_defense_strip = null
 	battle_enemy_widgets.clear()
-	_clear_map_vault_preview()
+	_clear_map_deck_preview()
 	_close_gate_modal()
 	_hide_gate_hover_tooltip()
 	map_encounter_generation += 1

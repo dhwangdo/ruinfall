@@ -1,5 +1,7 @@
 extends SceneTree
 
+const PlainCards = preload("res://tests/fixtures/plain_battle_cards.gd")
+
 var targeted := OS.get_cmdline_user_args().has("--targeted")
 
 class Game extends "res://scripts/main.gd":
@@ -47,7 +49,7 @@ func run() -> void:
 	var rules = load("res://scripts/battle_rules.gd")
 	var cards: Array = []
 	for index in 6:
-		var card: Dictionary = catalog.STARTER_CARDS[0 if targeted else 1].duplicate(true)
+		var card: Dictionary = PlainCards.CARDS[0 if targeted else 1].duplicate(true)
 		card.merge({"id": 900 + index, "revealed": true}, true)
 		cards.append(card)
 	game.run_state = {"deck": cards, "max_hp": 50, "player_name": "probe"}

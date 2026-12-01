@@ -7,18 +7,15 @@ signal close_requested
 signal marker_selected(marker_id: String)
 signal battle_deck_check_changed(enabled: bool)
 signal animation_tooltips_changed(enabled: bool)
-signal minimap_enabled_changed(enabled: bool)
 
 var battle_deck_check_enabled := true
 var animation_tooltips_enabled := true
-var minimap_enabled := false
 
 
 func configure(_options: Array, _selected_id: String, battle_check_enabled: bool = true,
-		animation_tooltips: bool = true, show_minimap: bool = false) -> void:
+		animation_tooltips: bool = true) -> void:
 	battle_deck_check_enabled = battle_check_enabled
 	animation_tooltips_enabled = animation_tooltips
-	minimap_enabled = show_minimap
 
 
 func _ready() -> void:
@@ -36,6 +33,7 @@ func _ready() -> void:
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(center)
 	var panel := PanelContainer.new()
+	panel.name = "SettingsPanel"
 	panel.custom_minimum_size = _panel_size()
 	panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -69,12 +67,15 @@ func _ready() -> void:
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	body.add_child(scroll)
 	var content_margin := _margin_container(22, 22, 12, 20)
+	content_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(content_margin)
 	var content := VBoxContainer.new()
-	content.add_theme_constant_override("separation", 8)
+	content.name = "SettingsContent"
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.add_theme_constant_override("separation", 12)
 	content_margin.add_child(content)
 	content.add_child(_preference_toggle_row(
-		"잠깐!",
+		"전투 전 덱 확인",
 		"전투에 들어가기 전에 사용할 덱을 확인합니다.",
 		battle_deck_check_enabled,
 		func(enabled: bool):
@@ -89,20 +90,15 @@ func _ready() -> void:
 			animation_tooltips_enabled = enabled
 			animation_tooltips_changed.emit(enabled)
 	))
-	content.add_child(_preference_toggle_row(
-		"미니맵 표시",
-		"탐사 화면에 미니맵을 표시합니다.",
-		minimap_enabled,
-		func(enabled: bool):
-			minimap_enabled = enabled
-			minimap_enabled_changed.emit(enabled)
-	))
-	content.add_child(_label("단축키 안내", 16, Color("#e8e5dd")))
-	content.add_child(_shortcut_grid())
+	for section in RunShortcuts.sections():
+		content.add_child(_separator())
+		content.add_child(_label(str(section.title), 20, Color("#e8e5dd")))
+		content.add_child(_shortcut_grid(section.rows))
 
 
 func _preference_toggle_row(title_text: String, description_text: String, enabled: bool, changed: Callable) -> Control:
 	var row := PanelContainer.new()
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_theme_stylebox_override("panel", _row_style(false))
 	var margin := _margin_container(12, 12, 10, 10)
 	row.add_child(margin)
@@ -111,8 +107,8 @@ func _preference_toggle_row(title_text: String, description_text: String, enable
 	margin.add_child(line)
 	var copy := VBoxContainer.new()
 	copy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	copy.add_child(_label(title_text, 14, Color("#e8e5dd")))
-	var description := _label(description_text, 12, Color("#c4c7ba"))
+	copy.add_child(_label(title_text, 18, Color("#e8e5dd")))
+	var description := _label(description_text, 15, Color("#c4c7ba"))
 	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	copy.add_child(description)
 	line.add_child(copy)
@@ -124,17 +120,20 @@ func _preference_toggle_row(title_text: String, description_text: String, enable
 	return row
 
 
-func _shortcut_grid() -> GridContainer:
+func _shortcut_grid(rows: Array) -> GridContainer:
 	var grid := GridContainer.new()
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 12)
-	grid.add_theme_constant_override("v_separation", 6)
-	for shortcut in RunShortcuts.rows():
-		var key := _label(str(shortcut[0]), 13, Color("#e0bf8f"))
-		key.custom_minimum_size.x = 180
+	grid.add_theme_constant_override("v_separation", 10)
+	for shortcut in rows:
+		var key := _label(str(shortcut[0]), 16, Color("#e0bf8f"))
+		key.custom_minimum_size.x = 140
+		key.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		grid.add_child(key)
-		var description := _label(str(shortcut[1]), 13, Color("#c6c7bc"))
+		var description := _label(str(shortcut[1]), 16, Color("#c6c7bc"))
 		description.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		grid.add_child(description)
 	return grid
 
@@ -165,7 +164,7 @@ func _button(text: String, minimum_size: Vector2) -> Button:
 	button.text = text
 	button.custom_minimum_size = minimum_size
 	button.focus_mode = Control.FOCUS_NONE
-	button.add_theme_font_size_override("font_size", 14)
+	button.add_theme_font_size_override("font_size", 16)
 	button.add_theme_color_override("font_color", Color("#e8e5dd"))
 	button.add_theme_stylebox_override("normal", _simple_style(Color("#2a2d28"), Color("#6d6b60")))
 	button.add_theme_stylebox_override("hover", _simple_style(Color("#373e33"), Color("#bd955c")))

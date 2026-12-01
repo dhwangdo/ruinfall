@@ -3,7 +3,11 @@ extends SceneTree
 const Rules = preload("res://scripts/map_rules.gd")
 const Search = preload("res://scripts/map_search_rules.gd")
 const SearchPanel = preload("res://scripts/map_search_panel.gd")
-const Preview = preload("res://scripts/map_vault_preview_data.gd")
+const Preview = preload("res://scripts/map_deck_preview_data.gd")
+const Terrain = preload("res://scripts/special_terrain_controller.gd")
+
+class Host extends Node:
+	var run_state := {}
 
 
 func _initialize() -> void:
@@ -12,33 +16,38 @@ func _initialize() -> void:
 
 func run() -> void:
 	var player := Vector2i(30, 10)
-	var vault := player + Vector2i(18, 0)
-	var hidden := player + Vector2i(19, 0)
-	var map := {"walkable": {player: true, vault: true, hidden: true},
-		"room_types": {vault: "deckVault", hidden: "deckVault"}, "seen": {player: true},
-		"visible_now": {player: true}, "deck_vaults": {}, "opened_deck_vaults": {}}
-	var state := {"map": map, "map_seed": 123, "position": player, "next_card_id": 500}
-	assert(Rules.remember_visible_vaults(map, player, true))
-	assert(not map.known_deck_vaults.has(hidden))
-	assert(not map.seen.has(vault))
-	state.position = Vector2i(90, 10)
-	var entries := Search.build_entries(state)
-	var decks := Search.filter_entries(entries, "deck", 1, "")
-	assert(decks.size() == 1 and decks[0].position == vault)
-	assert(not decks[0].deck.is_empty())
-	assert(decks[0].in_vault)
-	assert(Search.filter_entries(entries, "item", 1, "").size() > 0)
-	assert(state.next_card_id == 500 and map.deck_vaults.is_empty())
-	var restored: Dictionary = bytes_to_var(var_to_bytes(state))
-	assert(Search.filter_entries(Search.build_entries(restored), "deck", 1, "").size() == 1)
-	assert(Preview.resolve(state, vault).name == decks[0].deck.name)
-	map.opened_deck_vaults["48,10"] = true
+	var target := player + Vector2i(18, 0)
+	var map := {"walkable": {}, "room_types": {player: "wayfinder"},
+		"seen": {}, "visible_now": {}, "enemy_positions": [], "enemy_states": []}
+	for x in range(player.x, target.x + 1):
+		map.walkable[Vector2i(x, player.y)] = true
+	var card := {"id": 1, "name": "sight test card", "rarity": "basic", "cost": 1}
+	var deck := {"id": "sight-test", "name": "sight test deck", "cards": [card], "capacity": 20}
+	var state := {"map": map, "map_seed": 123, "position": player, "next_card_id": 500,
+		"floor_deck_drops": [{"x": target.x, "y": target.y, "deck": deck}]}
+	Rules.reveal_visible(map, player)
+	var host := Host.new()
+	host.run_state = state
+	Terrain.new().use_wayfinder(host, player)
+	assert(map.seen.has(target) and not Rules.has_direct_sight_history(map, target))
+	assert(Preview.resolve(state, target).is_empty() and Preview.resolve(state, target, true).is_empty())
 	assert(Search.filter_entries(Search.build_entries(state), "deck", 1, "").is_empty())
-	# Existing saves with only seen, and no discovery ledger, also find unvisited vaults.
-	map.opened_deck_vaults.clear()
-	map.erase("known_deck_vaults")
-	map.seen[vault] = true
-	assert(Search.filter_entries(Search.build_entries(state), "deck", 1, "").size() == 1)
+	assert(Search.filter_entries(Search.build_entries(state), "item", 1, "sight test card").is_empty())
+	Rules.reveal_visible(map, target - Vector2i(2, 0))
+	assert(Preview.resolve(state, target).id == "sight-test")
+	Rules.reveal_visible(map, player)
+	assert(not map.visible_now.has(target) and Rules.has_direct_sight_history(map, target))
+	var entries := Search.build_entries(state)
+	var decks := Search.filter_entries(entries, "deck", Search.ALL_REGIONS, "")
+	assert(decks.size() == 1 and not decks[0].in_vault)
+	assert(Search.filter_entries(entries, "item", Search.ALL_REGIONS, "sight test card").size() == 1)
+	var restored: Dictionary = bytes_to_var(var_to_bytes(state))
+	assert(Preview.resolve(restored, target).id == "sight-test")
+	assert(Search.filter_entries(Search.build_entries(restored), "deck", Search.ALL_REGIONS, "").size() == 1)
+	# Old seen records may contain wayfinder reveals, so cannot imply direct sight.
+	map.erase("directly_seen")
+	assert(Preview.resolve(state, target).is_empty())
+	host.free()
 	var floors := []
 	for i in range(500):
 		var position := Vector2i(i % 50, i / 50)
@@ -51,7 +60,7 @@ func run() -> void:
 	var panel := SearchPanel.new()
 	panel.selected_kind = "item"
 	var started := Time.get_ticks_usec()
-	panel.configure(state, 1)
+	panel.configure(state, Search.ALL_REGIONS)
 	root.add_child(panel)
 	await process_frame
 	await process_frame
@@ -80,5 +89,5 @@ func run() -> void:
 	assert(panel.previous_page_button.disabled and panel.next_page_button.disabled)
 	panel.queue_free()
 	await process_frame
-	print("PASS: seen/unvisited and remembered vault contents, save roundtrip, no hidden vaults or ID consumption, bounded UI/all-result search")
+	print("PASS: wayfinder locations hide deck/card contents until real FOV; sight memory survives leaving and save roundtrip; bounded search UI")
 	quit()

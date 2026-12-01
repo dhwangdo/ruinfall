@@ -183,14 +183,14 @@ func _build_stage() -> void:
 		pile.add_child(highlight)
 		drop_highlights.append(highlight)
 
-	var hand_left := _demo_card(CardCatalog.STARTER_CARDS[0].duplicate(true))
+	var hand_left := _demo_card(CardCatalog.BASIC_CARDS[0].duplicate(true))
 	hand_left.position = Vector2(124.0, 419.0)
 	hand_left.pivot_offset = Vector2(149.6 * 0.5, 210.1)
 	hand_left.rotation = deg_to_rad(-HAND_ANGLE_STEP)
 	hand_left.z_index = 1
 	stage.add_child(hand_left)
 
-	var hand_right := _demo_card(CardCatalog.STARTER_CARDS[1].duplicate(true))
+	var hand_right := _demo_card(CardCatalog.BASIC_CARDS[6].duplicate(true))
 	hand_right.position = Vector2(366.0, 419.0)
 	hand_right.pivot_offset = Vector2(149.6 * 0.5, 210.1)
 	hand_right.rotation = deg_to_rad(HAND_ANGLE_STEP)
@@ -448,7 +448,7 @@ func _sample_pile_card(index: int, mode: String = "") -> Dictionary:
 		else:
 			target_name = "기회 포착"
 	if candidate.is_empty():
-		for cards in [CardCatalog.STARTER_CARDS, CardCatalog.BASIC_CARDS, CardCatalog.SPECIAL_CARDS,
+		for cards in [CardCatalog.BASIC_CARDS, CardCatalog.SPECIAL_CARDS,
 				CardCatalog.RARE_CARDS, CardCatalog.LEGENDARY_CARDS]:
 			for card in cards:
 				if (target_effect != "" and str(card.get("effect", "")) == target_effect) \
@@ -458,7 +458,7 @@ func _sample_pile_card(index: int, mode: String = "") -> Dictionary:
 			if not candidate.is_empty():
 				break
 	if candidate.is_empty():
-		candidate = CardCatalog.STARTER_CARDS[index % CardCatalog.STARTER_CARDS.size()].duplicate(true)
+		candidate = CardCatalog.BASIC_CARDS[index % CardCatalog.BASIC_CARDS.size()].duplicate(true)
 	candidate["id"] = -91100 - index
 	candidate["revealed"] = true
 	return candidate
@@ -473,11 +473,11 @@ func _exchanged_target_card() -> Dictionary:
 
 func _example_card_for_mode(mode: String) -> Dictionary:
 	if mode == "star":
-		var strike := CardCatalog.STARTER_CARDS[0].duplicate(true)
+		var strike := CardCatalog.BASIC_CARDS[0].duplicate(true)
 		strike["id"] = -91200
 		strike["revealed"] = true
 		return strike
-	for cards in [CardCatalog.STARTER_CARDS, CardCatalog.BASIC_CARDS, CardCatalog.SPECIAL_CARDS,
+	for cards in [CardCatalog.BASIC_CARDS, CardCatalog.SPECIAL_CARDS,
 			CardCatalog.RARE_CARDS, CardCatalog.LEGENDARY_CARDS]:
 		for card in cards:
 			if str(card.get("effect", "")) == str(source_card.get("effect", "")) \
@@ -515,7 +515,6 @@ func _forged_card() -> Dictionary:
 
 func _find_forge_target(card: Dictionary) -> Dictionary:
 	var candidates: Array[Dictionary] = []
-	candidates.append_array(CardCatalog.STARTER_CARDS)
 	candidates.append_array(CardCatalog.BASIC_CARDS)
 	candidates.append_array(CardCatalog.SPECIAL_CARDS)
 	candidates.append_array(CardCatalog.RARE_CARDS)
@@ -534,7 +533,7 @@ func _find_forge_target(card: Dictionary) -> Dictionary:
 			return candidate
 		if effect == "obsidian_dagger" and str(candidate.get("kind", "")) == "strike":
 			return candidate
-	return CardCatalog.STARTER_CARDS[0]
+	return CardCatalog.BASIC_CARDS[0]
 
 
 func _demo_card(card: Dictionary) -> Control:
