@@ -26,6 +26,7 @@ const MAP_TILE_SIZE_MAX := 170.0
 const MAP_TILE_SIZE_STEP := 5.44 # 136px web tile × 0.04 zoom step
 const MAP_ZOOM_FACTOR_PER_STEP := 1.10
 const MAP_WHEEL_ZOOM_SENSITIVITY := 2.2
+const FOG_VIEW_PADDING_TILES := 4
 const ICON_MIN_TERRAIN_SIZE := 44.0 # 44 * 0.72 = ~31.7px visible art (balanced with sticker/deck/enemy)
 const ICON_MIN_TINKERER_STICKER_SIZE := 32.0
 const TINKERER_BACKING_MIN_TILE_SIZE := 46.0
@@ -61,6 +62,8 @@ signal deck_preview_requested(position: Vector2i, anchor_global_rect: Rect2)
 signal deck_preview_clear_requested
 signal floor_card_hover_requested(anchor_global_rect: Rect2, card: Dictionary)
 signal floor_card_hover_clear_requested
+signal gate_hover_requested(position: Vector2i, anchor_global_rect: Rect2)
+signal gate_hover_clear_requested
 
 
 var map_data: Dictionary = {}
@@ -115,6 +118,7 @@ var _ignore_touch_mouse_release := false
 var _last_ping_arrow_click_msec := 0
 var _hovered_deck_position := Vector2i(-1, -1)
 var _hovered_floor_card_position := Vector2i(-1, -1)
+var _hovered_gate_position := Vector2i(-1, -1)
 var _hovered_nonmodal_tile := Vector2i(-1, -1)
 var _cursor_local_pos := Vector2(-1.0, -1.0)
 var _cursor_hint_kind := ""
@@ -161,6 +165,7 @@ var _chasm_star_tiles: Array[Dictionary] = []
 var _chasm_star_time := 0.0
 var _fog_shroud_layer: Node2D
 var _fog_built_sig: Array = []
+var _fog_tile_bounds := Rect2i()
 var _deck_icon_draws: Array[Rect2] = []
 var _blue_deck_icon_draws: Array[Rect2] = []
 var _unpicked_deck_bracket_draws: Array[Rect2] = []
@@ -363,6 +368,8 @@ func configure(data: Dictionary, player: Vector2i, defeated: Array, center: Vect
 	var old_player := _last_cfg_player
 	_motion = motion
 	_camera_duration_ms = maxf(camera_duration_ms, 0.0)
+	if not is_same(map_data, data):
+		_fog_built_sig = []
 	map_data = data
 	player_position = player
 	defeated_enemies = defeated.duplicate()
@@ -440,7 +447,8 @@ func show_gold_popup(amount: int) -> void:
 	gold_popup_text = "+%d" % amount
 	gold_popup_remaining = 1.25
 	set_process(true)
-	queue_redraw()
+	if is_instance_valid(_overlay_layer):
+		_overlay_layer.queue_redraw()
 
 
 func show_misfire_question_popup() -> void:
@@ -448,7 +456,6 @@ func show_misfire_question_popup() -> void:
 	set_process(true)
 	if is_instance_valid(_overlay_layer):
 		_overlay_layer.queue_redraw()
-	queue_redraw()
 
 
 func set_nonmodal_evals(evals: Dictionary) -> void:
@@ -498,7 +505,8 @@ func trigger_nonmodal_flash(positions: Array) -> void:
 	if not _nonmodal_flash_positions.is_empty():
 		_nonmodal_flash_remaining = 0.42
 		set_process(true)
-		queue_redraw()
+		if is_instance_valid(_overlay_layer):
+			_overlay_layer.queue_redraw()
 
 
 func set_ping(position: Vector2i, label: String) -> void:
@@ -506,8 +514,9 @@ func set_ping(position: Vector2i, label: String) -> void:
 	ping_label = label
 	ping_flash_time = 0.0
 	_last_ping_arrow_click_msec = 0
-	set_process(gold_popup_remaining > 0.0 or misfire_popup_remaining > 0.0 or _has_ping() or _motion_is_animating())
-	queue_redraw()
+	set_process(true)
+	if is_instance_valid(_overlay_layer):
+		_overlay_layer.queue_redraw()
 
 
 func _draw() -> void:
@@ -602,7 +611,7 @@ func _draw() -> void:
 
 	_sync_region_terrain_chunks(first_y, last_y)
 
-	# Sync world-space blurry fog shroud layer (normal gameplay only; rebuilds only when seen changes).
+	# Keep fog draw commands around the viewport. Padding lets small pans reuse the layer.
 	if is_instance_valid(_fog_shroud_layer):
 		if debug_mode:
 			_fog_shroud_layer.visible = false
@@ -610,8 +619,14 @@ func _draw() -> void:
 			_fog_shroud_layer.visible = true
 			_fog_shroud_layer.position = world_origin
 			_fog_shroud_layer.scale = world_scale
+			var fog_view := Rect2i(first_x, first_y, last_x - first_x + 1, last_y - first_y + 1)
+			var padded_view := fog_view.grow(FOG_VIEW_PADDING_TILES)
+			var fog_bounds_changed := not _fog_tile_bounds.encloses(fog_view) \
+				or _fog_tile_bounds.get_area() > padded_view.get_area() * 2
+			if fog_bounds_changed:
+				_fog_tile_bounds = padded_view
 			var fog_sig := [int(map_data.get("seed", 0)), (map_data.get("seen", {}) as Dictionary).size(), _topology_map_sig_hash()]
-			if _fog_built_sig != fog_sig:
+			if fog_bounds_changed or _fog_built_sig != fog_sig:
 				_fog_built_sig = fog_sig
 				_fog_shroud_layer.queue_redraw()
 
@@ -1673,6 +1688,7 @@ static func step_cosmos_clock(delta: float, paradox_active: bool, subtle_mode: b
 
 func _process(delta: float) -> void:
 	var needs_redraw := false
+	var overlay_dirty := false
 	var in_time_room := not map_data.is_empty() and MapRules.is_time_room_map(map_data)
 	if in_time_room:
 		if step_cosmos_clock(delta, time_paradox_active, false):
@@ -1687,14 +1703,13 @@ func _process(delta: float) -> void:
 		gold_popup_remaining = maxf(0.0, gold_popup_remaining - delta)
 		if gold_popup_remaining == 0.0:
 			gold_popup_text = ""
-		needs_redraw = true
+		overlay_dirty = true
 	if misfire_popup_remaining > 0.0:
 		misfire_popup_remaining = maxf(0.0, misfire_popup_remaining - delta)
-		if not needs_redraw and is_instance_valid(_overlay_layer):
-			_overlay_layer.queue_redraw()
+		overlay_dirty = true
 	if _has_ping():
 		ping_flash_time += delta
-		needs_redraw = true
+		overlay_dirty = true
 	var has_chasm_stars := not in_time_room and not _chasm_star_tiles.is_empty()
 	if has_chasm_stars:
 		_chasm_star_time += delta
@@ -1729,18 +1744,18 @@ func _process(delta: float) -> void:
 							next_card["_src_id"] = int(tsrc.get("id", -1))
 							_transmuter_live_previews[tpos] = next_card
 				needs_redraw = true
-		if not needs_redraw and is_instance_valid(_overlay_layer):
-			_overlay_layer.queue_redraw()
+		overlay_dirty = true
 	if _nonmodal_flash_remaining > 0.0:
 		_nonmodal_flash_remaining = maxf(0.0, _nonmodal_flash_remaining - delta)
 		if _nonmodal_flash_remaining == 0.0:
 			_nonmodal_flash_positions.clear()
-		if not needs_redraw and is_instance_valid(_overlay_layer):
-			_overlay_layer.queue_redraw()
+		overlay_dirty = true
 	set_process(in_time_room or has_chasm_stars or has_nonmodal_anim or _nonmodal_flash_remaining > 0.0
 		or gold_popup_remaining > 0.0 or misfire_popup_remaining > 0.0 or _has_ping() or _motion_is_animating())
 	if needs_redraw:
 		queue_redraw()
+	elif overlay_dirty and is_instance_valid(_overlay_layer):
+		_overlay_layer.queue_redraw()
 
 
 func _motion_is_animating() -> bool:
@@ -2480,17 +2495,30 @@ func _draw_fog_shroud() -> void:
 		return
 	var walkable_cells: Dictionary = map_data.get("walkable", {})
 	var chasm_cells: Dictionary = map_data.get("chasms", {})
+	if seen_cells.size() <= _fog_tile_bounds.get_area():
+		for raw_pos in seen_cells:
+			var pos: Vector2i = raw_pos
+			if _fog_tile_bounds.has_point(pos):
+				_draw_fog_cell(pos, walkable_cells, chasm_cells, seen_cells)
+	else:
+		for y in range(_fog_tile_bounds.position.y, _fog_tile_bounds.end.y):
+			for x in range(_fog_tile_bounds.position.x, _fog_tile_bounds.end.x):
+				var pos := Vector2i(x, y)
+				if seen_cells.has(pos):
+					_draw_fog_cell(pos, walkable_cells, chasm_cells, seen_cells)
+
+
+func _draw_fog_cell(pos: Vector2i, walkable_cells: Dictionary, chasm_cells: Dictionary, seen_cells: Dictionary) -> void:
+	var is_rock := not walkable_cells.has(pos) and not chasm_cells.has(pos)
+	var unseen_mask := _compute_unseen_fog_mask(pos, is_rock, walkable_cells, chasm_cells, seen_cells)
+	if unseen_mask == 0:
+		return
+	var fog_tex := VoidTileArt.get_fog_feather_texture(unseen_mask)
+	if fog_tex == null:
+		return
 	var tile_px := float(VoidTileArt.TILE_PX)
-	for raw_pos in seen_cells.keys():
-		var pos: Vector2i = raw_pos
-		var is_rock := not walkable_cells.has(pos) and not chasm_cells.has(pos)
-		var unseen_mask := _compute_unseen_fog_mask(pos, is_rock, walkable_cells, chasm_cells, seen_cells)
-		if unseen_mask == 0:
-			continue
-		var fog_tex := VoidTileArt.get_fog_feather_texture(unseen_mask)
-		if fog_tex != null:
-			_fog_shroud_layer.draw_texture_rect(fog_tex,
-				Rect2(float(pos.x) * tile_px, float(pos.y) * tile_px, tile_px, tile_px), false)
+	_fog_shroud_layer.draw_texture_rect(fog_tex,
+		Rect2(float(pos.x) * tile_px, float(pos.y) * tile_px, tile_px, tile_px), false)
 
 
 func _compute_unseen_fog_mask(
@@ -2921,6 +2949,14 @@ func _update_deck_hover(point: Vector2) -> void:
 			if overlay_dirty and is_instance_valid(_overlay_layer):
 				_overlay_layer.queue_redraw()
 
+			if next_cursor_kind == "gate":
+				_clear_floor_card_hover()
+				if _hovered_gate_position != position:
+					_hovered_gate_position = position
+					var gate_rect: Rect2 = get_global_transform_with_canvas() * _cell_rect(position)
+					gate_hover_requested.emit(position, gate_rect)
+				return
+			_clear_gate_hover()
 			if has_nm_preview_card:
 				if _hovered_floor_card_position != position:
 					_hovered_floor_card_position = position
@@ -2946,6 +2982,7 @@ func _update_deck_hover(point: Vector2) -> void:
 		deck_overlay_dirty = true
 	if deck_overlay_dirty and is_instance_valid(_overlay_layer):
 		_overlay_layer.queue_redraw()
+	_clear_gate_hover()
 	_clear_floor_card_hover()
 	if not MapRules.has_direct_sight_history(map_data, position):
 		_clear_deck_hover_only()
@@ -2982,6 +3019,13 @@ func _clear_deck_hover_only() -> void:
 	deck_preview_clear_requested.emit()
 
 
+func _clear_gate_hover() -> void:
+	if _hovered_gate_position == Vector2i(-1, -1):
+		return
+	_hovered_gate_position = Vector2i(-1, -1)
+	gate_hover_clear_requested.emit()
+
+
 func _clear_deck_hover() -> void:
 	mouse_default_cursor_shape = Control.CURSOR_ARROW
 	var overlay_dirty := false
@@ -2995,5 +3039,6 @@ func _clear_deck_hover() -> void:
 		overlay_dirty = true
 	if overlay_dirty and is_instance_valid(_overlay_layer):
 		_overlay_layer.queue_redraw()
+	_clear_gate_hover()
 	_clear_floor_card_hover()
 	_clear_deck_hover_only()

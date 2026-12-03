@@ -1246,6 +1246,10 @@ static func sync_hand_stats(state: Dictionary) -> void:
 	state["applied_hand_stat_bonus"] = amount
 
 
+static func hand_stat_bonus_delta(state: Dictionary) -> int:
+	return _held_stat_amount(state) - int(state.get("applied_hand_stat_bonus", 0))
+
+
 static func _held_stat_amount(state: Dictionary) -> int:
 	var bonus := 0
 	for held_card in state.get("hand", []):
@@ -2084,12 +2088,41 @@ static func _auto_resolve_forced_pile_discard(state: Dictionary) -> Dictionary:
 	return _finish_card_effects(next)
 
 
-static func preview_attack_hit(state: Dictionary, target_index: int, base_damage: int) -> int:
-	if target_index < 0 or target_index >= state.get("enemies", []).size():
+static func preview_attack_hit(state: Dictionary, target_index: int, base_damage: int, weak_override: int = -1) -> int:
+	var enemies: Array = state.get("enemies", [])
+	if target_index < 0 or target_index >= enemies.size():
 		return 0
-	var preview_state: Dictionary = state.duplicate(true)
-	var result := _resolve_attack_hit(preview_state, target_index, base_damage)
-	return int(result.get("damage", 0))
+	var enemy: Dictionary = enemies[target_index]
+	if int(enemy.get("hp", 0)) <= 0:
+		return 0
+	var strength := int(state.get("strength", 0)) + hand_stat_bonus_delta(state)
+	var solitaire_bonus := int(enemy.get("solitaire_hit_bonus", 0)) * int(enemy.get("solitaire_hit_bonus_stacks", 0))
+	var raw_damage := base_damage + strength + solitaire_bonus
+	var weak := int(state.get("player_weak", 0)) if weak_override < 0 else weak_override
+	var damage := _calculate_attack_damage(
+		raw_damage, weak, int(enemy.get("vulnerable", 0)), bool(state.get("double_next_attack_damage", false))
+	)
+	var mitigation := _attack_mitigation(raw_damage, damage, bool(enemy.get("quickness_ready", false)),
+		int(enemy.get("boon", 0)), int(enemy.get("sturdy_threshold", 0)))
+	match mitigation:
+		AttackMitigation.QUICKNESS, AttackMitigation.BOON:
+			return 0
+		AttackMitigation.STURDY:
+			return 1
+	return damage - mini(damage, int(enemy.get("physical_block", 0)))
+
+
+enum AttackMitigation { NONE, QUICKNESS, BOON, STURDY }
+
+
+static func _attack_mitigation(raw_damage: int, damage: int, quickness: bool, boon: int, sturdy: int) -> AttackMitigation:
+	if quickness:
+		return AttackMitigation.QUICKNESS
+	if raw_damage > 0 and boon > 0:
+		return AttackMitigation.BOON
+	if sturdy > 0 and damage > 0 and damage <= sturdy:
+		return AttackMitigation.STURDY
+	return AttackMitigation.NONE
 
 
 static func _resolve_attack_hit(state: Dictionary, target_index: int, base_damage: int) -> Dictionary:
@@ -2105,17 +2138,18 @@ static func _resolve_attack_hit(state: Dictionary, target_index: int, base_damag
 		int(state.get("enemy_vulnerable", 0)),
 		bool(state.get("double_next_attack_damage", false))
 	)
-	if bool(state.get("enemy_quickness_ready", false)):
+	var mitigation := _attack_mitigation(raw_attack_damage, hit_damage, bool(state.get("enemy_quickness_ready", false)),
+		int(state.get("enemy_boon", 0)), int(state.get("enemy_sturdy_threshold", 0)))
+	if mitigation == AttackMitigation.QUICKNESS:
 		state["enemy_quickness_ready"] = false
 		_save_enemy_aliases(state)
 		return {"damage": 0, "thorns": 0}
 	var thorn_damage := int(state.get("enemy_thorns", 0)) if raw_attack_damage > 0 else 0
-	if raw_attack_damage > 0 and int(state.get("enemy_boon", 0)) > 0:
+	if mitigation == AttackMitigation.BOON:
 		state["enemy_boon"] = int(state.get("enemy_boon", 0)) - 1
 		_save_enemy_aliases(state)
 		return {"damage": 0, "thorns": thorn_damage}
-	var sturdy_threshold := int(state.get("enemy_sturdy_threshold", 0))
-	if sturdy_threshold > 0 and hit_damage > 0 and hit_damage <= sturdy_threshold:
+	if mitigation == AttackMitigation.STURDY:
 		state["enemy_hp"] = maxi(0, int(state.get("enemy_hp", 0)) - 1)
 		_save_enemy_aliases(state)
 		_check_enemy_half_hp_passive(state, target_index)

@@ -1,4 +1,4 @@
-name: Deploy Godot game to GitHub Pages
+name: Publish RUINFALL
 
 on:
   push:
@@ -7,31 +7,40 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
+
+env:
+  GODOT_VERSION: 4.7.2-stable
+  GODOT_TAG: 4.7.2-stable
 
 concurrency:
   group: pages
   cancel-in-progress: true
 
 jobs:
-  build:
+  build_web:
+    name: Build Web
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    env:
-      GODOT_VERSION: 4.7.2-stable
-      GODOT_TAG: 4.7.2-stable
+    permissions:
+      contents: read
+      pages: read
     steps:
-      - name: Check out repository
+      - &checkout
+        name: Check out repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
-      - name: Cache Godot export templates
+      - &cache_templates
+        name: Cache Godot export templates
         id: godot-templates-cache
         uses: actions/cache@v4
         with:
           path: ~/.local/share/godot/export_templates/4.7.2.stable
           key: godot-export-templates-4.7.2-stable
 
-      - name: Install Godot export templates
+      - &install_templates
+        name: Install Godot export templates
         if: steps.godot-templates-cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
@@ -47,7 +56,8 @@ jobs:
           unzip -q "$archive" -d "$extracted"
           cp -a "$extracted/templates/." "$destination/"
 
-      - name: Install Godot editor
+      - &install_godot
+        name: Install Godot editor
         shell: bash
         run: |
           set -euo pipefail
@@ -62,7 +72,8 @@ jobs:
           chmod +x "$extracted/Godot_v${GODOT_VERSION}_linux.x86_64"
           echo "GODOT_BIN=$extracted/Godot_v${GODOT_VERSION}_linux.x86_64" >> "$GITHUB_ENV"
 
-      - name: Import and export Web build
+      - &prepare_project
+        name: Import and validate Godot project
         shell: bash
         run: |
           set -euo pipefail
@@ -75,8 +86,13 @@ jobs:
             exit 1
           fi
           "$GODOT_BIN" --headless --path godot --script res://scripts/generate_build_info.gd
+
+      - name: Export Web
+        shell: bash
+        run: |
+          set -euo pipefail
           mkdir -p out
-          "$GODOT_BIN" --headless --path godot --export-release Web ../out/index.html
+          "$GODOT_BIN" --headless --path godot --export-release Web "$GITHUB_WORKSPACE/out/index.html"
           test -s out/index.html
 
       - name: Configure Pages
@@ -88,12 +104,198 @@ jobs:
           path: out
 
   deploy:
+    name: Deploy Web
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
-    needs: build
+    needs: build_web
+    permissions:
+      pages: write
+      id-token: write
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+  build_windows:
+    name: Build Windows EXE
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - *checkout
+      - *cache_templates
+      - *install_templates
+      - *install_godot
+      - *prepare_project
+
+      - name: Export standalone Windows EXE
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          "$GODOT_BIN" --headless --path godot \
+            --export-release 'Windows Desktop' "$GITHUB_WORKSPACE/release/RUINFALL.exe"
+          test -s release/RUINFALL.exe
+          file release/RUINFALL.exe | grep -E 'PE32\+.*x86-64'
+          test ! -e release/RUINFALL.pck
+
+      - name: Upload Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-build
+          path: release/RUINFALL.exe
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  build_android:
+    name: Build Android APK
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - *checkout
+      - *cache_templates
+      - *install_templates
+      - *install_godot
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Configure Android SDK for Godot
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK path missing}}"
+          build_tools="$sdk/build-tools/36.1.0"
+          if [[ ! -x "$sdk/platform-tools/adb" || ! -x "$build_tools/apksigner" ]]; then
+            sdkmanager --sdk_root="$sdk" "platform-tools" "build-tools;36.1.0"
+          fi
+          test -x "$build_tools/apksigner"
+          echo "RUINFALL_ANDROID_BUILD_TOOLS=$build_tools" >> "$GITHUB_ENV"
+          settings_dir="${XDG_CONFIG_HOME:-$HOME/.config}/godot"
+          mkdir -p "$settings_dir"
+          cat > "$settings_dir/editor_settings-4.7.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/android_sdk_path = "$sdk"
+          EOF
+
+      - *prepare_project
+
+      - name: Export and verify signed Android APK
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.RUINFALL_ANDROID_KEYSTORE_BASE64 }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ secrets.RUINFALL_ANDROID_KEYSTORE_PASSWORD }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_USER: androiddebugkey
+        run: |
+          set -euo pipefail
+          : "${KEYSTORE_BASE64:?Missing RUINFALL_ANDROID_KEYSTORE_BASE64}"
+          : "${GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD:?Missing RUINFALL_ANDROID_KEYSTORE_PASSWORD}"
+          umask 077
+          keystore="$(mktemp "$RUNNER_TEMP/ruinfall-keystore.XXXXXX.keystore")"
+          trap 'rm -f "$keystore"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          unset KEYSTORE_BASE64
+          export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="$keystore"
+
+          # Re-running a workflow uses the same Android version code.
+          version_code=$((1000 + GITHUB_RUN_NUMBER))
+          sed -i "s|^version/code=.*|version/code=$version_code|" godot/export_presets.cfg
+          mkdir -p release
+          apk="$GITHUB_WORKSPACE/release/RUINFALL.apk"
+          "$GODOT_BIN" --headless --path godot --export-release Android "$apk"
+          test -s "$apk"
+          certs="$("$RUINFALL_ANDROID_BUILD_TOOLS/apksigner" verify --print-certs "$apk")"
+          grep -Fxq 'Signer #1 certificate SHA-256 digest: 983991dd2bca32aa9457d93a2d7fcb9a27285deddcd670373f021fb0b68f6314' <<< "$certs"
+          badging="$("$RUINFALL_ANDROID_BUILD_TOOLS/aapt" dump badging "$apk")"
+          grep -Fq "package: name='io.github.dhwangdo.ruinfall' versionCode='$version_code'" <<< "$badging"
+          grep -Fxq "native-code: 'arm64-v8a'" <<< "$badging"
+          "$RUINFALL_ANDROID_BUILD_TOOLS/zipalign" -c -P 16 4 "$apk"
+
+      - name: Upload Android build
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-build
+          path: release/RUINFALL.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  release:
+    name: Publish installable builds
+    needs: [deploy, build_windows, build_android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Windows build
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-build
+          path: release
+
+      - name: Download Android build
+        uses: actions/download-artifact@v4
+        with:
+          name: android-build
+          path: release
+
+      - name: Publish this commit's release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -s release/RUINFALL.exe
+          test -s release/RUINFALL.apk
+          short_sha="${GITHUB_SHA:0:12}"
+          tag="build-$short_sha"
+          public_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" != "$GITHUB_SHA" ]]; then
+            echo 'A newer main commit is already available.'
+            exit 0
+          fi
+
+          release_info="$RUNNER_TEMP/ruinfall-release.json"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets,isDraft,targetCommitish > "$release_info"; then
+            draft="$(jq -r '.isDraft' "$release_info")"
+            if tagged_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)"; then
+              test "$tagged_sha" = "$GITHUB_SHA"
+            else
+              # A cancelled upload can leave a draft before it publishes the tag.
+              test "$draft" = true
+              test "$(jq -r '.targetCommitish' "$release_info")" = "$GITHUB_SHA"
+            fi
+            for asset in RUINFALL.apk RUINFALL.exe; do
+              if jq -e --arg name "$asset" '.assets | any(.name == $name and .size > 0)' "$release_info" >/dev/null; then
+                continue
+              fi
+              if jq -e --arg name "$asset" '.assets | any(.name == $name)' "$release_info" >/dev/null; then
+                test "$draft" = true
+                gh release upload "$tag" --repo "$GITHUB_REPOSITORY" --clobber "release/$asset"
+              else
+                gh release upload "$tag" --repo "$GITHUB_REPOSITORY" "release/$asset"
+              fi
+            done
+            if [[ "$draft" == true ]]; then
+              gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+            fi
+          else
+            notes="$RUNNER_TEMP/ruinfall-release-notes.md"
+            cat > "$notes" <<EOF
+          - [Web](https://dhwangdo.github.io/ruinfall/)
+          - Android ARM64: RUINFALL.apk
+          - Windows x64: RUINFALL.exe
+          - [Source commit $short_sha]($public_url/commit/$GITHUB_SHA)
+          EOF
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "RUINFALL $short_sha" --notes-file "$notes" --latest \
+              release/RUINFALL.apk release/RUINFALL.exe
+          fi

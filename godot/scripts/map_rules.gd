@@ -494,62 +494,37 @@ static func _place_region_enemy_positions(
 	var used_chains: Dictionary = {}
 	var placed: Dictionary = {}
 	var selected: Array[Vector2i] = []
-	var unsplitable_markers: Dictionary = {}
+	var components := (await _enemy_partition_components(region_cells.keys(), region_cells, placed, budget))
+	if budget != null and budget.cancelled:
+		return []
 	var max_iterations := mini(220, eligible_chokepoints.size())
 	for _iter in range(max_iterations):
 		if budget != null and budget.should_yield():
 			await budget.next_frame()
 			if budget.cancelled:
 				return []
-		var visited: Dictionary = {}
-		var target_comp: Array[Vector2i] = []
+		var target_index := -1
 		var target_is_start := false
-		var best_priority := -1
-
-		for raw_cell in region_cells.keys():
-			var cell: Vector2i = raw_cell
-			if visited.has(cell) or placed.has(cell):
+		var best_priority := 0
+		var first_order := 0
+		for index in range(components.size()):
+			var comp: Array[Vector2i] = components[index]
+			if comp.size() <= START_COMPONENT_MAX_TILES:
 				continue
-			var comp: Array[Vector2i] = []
-			var queue: Array[Vector2i] = [cell]
-			visited[cell] = true
-			var qi := 0
-			var has_start := false
-			var marker := cell
-			while qi < queue.size():
-				if budget != null and budget.should_yield():
-					await budget.next_frame()
-					if budget.cancelled:
-						return []
-				var cur: Vector2i = queue[qi]
-				qi += 1
-				comp.append(cur)
-				if cur == safe_start:
-					has_start = true
-				if cur.y < marker.y or (cur.y == marker.y and cur.x < marker.x):
-					marker = cur
-				for dir in MOVE_EIGHT_DIRECTIONS:
-					var nxt: Vector2i = cur + dir
-					if not visited.has(nxt) and not placed.has(nxt) and region_cells.has(nxt):
-						visited[nxt] = true
-						queue.append(nxt)
-			var marker_key := "%d,%d:%d" % [marker.x, marker.y, comp.size()]
-			if unsplitable_markers.has(marker_key):
+			var has_start := comp.has(safe_start)
+			if not has_start and comp.size() <= REGION_COMPONENT_MAX_TILES:
 				continue
-			var priority := -1
-			if has_start:
-				if comp.size() > START_COMPONENT_MAX_TILES:
-					priority = 500000 + comp.size()
-			elif comp.size() > REGION_COMPONENT_MAX_TILES:
-				priority = comp.size()
-			if priority > best_priority:
+			var priority := 500000 + comp.size() if has_start else comp.size()
+			var order := comp[0].y * WIDTH + comp[0].x
+			if priority > best_priority or (priority == best_priority and order < first_order):
 				best_priority = priority
-				target_comp = comp
+				first_order = order
+				target_index = index
 				target_is_start = has_start
-
-		if target_comp.is_empty():
+		if target_index < 0:
 			break
 
+		var target_comp: Array[Vector2i] = components.pop_at(target_index)
 		var cut := (await _pick_component_split_chokepoint(
 			target_comp, safe_start, target_is_start,
 			eligible_chokepoints, selected, corridor_chains, used_chains,
@@ -571,17 +546,46 @@ static func _place_region_enemy_positions(
 			if budget != null and budget.cancelled:
 				return []
 		if cut.x < 0:
-			var marker := target_comp[0]
-			for c in target_comp:
-				if c.y < marker.y or (c.y == marker.y and c.x < marker.x):
-					marker = c
-			unsplitable_markers["%d,%d:%d" % [marker.x, marker.y, target_comp.size()]] = true
 			continue
 		placed[cut] = true
 		selected.append(cut)
 		if corridor_chains.has(cut):
 			used_chains[corridor_chains[cut]] = true
+		# Removing a tile can only split its own component. Restore row-major
+		# starting order to keep the same breadth-first walks and seeded choices.
+		target_comp.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+			return a.y * WIDTH + a.x < b.y * WIDTH + b.x)
+		components.append_array(await _enemy_partition_components(target_comp, region_cells, placed, budget))
+		if budget != null and budget.cancelled:
+			return []
 	return (await _prune_redundant_enemies(region_cells, selected, safe_start, eligible_chokepoints, corridor_chains, used_chains, budget))
+
+
+static func _enemy_partition_components(
+	ordered_cells: Array, region_cells: Dictionary, placed: Dictionary, budget: RefCounted
+) -> Array[Array]:
+	var components: Array[Array] = []
+	var visited: Dictionary = {}
+	for cell: Vector2i in ordered_cells:
+		if visited.has(cell) or placed.has(cell):
+			continue
+		var component: Array[Vector2i] = [cell]
+		visited[cell] = true
+		var index := 0
+		while index < component.size():
+			if budget != null and budget.should_yield():
+				await budget.next_frame()
+				if budget.cancelled:
+					return []
+			var current := component[index]
+			index += 1
+			for direction in MOVE_EIGHT_DIRECTIONS:
+				var neighbor: Vector2i = current + direction
+				if not visited.has(neighbor) and not placed.has(neighbor) and region_cells.has(neighbor):
+					visited[neighbor] = true
+					component.append(neighbor)
+		components.append(component)
+	return components
 
 
 static func _prune_redundant_enemies(

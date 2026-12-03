@@ -48,6 +48,7 @@ func _initialize() -> void:
 	var result := Rules.play_card(state, strike.id)
 	assert(result.enemies[1].hp == 97, "Actual damage remains three after temporary/held strength is gone")
 	_check_weakness_paths(game, strike)
+	_check_target_mitigation(strike)
 	game.free()
 	print("PASS: stale dead/blocked targets cannot alter ordinary card text; explicit target preview and strength expiry/weakness damage remain correct")
 	quit()
@@ -91,3 +92,34 @@ func _check_weakness_paths(game, strike: Dictionary) -> void:
 	assert(stacked.player_weak == 4)
 	assert(Preview._damage_per_hit(strike, stacked) == 3)
 	print("PASS: ", cases, " weakness/strength/vulnerability cases, repeated preview updates, actual damage, two enemy weakness applications")
+
+
+func _check_target_mitigation(strike: Dictionary) -> void:
+	var manual: Dictionary = Catalog.SPECIAL_CARDS.filter(func(card): return card.effect == "combat_manual")[0]
+	var state := Rules.start_battle([], 70, {"enemies": [
+		{"hp": 100, "actions": [{"damage": 0}]},
+		{"hp": 100, "actions": [{"damage": 0}]}
+	]}, 70)
+	state.hand = [strike, manual]
+	state.strength = 2
+	state.player_weak = 2
+	var enemy: Dictionary = state.enemies[1]
+	enemy.merge({"vulnerable": 2, "physical_block": 4, "solitaire_hit_bonus": 2, "solitaire_hit_bonus_stacks": 1}, true)
+	for scenario in [
+		[{}, 5],
+		[{"quickness_ready": true}, 0],
+		[{"boon": 1}, 0],
+		[{"sturdy_threshold": 9}, 1],
+		[{"hp": 0}, 0],
+	]:
+		var current := state.duplicate(true)
+		current.enemies[1].merge(scenario[0], true)
+		var resolved := current.duplicate(true)
+		var original := current.duplicate(true)
+		assert(Rules.preview_attack_hit(current, 1, 6) == scenario[1])
+		assert(Rules._resolve_attack_hit(resolved, 1, 6).damage == scenario[1])
+		assert(current == original, "Hover damage does not touch hand stats, block, or mitigation")
+	var cleansing_strike := strike.duplicate(true)
+	cleansing_strike["remove_player_debuffs"] = {"weak": 2}
+	assert(Preview.describe(cleansing_strike, strike.description, state, 1).contains("피해를 15 줍니다."))
+	assert(state.player_weak == 2)

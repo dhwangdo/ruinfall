@@ -233,6 +233,7 @@ const GateBoldFont: FontFile = preload("res://assets/fonts/MaruBuri-Bold.ttf")
 var active_portal_warning_modal: Control
 var active_battle_deck_check_modal: Control
 var active_gate_modal: Control
+var active_gate_hover_tooltip: Control
 var pending_safe_leave_confirmed := false
 var _ui_glyph_warm_chars: Array[String] = []
 var _ui_glyph_warm_index := 0
@@ -387,6 +388,7 @@ func _input(event: InputEvent) -> void:
 	if (event is InputEventMouseButton and event.pressed) \
 			or (event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE):
 		card_info_tooltip.clear()
+		_hide_gate_hover_tooltip()
 	if event is InputEventMouseMotion or event is InputEventMouseButton:
 		pointer_position = event.position
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
@@ -1693,6 +1695,8 @@ func _show_map() -> void:
 	map_view.deck_preview_clear_requested.connect(_request_map_deck_preview_clear)
 	map_view.floor_card_hover_requested.connect(_show_map_card_hover_preview)
 	map_view.floor_card_hover_clear_requested.connect(_hide_card_hover_preview)
+	map_view.gate_hover_requested.connect(_show_map_gate_hover_tooltip)
+	map_view.gate_hover_clear_requested.connect(_hide_gate_hover_tooltip)
 	map_view.set_nonmodal_evals(_compute_nonmodal_terrain_evals())
 	map_viewport.add_child(map_view)
 	active_map_top_hud = toolbar_frame
@@ -2604,6 +2608,39 @@ func _close_gate_modal() -> void:
 		active_gate_modal = null
 
 
+func _show_map_gate_hover_tooltip(gate_pos: Vector2i, anchor_rect: Rect2) -> void:
+	_hide_gate_hover_tooltip()
+	if screen_name != "map" or is_instance_valid(active_gate_modal) or is_instance_valid(map_settings_overlay) \
+			or get_viewport().gui_is_dragging() or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		return
+	var gate := MapRules.gate_at(run_state.get("map", {}), gate_pos)
+	if gate.is_empty() or bool(gate.get("opened", false)):
+		return
+	_clear_map_deck_preview()
+	var panel := _build_gate_panel(gate, false, gate_pos)
+	panel.z_index = 140
+	add_child(panel)
+	var preferred_size := panel.get_combined_minimum_size()
+	var viewport_size := get_viewport_rect().size
+	var gap := 12.0
+	var margin := 10.0
+	var x := anchor_rect.end.x + gap
+	if x + preferred_size.x > viewport_size.x - margin:
+		x = anchor_rect.position.x - gap - preferred_size.x
+	x = clampf(x, margin, maxf(margin, viewport_size.x - margin - preferred_size.x))
+	var y := clampf(anchor_rect.position.y, margin, maxf(margin, viewport_size.y - margin - preferred_size.y))
+	panel.position = Vector2(roundf(x), roundf(y))
+	panel.size = preferred_size
+	active_gate_hover_tooltip = panel
+
+
+func _hide_gate_hover_tooltip() -> void:
+	if is_instance_valid(active_gate_hover_tooltip):
+		active_gate_hover_tooltip.hide()
+		active_gate_hover_tooltip.queue_free()
+	active_gate_hover_tooltip = null
+
+
 func _make_gate_glyph_control(icon_size: float) -> Control:
 	var glyph := Control.new()
 	glyph.custom_minimum_size = Vector2(icon_size, icon_size)
@@ -2654,7 +2691,7 @@ func _build_gate_panel(gate: Dictionary, interactive: bool, gate_pos: Vector2i) 
 		if not (raw_opt is Dictionary):
 			continue
 		var option: Dictionary = raw_opt
-		var eval := MapGateRules.evaluate_option(run_state, option, int(gate.get("region", MapRules.region_index_at(run_state["position"]))))
+		var eval := MapGateRules.evaluate_option(run_state, option, int(gate.get("region", MapRules.region_index_at(gate_pos))))
 		var can_choose := bool(eval.get("ok", false))
 		var parts := MapGateRules.option_display_parts(option, eval)
 		var fg := Color.WHITE if can_choose else Color("#e46e76")
@@ -2790,6 +2827,7 @@ func _build_gate_panel(gate: Dictionary, interactive: bool, gate_pos: Vector2i) 
 
 func _open_gate_modal(gate_pos: Vector2i) -> void:
 	_close_gate_modal()
+	_hide_gate_hover_tooltip()
 	_clear_map_deck_preview()
 	_hide_card_hover_preview()
 	var map_data: Dictionary = run_state.get("map", {})
@@ -4376,12 +4414,12 @@ func _update_battle_drag_card_damage_preview(card_id: int, enemy_index: int) -> 
 	var description := visual.find_child("BattleCardDescription", true, false) as RichTextLabel
 	if not is_instance_valid(description):
 		return
-	var preview_text := _card_description(card, true)
 	var enemies: Array = battle_state.get("enemies", [])
+	var preview_text: String
 	if enemy_index >= 0 and enemy_index < enemies.size():
-		var preview_state: Dictionary = battle_state.duplicate(true)
-		preview_state["preview_target_enemy_index"] = enemy_index
-		preview_text = BattleCardPreview.describe(card, _card_description(card, false), preview_state)
+		preview_text = BattleCardPreview.describe(card, _card_description(card, false), battle_state, enemy_index)
+	else:
+		preview_text = _card_description(card, true)
 	description.text = CardDescriptionText.to_bbcode(preview_text)
 	description.set_meta("card_description_bbcode", description.text)
 
@@ -5444,6 +5482,7 @@ func _clear_screen() -> void:
 	battle_enemy_widgets.clear()
 	_clear_map_deck_preview()
 	_close_gate_modal()
+	_hide_gate_hover_tooltip()
 	map_encounter_generation += 1
 	_hide_card_hover_preview()
 	_hide_card_mechanic_preview()

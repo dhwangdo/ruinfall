@@ -2,10 +2,14 @@ extends SceneTree
 const Rules = preload("res://scripts/map_rules.gd")
 const Gate = preload("res://scripts/map_gate_rules.gd")
 const Terrain = preload("res://scripts/special_terrain_controller.gd")
-const View = preload("res://scripts/map_view.gd")
 const Grouping = preload("res://scripts/card_grouping.gd")
 class Host extends Node:
 	var run_state := {}
+class View extends "res://scripts/map_view.gd":
+	func _ready() -> void:
+		set_process(false)
+	func _draw() -> void:
+		pass
 class Game extends "res://scripts/main.gd":
 	func _ready() -> void:
 		_install_theme()
@@ -50,17 +54,44 @@ func run() -> void:
 	game.run_state.max_hp = 70
 	var position := Vector2i(102, 2 * Rules.REGION_STRIDE + 20)
 	game.run_state.map.gates[position] = {"region": 2, "position": position, "opened": false, "options": [option]}
+	var view := View.new()
+	game.add_child(view)
+	view.map_data = game.run_state.map
+	view.camera_center = Vector2(position) + Vector2(0.5, 0.5)
+	view.size = Vector2(640.0, 480.0)
+	view.gate_hover_requested.connect(game._show_map_gate_hover_tooltip)
+	view.gate_hover_clear_requested.connect(game._hide_gate_hover_tooltip)
+	var pointer := view.size * 0.5
+	view._update_deck_hover(pointer)
+	assert(game.active_gate_hover_tooltip == null, "Undiscovered gates must remain hidden")
+	game.run_state.map.seen[position] = true
+	view._update_deck_hover(pointer)
+	var tooltip: Control = game.active_gate_hover_tooltip
+	assert(is_instance_valid(tooltip) and tooltip.mouse_filter == Control.MOUSE_FILTER_IGNORE)
+	var option_labels := tooltip.find_children("*", "Label", true, false)
+	assert(option_labels.any(func(label: Label) -> bool:
+		return label.text == "이번 지역에서 " and label.get_theme_color("font_color") == Color.WHITE
+	), "Hover should evaluate the gate's region even from elsewhere")
+	view._update_deck_hover(pointer + Vector2.ONE)
+	assert(game.active_gate_hover_tooltip == tooltip, "Motion inside one gate must reuse its tooltip")
+	view._update_deck_hover(pointer + Vector2(view.tile_size, 0.0))
+	assert(game.active_gate_hover_tooltip == null and not tooltip.visible)
+	view._update_deck_hover(pointer)
+	assert(is_instance_valid(game.active_gate_hover_tooltip))
 	game._open_gate_modal(position)
 	assert(is_instance_valid(game.active_gate_modal), "Interactive gate panel must remain available")
-	assert(not game.has_method("_show_map_gate_hover_tooltip"))
-	var view := View.new()
-	for signal_info in view.get_signal_list():
-		assert(not str(signal_info.name).begins_with("gate_hover"))
-	view.free()
+	assert(game.active_gate_hover_tooltip == null, "Interaction must dismiss the hover tooltip")
+	view._clear_deck_hover()
+	view._update_deck_hover(pointer)
+	assert(game.active_gate_hover_tooltip == null, "Open interaction must suppress hover tooltips")
+	game._close_gate_modal()
+	Rules.open_gate_at(game.run_state.map, position)
+	view._update_deck_hover(pointer)
+	assert(game.active_gate_hover_tooltip == null, "Opened gates must have no tooltip")
 	var groups := Grouping.group_cards([{"name": "A", "rarity": "basic", "cost": 1}, {"name": "A", "rarity": "basic", "cost": 1}, {"name": "B", "rarity": "rare", "cost": 2}])
 	assert(groups.size() == 2 and groups[0].card.name == "B" and groups[1].count == 2)
 	game.queue_free()
 	host.free()
 	await process_frame
-	print("PASS: leap proof is region-specific and persistent, failed jumps excluded, gate modal works without hover tooltip, shared card grouping preserved")
+	print("PASS: regional leap proof, saved counts, gate hover visibility and interaction, shared card grouping")
 	quit()

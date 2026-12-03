@@ -1,6 +1,6 @@
 # Godot 코드 안내
 
-현행 RUINFALL은 Godot 4와 GDScript로 구현한다. 시작 장면은 godot/scenes/main.tscn이며, main.gd가 런 상태와 지도·전투·서비스 화면을 연결한다. 웹과 Windows 빌드는 같은 프로젝트와 게임 코드를 사용한다.
+현행 RUINFALL은 Godot 4와 GDScript로 구현한다. 시작 장면은 godot/scenes/main.tscn이며, main.gd가 런 상태와 지도·전투·서비스 화면을 연결한다. 웹·Android·Windows 빌드는 같은 프로젝트와 게임 코드를 사용한다.
 
 ## 주요 위치
 
@@ -10,8 +10,8 @@
 - godot/shaders/: 카드·지도 등의 셰이더
 - godot/tests/: 규칙과 입력을 확인하는 독립 probe
 - godot/tools/: 데이터 및 생성 도구
-- godot/export_presets.cfg: Web·Windows 내보내기
-- .github/workflows/deploy-pages.yml: Web 빌드와 Pages 배포
+- godot/export_presets.cfg: Web·Windows·Android 내보내기
+- .github/workflows/deploy-pages.yml은 웹판을 Pages에 배포하고 APK·EXE를 GitHub Releases에 첨부한다.
 
 게임 화면의 빌드 정보는 game_build_info.gd와 generate_build_info.gd에서 다룬다. 내보내기 직전에는 빌드 커밋과 시각 정보를 생성하고, 화면 왼쪽 위에 표시한다.
 
@@ -69,7 +69,7 @@ godot/tests/에는 독립 실행 probe가 있다. probe 파일 수나 과거 일
 
 실행과 내보내기는 godot/README.md를 따른다. Godot 4.7.2 이상에서 godot/project.godot을 열거나 저장소 루트의 godot/Run RUINFALL.cmd를 실행한다.
 
-게이트는 map_gate_rules.gd가 판정한다. evaluate_option의 region_index 및 apply_option의 네 번째 인수는 게이트가 있는 지역을 전달한다. 신뢰의 도약은 special_terrain_controller.gd에서 성공한 도약만 지역별로 기록하고 run_save.gd가 저장 복원 시 빈 사전을 기본값으로 보완한다. gate_region_proof_probe.gd는 지역 간 분리·실패 제외·저장 왕복·게이트 창 및 공유 카드 그룹화를 검사한다. gate hover 신호와 설명창 구현은 제거했다.
+게이트는 map_gate_rules.gd가 판정한다. evaluate_option의 region_index 및 apply_option의 네 번째 인수는 게이트가 있는 지역을 전달한다. 신뢰의 도약은 special_terrain_controller.gd에서 성공한 도약만 지역별로 기록하고 run_save.gd가 저장 복원 시 빈 사전을 기본값으로 보완한다. map_view.gd의 게이트 호버 신호는 발견한 닫힌 게이트의 위치를 전달한다. main.gd는 호버 툴팁과 상호작용 창에 같은 조건 표시를 사용한다. gate_region_proof_probe.gd는 지역 간 분리, 실패 제외, 저장 왕복, 호버 및 상호작용 창, 공유 카드 그룹화를 검사한다.
 
 card_grouping.gd는 삭제된 지도 검색에서 분리한 현행 카드 묶음 기능이다. deck_card_view.gd는 현재 덱 카드 목록 표현이며 금고 기능이 아니다. legacy_cleanup_generation_probe.gd는 정리 전후 두 시드×세 지역의 지형·적·게이트·골드·바닥 덱 배치 해시가 같음을 검사한다.
 

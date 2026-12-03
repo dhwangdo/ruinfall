@@ -5,6 +5,8 @@ const BattleCardPreview = preload("res://scripts/battle_card_preview.gd")
 const CardCatalog = preload("res://scripts/card_catalog.gd")
 const CardKeywords = preload("res://scripts/card_keywords.gd")
 
+static var _forge_condition: RegEx
+
 
 static func format(card: Dictionary, battle_state: Dictionary = {}, use_battle_context: bool = false) -> String:
 	return CardKeywords.plain_text(format_markup(card, battle_state, use_battle_context))
@@ -52,9 +54,7 @@ static func format_markup(card: Dictionary, battle_state: Dictionary = {}, use_b
 	if use_battle_context:
 		# File/hand cards show ordinary damage. Enemy-specific mitigation belongs
 		# only to the temporary drag preview built while pointing at that enemy.
-		var preview_state: Dictionary = battle_state.duplicate()
-		preview_state.erase("preview_target_enemy_index")
-		description = BattleCardPreview.describe(card, description, preview_state)
+		description = BattleCardPreview.describe(card, description, battle_state, -1)
 	if bool(card.get("token", false)) and not description.contains("{token}토큰."):
 		description += "\n{token}토큰."
 	if bool(card.get("retain", false)) and not description.contains("{retain}보존."):
@@ -69,9 +69,9 @@ static func _append_forge_description(card: Dictionary, description: String) -> 
 	if effect in ["obsidian_dagger", "astronomy_research", "necromancy_research", "mass_deal"]:
 		return description
 	if bool(card.get("forged", false)):
-		var condition := RegEx.new()
-		condition.compile("\\n?(?:\\{forge\\})?재련:[^\\n]*")
-		return condition.sub(description, "") + "\n{forge_done}재련됨."
+		if _forge_condition == null:
+			_forge_condition = RegEx.create_from_string("\\n?(?:\\{forge\\})?재련:[^\\n]*")
+		return _forge_condition.sub(description, "") + "\n{forge_done}재련됨."
 	if description.contains("{forge}재련:"):
 		return description
 	var requirement := ""
@@ -94,7 +94,6 @@ static func _append_forge_description(card: Dictionary, description: String) -> 
 static func _star_gain_description(card: Dictionary, fallback: String) -> String:
 	var effect := str(card.get("effect", ""))
 	var amount := maxi(0, int(card.get("value", 0)))
-	var stars := "{star}★".repeat(amount)
 	var draw_count := maxi(0, int(card.get("draw", 0)))
 	match effect:
 		"ruler_compass":
@@ -105,20 +104,20 @@ static func _star_gain_description(card: Dictionary, fallback: String) -> String
 		"battle_plan":
 			var parts := PackedStringArray()
 			if amount > 0:
-				parts.append("%s을 얻습니다." % stars)
+				parts.append("%s을 얻습니다." % "{star}★".repeat(amount))
 			if draw_count > 0:
 				parts.append("카드를 %d장 뽑습니다." % draw_count)
 			return "\n".join(parts)
 		"nebula":
 			return "{radiance}광채 1장을 얻습니다.\n{star}★{star}★을 얻습니다."
 		"starlight":
-			return "%s을 얻습니다." % stars
+			return "%s을 얻습니다." % "{star}★".repeat(amount)
 		"star_guard", "star_ark":
 			return fallback.replace("★를 1 얻습니다", "★을 얻습니다")
 		"super_strategist":
 			var parts := PackedStringArray()
 			if amount > 0:
-				parts.append("%s을 얻습니다." % stars)
+				parts.append("%s을 얻습니다." % "{star}★".repeat(amount))
 			if draw_count > 0:
 				parts.append("카드를 %d장 뽑습니다." % draw_count)
 			if bool(card.get("exhaust", false)):
