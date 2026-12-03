@@ -27,7 +27,45 @@ func state(editions: Array = [], deck: Array = []) -> Dictionary:
 	return Rules.start_battle(deck, 1000, {"name": "probe", "hp": 10000, "actions": [{}]}, 1000, editions)
 
 
+func _check_opening_preparation() -> void:
+	var deck: Array = []
+	for _index in range(7):
+		deck.append(card("strike"))
+	var enemy := {"name": "probe", "hp": 10000, "actions": [{}]}
+	var before := Rules.start_battle(deck, 1000, enemy, 1000, [], 35, null, 17, true)
+	assert(before.opening_draw_pending and before.hand.is_empty())
+	assert(before.piles.map(func(pile): return pile.size()) == [5, 2, 0, 0, 0, 0, 0])
+	assert(Rules.end_turn(before).turn == 1)
+	var moved := Rules.move_top_between_files(before, 0, 2)
+	assert(moved.piles[2].size() == 1 and moved.temporary_solitaire_actions == 0)
+	var drawn := Rules.draw_opening_hand(moved)
+	assert(not drawn.opening_draw_pending and drawn.turn == 1 and drawn.hand.size() == 3)
+	assert(drawn.stars == 1 and Rules.draw_opening_hand(drawn).hand.size() == 3)
+
+	var comet := card("dash")
+	comet["stickers"] = ["comet"]
+	comet["forge_any"] = true
+	deck.append(comet)
+	before = Rules.start_battle(deck, 1000, enemy, 1000, ["fantastic", "roomy", "gambit"], 17, null, 17, true)
+	assert(before.piles.size() == 6 and before.piles.back().is_empty())
+	assert(before.energy == 6 and before.hand.size() == 1 and before.hand[0].id == comet.id)
+	assert(Rules.play_card(before, comet.id).hand.size() == 1)
+	moved = Rules.move_hand_card_to_file(before, comet.id, 0)
+	assert(moved.hand.is_empty() and moved.piles[0].back().forged)
+	drawn = Rules.draw_opening_hand(moved)
+	assert(drawn.hand.size() == 5)
+
+	before["hand"] = []
+	before["piles"] = [[], [], [], [], [], []]
+	before["discard"] = deck.duplicate(true)
+	var random := RandomNumberGenerator.new()
+	random.seed = 17
+	Rules._reshuffle_discard_into_files(before, random)
+	assert(before.piles.map(func(pile): return pile.size()) == [4, 4, 0, 0, 0, 0])
+
+
 func _initialize() -> void:
+	_check_opening_preparation()
 	var deck := PlainCards.deck()
 	assert(deck.size() == 16)
 	var starter_strikes := 0
@@ -55,7 +93,7 @@ func _initialize() -> void:
 	for pile in after.piles:
 		assert(pile.size() == 3)
 	after = state(["sunkenLegend"], deck)
-	assert(after.piles[0][0].effect in ["cassiopeia", "leo", "horologium"] and after.piles[0][0].token)
+	assert(after.piles[0][0].effect in ["leo", "horologium"] and after.piles[0][0].token)
 	assert(after.piles[0].size() == 5 and deck.size() == 20)
 	# Automatic forging needs no matching substrate in the deck and chooses distinct cards.
 	var forge_deck := [card("metalization"), card("beastification"), card("dash")]

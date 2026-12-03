@@ -3,10 +3,14 @@ class_name PortCardDescriptionFormatter
 
 const BattleCardPreview = preload("res://scripts/battle_card_preview.gd")
 const CardCatalog = preload("res://scripts/card_catalog.gd")
-const CardStickers = preload("res://scripts/stickers.gd")
+const CardKeywords = preload("res://scripts/card_keywords.gd")
 
 
 static func format(card: Dictionary, battle_state: Dictionary = {}, use_battle_context: bool = false) -> String:
+	return CardKeywords.plain_text(format_markup(card, battle_state, use_battle_context))
+
+
+static func format_markup(card: Dictionary, battle_state: Dictionary = {}, use_battle_context: bool = false) -> String:
 	var description := str(card.get("description", ""))
 	# Saved cards can retain old copy, so current catalog descriptions are normalized below.
 	var effect := str(card.get("effect", ""))
@@ -27,11 +31,11 @@ static func format(card: Dictionary, battle_state: Dictionary = {}, use_battle_c
 		var hits := 1 + completed_forges.size()
 		if hits > 1:
 			description = description.replace(
-				"피해를 %d 줍니다." % int(card.get("value", 11)),
+				"피해를 %d 줍니다." % int(card.get("value", 10)),
 				"피해를 %d씩 %d번 줍니다." % [int(card.get("value", 11)), hits]
 			)
-			description += "\n재련됨."
-		description += "\n재련 x%d: [공격]" % maxi(0, 99 - completed_forges.size())
+			description += "\n{forge_done}재련됨."
+		description += "\n{forge}재련 x%d: [공격]" % maxi(0, 99 - completed_forges.size())
 	elif bool(card.get("forged", false)):
 		if effect == "double_hit":
 			description = description.replace("1[2]번", "2번")
@@ -51,10 +55,12 @@ static func format(card: Dictionary, battle_state: Dictionary = {}, use_battle_c
 		var preview_state: Dictionary = battle_state.duplicate()
 		preview_state.erase("preview_target_enemy_index")
 		description = BattleCardPreview.describe(card, description, preview_state)
-	if bool(card.get("token", false)) and not description.contains("토큰."):
-		description += "\n토큰."
-	if bool(card.get("retain", false)) and not description.contains("보존."):
-		description += " 보존."
+	if bool(card.get("token", false)) and not description.contains("{token}토큰."):
+		description += "\n{token}토큰."
+	if bool(card.get("retain", false)) and not description.contains("{retain}보존."):
+		description += " {retain}보존."
+	if str(card.get("rarity", "")) == "permanent" and not description.contains("{permanent}영구 소멸."):
+		description += "\n{permanent}영구 소멸."
 	return _add_rule_marker(card, _append_forge_description(card, description))
 
 
@@ -64,9 +70,9 @@ static func _append_forge_description(card: Dictionary, description: String) -> 
 		return description
 	if bool(card.get("forged", false)):
 		var condition := RegEx.new()
-		condition.compile("\\n?재련:.*$")
-		return condition.sub(description, "") + "\n재련됨."
-	if description.contains("재련:"):
+		condition.compile("\\n?(?:\\{forge\\})?재련:[^\\n]*")
+		return condition.sub(description, "") + "\n{forge_done}재련됨."
+	if description.contains("{forge}재련:"):
 		return description
 	var requirement := ""
 	if card.has("forge_cost"):
@@ -80,17 +86,19 @@ static func _append_forge_description(card: Dictionary, description: String) -> 
 		requirement = str(card["forge_target_name"])
 	elif bool(card.get("forge_any", false)):
 		requirement = "아무거나"
-	return description if requirement.is_empty() else description + "\n재련: [%s]" % requirement
+	if requirement == "사용 불가 카드":
+		requirement = "{unusable}사용 불가 카드"
+	return description if requirement.is_empty() else description + "\n{forge}재련: [%s]" % requirement
 
 
 static func _star_gain_description(card: Dictionary, fallback: String) -> String:
 	var effect := str(card.get("effect", ""))
 	var amount := maxi(0, int(card.get("value", 0)))
-	var stars := "★".repeat(amount)
+	var stars := "{star}★".repeat(amount)
 	var draw_count := maxi(0, int(card.get("draw", 0)))
 	match effect:
 		"ruler_compass":
-			var ruler_text := "피해를 %d 줍니다.\n★을 얻습니다." % int(card.get("value", 0))
+			var ruler_text := "{damage}피해를 %d 줍니다.\n{star}★을 얻습니다." % int(card.get("value", 0))
 			if draw_count > 0:
 				ruler_text += "\n카드를 %d장 뽑습니다." % draw_count
 			return ruler_text
@@ -102,7 +110,7 @@ static func _star_gain_description(card: Dictionary, fallback: String) -> String
 				parts.append("카드를 %d장 뽑습니다." % draw_count)
 			return "\n".join(parts)
 		"nebula":
-			return "광채 1장을 얻습니다.\n★★을 얻습니다."
+			return "{radiance}광채 1장을 얻습니다.\n{star}★{star}★을 얻습니다."
 		"starlight":
 			return "%s을 얻습니다." % stars
 		"star_guard", "star_ark":
@@ -114,17 +122,18 @@ static func _star_gain_description(card: Dictionary, fallback: String) -> String
 			if draw_count > 0:
 				parts.append("카드를 %d장 뽑습니다." % draw_count)
 			if bool(card.get("exhaust", false)):
-				parts.append("소멸.")
+				parts.append("{exhaust}소멸.")
 			return "\n".join(parts)
 		"aries":
-			return "에너지를 5 얻습니다.\n★★★★★을 얻습니다." + ("\n소멸." if bool(card.get("exhaust", false)) else "")
+			return "{energy}에너지를 5 얻습니다.\n%s을 얻습니다." % "{star}★".repeat(5) \
+				+ ("\n{exhaust}소멸." if bool(card.get("exhaust", false)) else "")
 	return fallback
 
 
 static func _add_rule_marker(card: Dictionary, description: String) -> String:
-	if not bool(card.get("rule", false)) or description.contains("룰."):
+	if not bool(card.get("rule", false)) or description.contains("{rule}룰."):
 		return description
-	var marker := "룰.\u00a0"
+	var marker := "{rule}룰.\u00a0"
 	if str(card.get("effect", "")) in ["mass_deal", "evolution_theory", "sturdy_stance", "steel_storm"]:
 		var split_at := description.find("\n")
 		if split_at >= 0:

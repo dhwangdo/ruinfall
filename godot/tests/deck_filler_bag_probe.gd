@@ -26,7 +26,7 @@ func _initialize() -> void:
 		var bag_size := maxi(slots, roundi(slots * 1.33))
 		var report := []
 		for index in range(KEYS.size()):
-			var p := float([0.5, 0.3, 0.2][index])
+			var p := float([5.0 / 12.0, 3.0 / 12.0, 4.0 / 12.0][index])
 			var bag_target := bag_size * p
 			var fraction := bag_target - floorf(bag_target)
 			var rounding_variance := fraction * (1.0 - fraction)
@@ -50,5 +50,5 @@ func _initialize() -> void:
 	b.seed = 42
 	for slots in range(100):
 		assert(Sampling.roll_filler_counts(slots, a) == Sampling.roll_filler_counts(slots, b))
-	print("PASS: 120000 bag draws, unbiased 50/30/20 means, hypergeometric variance with rounding, small/zero slots, stochastic outcomes and seeded determinism")
+	print("PASS: 120000 bag draws, unbiased 5:3:4 means, hypergeometric variance with rounding, small/zero slots, stochastic outcomes and seeded determinism")
 	quit()

@@ -1,5 +1,7 @@
 extends RefCounted
 
+const BattleSpeed = preload("res://scripts/battle_animation_speed.gd")
+
 
 static func apply_map_style(bar: ProgressBar, label: Label) -> void:
 	bar.show_percentage = false
@@ -39,7 +41,7 @@ static func set_display_hp(bar: ProgressBar, label: Label, target: int, animate:
 		bar.value = displayed
 		label.text = "%d / %d" % [displayed, int(bar.max_value)]
 		return
-	var tween := bar.create_tween()
+	var tween := bar.create_tween().set_speed_scale(BattleSpeed.multiplier())
 	bar.set_meta("hp_tween", tween)
 	var update := func(value: float) -> void:
 		bar.value = value

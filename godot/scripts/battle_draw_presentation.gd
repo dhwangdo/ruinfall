@@ -1,5 +1,7 @@
 extends RefCounted
 
+const BattleSpeed = preload("res://scripts/battle_animation_speed.gd")
+
 const CardFlights = preload("res://scripts/battle_card_flights.gd")
 const CardDepartures = preload("res://scripts/battle_card_departures.gd")
 const INTRO_DELAY_SECONDS := 0.36
@@ -62,7 +64,7 @@ func begin_prepared(game, before_draw: Dictionary, final_state: Dictionary,
 	game.battle_state = before_draw
 	game._show_battle(true)
 	var ticket := generation
-	await game.get_tree().create_timer(maxf(delay_seconds, 0.0)).timeout
+	await game.get_tree().create_timer(BattleSpeed.seconds(maxf(delay_seconds, 0.0))).timeout
 	if not _is_current(game, ticket):
 		return
 	var origins := capture_origins(game)
@@ -86,7 +88,7 @@ func begin_clear_prepared(game, draw_view: Dictionary, final_state: Dictionary) 
 	game.battle_state = before_draw
 	game._show_battle(true)
 	var ticket := generation
-	await game.get_tree().create_timer(TURN_DRAW_DELAY_SECONDS).timeout
+	await game.get_tree().create_timer(BattleSpeed.seconds(TURN_DRAW_DELAY_SECONDS)).timeout
 	if not _is_current(game, ticket):
 		return
 	var old_origins := capture_origins(game)
@@ -94,7 +96,7 @@ func begin_clear_prepared(game, draw_view: Dictionary, final_state: Dictionary) 
 		return
 	ticket = generation
 	_show_clear_notice(game)
-	await game.get_tree().create_timer(0.9).timeout
+	await game.get_tree().create_timer(BattleSpeed.seconds(0.9)).timeout
 	if not _is_current(game, ticket):
 		return
 	_clear_notice()

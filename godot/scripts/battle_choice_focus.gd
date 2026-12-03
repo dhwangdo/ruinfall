@@ -22,13 +22,14 @@ var _original_z: Dictionary = {}
 
 
 func configure(interactions: Array[Control], visuals: Array[Control], text: String,
-		above_focus: bool, obstacles: Array[Control]) -> void:
+		above_focus: bool, obstacles: Array[Control], block_background_input: bool = true) -> void:
 	interaction_controls = interactions
 	visual_controls = visuals
 	obstacle_controls = obstacles
 	prompt_text = text
 	prompt_above_focus = above_focus
-	visible = not prompt_text.is_empty()
+	mouse_filter = Control.MOUSE_FILTER_STOP if block_background_input else Control.MOUSE_FILTER_IGNORE
+	visible = not prompt_text.is_empty() or not visual_controls.is_empty()
 	queue_redraw()
 
 
@@ -36,7 +37,6 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	z_as_relative = false
 	z_index = FOCUS_Z_INDEX
-	mouse_filter = Control.MOUSE_FILTER_STOP
 	_dimmer = ColorRect.new()
 	_dimmer.name = "BattleChoiceDimmer"
 	_dimmer.color = DIM_COLOR
@@ -45,6 +45,7 @@ func _ready() -> void:
 	add_child(_dimmer)
 	_prompt = Label.new()
 	_prompt.name = "BattleChoiceFocusPrompt"
+	_prompt.visible = not prompt_text.is_empty()
 	_prompt.z_as_relative = false
 	_prompt.z_index = PROMPT_Z_INDEX
 	_prompt.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -58,7 +59,9 @@ func _ready() -> void:
 	_prompt.add_theme_constant_override("shadow_offset_y", 2)
 	add_child(_prompt)
 	_raise_visuals()
-	_update_dimmer_geometry()
+	set_process(not prompt_text.is_empty() or not interaction_controls.is_empty())
+	if is_processing():
+		_update_dimmer_geometry()
 
 
 func _exit_tree() -> void:

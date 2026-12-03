@@ -1,0 +1,18 @@
+# 2026-12-01 레거시 정리
+
+복원 기준은 로컬 태그 `before-legacy-cleanup-2026-12-01`, 커밋 `0a769ff`다. 이 시점은 기존 카드·덱 개편과 설정 정리를 포함한다. 원격으로 push한 상태는 아니다.
+
+| 삭제 대상 | 정리 전 구현 위치 | 현재 대체·보존 부분 |
+| --- | --- | --- |
+| 지도 검색 | map_search_panel.gd, map_search_rules.gd, map_search_tile.gd, map_search_region_minimap.gd | 카드 그룹화는 card_grouping.gd로 분리. 지도 덱 미리보기는 유지 |
+| 미니맵 | map_minimap.gd, main.gd의 설정·생성·갱신·이벤트 | 현행 지도와 휠/핀치 확대 유지 |
+| 옛 덱 금고·세트피스 | map_rules.gd와 map_generation_rules.gd의 사전 배치, 발견·개방 기록, 금고 아이콘과 future_vault.gdshader | 현재 바닥 덱·미래의 선물 에디션·0지역 덱 보상 유지 |
+| 중단된 상점·피 상점 배치 | map_generation_rules.gd의 0개 배치 항목과 지도 명칭 | 시드 결과를 유지하는 예약 난수 소비 두 번만 유지 |
+| 클래식 외 HUD 테마 | map_hud_style.gd의 obsidian_glass / iron_engrave / monolith_flat / dungeon_stone 분기와 전용 생성기 | 클래식 스타일 유지 |
+| 게이트 호버 설명 | map_view.gd의 gate_hover 신호와 main.gd의 툴팁 | 실제 게이트 상호작용 창 유지 |
+
+일반 바닥 덱 생성의 밀도 보정은 FLOOR_DECK_COUNT_BONUS=2로 명시했다. 세트피스 모양과 배치를 계산해서 개수만 가져오던 의존을 제거했다. 두 시드의 1·4·7지역에서 지형·적·게이트·골드·바닥 덱 배치의 정리 전후 해시가 같음을 검사한다. 모든 시드가 같다는 보증은 아니다.
+
+0지역은 현재 건너뛰지만 향후 복귀 여부가 확정되지 않아 삭제하지 않았다. 0지역 보상용 region_zero_vault_presets라는 과거 이름은 일반 지역 금고 기능과 무관하다. 적·플레이어 그림의 DCSS vault_guard / vault_sentinel 등 원본 이름도 게임 자산 이름이므로 유지했다.
+
+복원할 때는 태그에서 필요한 파일과 연결 코드를 함께 확인하고 현재 코드에 맞춰 다시 적용한다. 검색 파일 하나만 되돌리면 현재 분리된 카드 그룹화나 이름과 충돌할 수 있다. main 전체를 덮어쓰면 이후 변경이 사라지므로 기능 단위로 재적용한다. 보관용 코드 사본을 현행 작업 폴더에 추가하지 않는다.

@@ -3,6 +3,9 @@ extends RefCounted
 const Editions = preload("res://scripts/deck_editions.gd")
 const VALUES := [12, 8, 6, 15, 5]
 const TABLE_PATH := "res://assets/data/deck_maxent.json"
+const PERMANENT_TABLE_PATH := "res://assets/data/permanent_deck_counts.json"
+const PERMANENT_POINTS := [6, 9, 15]
+static var _permanent_rows: Array = []
 static var _fits: Dictionary = {}
 static var _samplers: Dictionary = {}
 static var _prepared := false
@@ -31,7 +34,7 @@ static func _prepare() -> void:
 		var pts := int(Editions.SCORES[id])
 		var add_gambit := 1 if id == "gambit" else 0
 		var add_fantastic := 1 if id == "fantastic" else 0
-		var add_bound := 1 if id in ["legendCassiopeia", "legendLeo", "legendHorologium"] else 0
+		var add_bound := 1 if id in ["legendLeo", "legendHorologium"] else 0
 		var next_reachable: Dictionary = {}
 		for score_key in reachable:
 			next_reachable[score_key] = reachable[score_key].duplicate()
@@ -69,28 +72,28 @@ static func final_capacity(v: Array, editions: Array) -> int:
 	return floori(capacity * 0.8) if editions.has("fantastic") else capacity
 
 
-static func compatible(v: Array, editions: Array) -> bool:
+static func compatible(v: Array, editions: Array, permanent_count := 0) -> bool:
 	var capacity := final_capacity(v, editions)
-	var bound_count := int(editions.has("legendCassiopeia")) + int(editions.has("legendLeo")) + int(editions.has("legendHorologium"))
-	return capacity > 0 and int(v[1]) + int(v[2]) + bound_count + 2 <= capacity \
-		and int(v[4]) <= capacity - int(v[2]) - 2
+	var bound_count := int(editions.has("legendLeo")) + int(editions.has("legendHorologium"))
+	return capacity > 0 and int(v[1]) + int(v[2]) + bound_count + 2 + permanent_count <= capacity \
+		and int(v[4]) <= capacity - int(v[2]) - 2 - permanent_count
 
 
-static func _pattern_compatible(v: Array, pattern: Array) -> bool:
+static func _pattern_compatible(v: Array, pattern: Array, permanent_count := 0) -> bool:
 	var capacity := 20 + 5 * int(v[0]) - 20 * int(pattern[0])
 	if int(pattern[1]) > 0:
 		capacity = floori(capacity * 0.8)
 	var bound_count := int(pattern[2])
-	return capacity > 0 and int(v[1]) + int(v[2]) + bound_count + 2 <= capacity \
-		and int(v[4]) <= capacity - int(v[2]) - 2
+	return capacity > 0 and int(v[1]) + int(v[2]) + bound_count + 2 + permanent_count <= capacity \
+		and int(v[4]) <= capacity - int(v[2]) - 2 - permanent_count
 
 
-static func valid(v: Array) -> bool:
+static func valid(v: Array, permanent_count := 0) -> bool:
 	for n in v:
 		if n < 0:
 			return false
 	for pattern in _patterns.get(int(v[3]), []):
-		if _pattern_compatible(v, pattern):
+		if _pattern_compatible(v, pattern, permanent_count):
 			return true
 	return false
 
@@ -217,58 +220,119 @@ static func _get_score_dp_sampler(region: int) -> Dictionary:
 	return sampler
 
 
-static func roll(region: int, random: RandomNumberGenerator) -> Dictionary:
-	_prepare()
-	var r := maxi(1, region)
-	# Only regions with calibrated coefficients use the maximum-entropy model.
-	if not _fits.has(r):
-		return _fallback_roll(r, random)
-	var sampler := _get_score_dp_sampler(r)
+static func _draw_shape_at_score(total_score: int, sampler: Dictionary, random: RandomNumberGenerator) -> Array:
 	var dp: Array = sampler["dp"]
 	var wts: Array = sampler["wts"]
 	var upper: Array = sampler["upper"]
-	var score_cdf: Array = sampler["score_cdf"]
-	while true:
-		var rem_s := _sample_cdf(score_cdf, random)
-		var v := [0, 0, 0, 0, 0]
-		for i in range(4, -1, -1):
-			var ai: int = VALUES[i]
-			var ui := int(upper[i])
-			var prev: PackedFloat64Array = dp[i]
-			var wi: PackedFloat64Array = wts[i]
-			var total := float((dp[i + 1] as PackedFloat64Array)[rem_s])
-			var target := random.randf() * total
-			var acc := 0.0
-			var chosen := 0
-			for val in range(ui + 1):
-				var ps := rem_s - ai * val
-				if ps < 0:
+	var available: PackedFloat64Array = dp[5]
+	if total_score < 0 or total_score >= available.size() or available[total_score] <= 0.0:
+		return []
+	var rem_s := total_score
+	var v := [0, 0, 0, 0, 0]
+	for i in range(4, -1, -1):
+		var ai: int = VALUES[i]
+		var ui := int(upper[i])
+		var prev: PackedFloat64Array = dp[i]
+		var wi: PackedFloat64Array = wts[i]
+		var target := random.randf() * float((dp[i + 1] as PackedFloat64Array)[rem_s])
+		var acc := 0.0
+		var chosen := 0
+		for val in range(ui + 1):
+			var ps := rem_s - ai * val
+			if ps < 0:
+				break
+			var term := prev[ps] * wi[val]
+			if term > 0.0:
+				chosen = val
+				acc += term
+				if acc >= target:
 					break
-				var term := prev[ps] * wi[val]
-				if term > 0.0:
-					chosen = val
-					acc += term
-					if acc >= target:
-						break
-			v[i] = chosen
-			rem_s -= ai * chosen
-		if not valid(v):
-			continue
-		return {"k": r, "x": v[0], "y1": v[1], "y2": v[2], "z": v[3], "w": v[4],
-			"spent": score(v), "model": "maxent-v2"}
+		v[i] = chosen
+		rem_s -= ai * chosen
+	return v
+
+
+static func _shape_dict(region: int, v: Array) -> Dictionary:
+	return {"k": region, "x": v[0], "y1": v[1], "y2": v[2], "z": v[3], "w": v[4],
+		"spent": score(v), "model": "maxent-v2"}
+
+
+static func roll(region: int, random: RandomNumberGenerator) -> Dictionary:
+	_prepare()
+	var r := maxi(1, region)
+	if not _fits.has(r):
+		return _fallback_roll(r, random)
+	var sampler := _get_score_dp_sampler(r)
+	while true:
+		var v := _draw_shape_at_score(_sample_cdf(sampler.score_cdf, random), sampler, random)
+		if not v.is_empty() and valid(v):
+			return _shape_dict(r, v)
 	return {}
+
+
+static func roll_with_permanents(region: int, random: RandomNumberGenerator) -> Dictionary:
+	var base := roll(region, random)
+	var r := int(base.k)
+	if not _fits.has(r):
+		return base
+	if _permanent_rows.is_empty():
+		var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(PERMANENT_TABLE_PATH))
+		for i in range(PERMANENT_POINTS.size()):
+			assert(int(data.points[i]) == PERMANENT_POINTS[i], "Rebuild permanent_deck_counts.json")
+		_permanent_rows = data["rows"]
+	var rows: Array = _permanent_rows[mini(r, _permanent_rows.size()) - 1]
+	var sample := float(random.randi()) / 4294967296.0
+	var low := 0
+	var high := rows.size() - 1
+	while low < high:
+		var middle := (low + high) / 2
+		if sample < float(rows[middle][3]):
+			high = middle
+		else:
+			low = middle + 1
+	var row: Array = rows[low]
+	var counts := [int(row[0]), int(row[1]), int(row[2])]
+	var count: int = counts[0] + counts[1] + counts[2]
+	if count == 0:
+		return base
+	var points := 0
+	for i in range(PERMANENT_POINTS.size()):
+		points += counts[i] * PERMANENT_POINTS[i]
+	var sampler := _get_score_dp_sampler(r)
+	var shape := {}
+	for _budget_attempt in range(48):
+		var ordinary_budget := int(base.spent) - points
+		for _shape_attempt in range(16):
+			var v := _draw_shape_at_score(ordinary_budget, sampler, random)
+			if v.is_empty():
+				break
+			if valid(v, count):
+				shape = _shape_dict(r, v)
+				break
+		if not shape.is_empty():
+			break
+		base = roll(r, random)
+	# The tier table bounds counts so even a 20-slot deck always has room.
+	if shape.is_empty():
+		shape = _shape_dict(r, [0, 0, 0, 0, 0])
+	shape["permanent_counts"] = counts
+	shape["spent"] = int(shape.spent) + points
+	return shape
 
 
 static func editions_for(shape: Dictionary, random: RandomNumberGenerator) -> Array[String]:
 	_prepare()
 	var v := [shape.x, shape.y1, shape.y2, shape.z, shape.w]
+	var permanent_count := 0
+	for count in shape.get("permanent_counts", []):
+		permanent_count += int(count)
 	# Preserve tier-weighted selection when it produces a valid exact pack.
 	for _attempt in range(64):
 		var ids := Editions.roll(int(shape.z), random)
 		var points := 0
 		for id in ids:
 			points += int(Editions.SCORES[id])
-		if points == int(shape.z) and compatible(v, ids):
+		if points == int(shape.z) and compatible(v, ids, permanent_count):
 			return ids
 	var shuffled: Array[String] = Editions.IDS.duplicate()
 	for i in range(shuffled.size() - 1, 0, -1):
@@ -277,14 +341,14 @@ static func editions_for(shape: Dictionary, random: RandomNumberGenerator) -> Ar
 		shuffled[i] = shuffled[j]
 		shuffled[j] = tmp
 	var found: Array[String] = []
-	if _find_compatible_pack(shuffled, 0, int(shape.z), v, [], found):
+	if _find_compatible_pack(shuffled, 0, int(shape.z), v, [], found, permanent_count):
 		return found
 	return []
 
 
-static func _find_compatible_pack(ids: Array[String], index: int, remaining: int, v: Array, current: Array[String], result: Array[String]) -> bool:
+static func _find_compatible_pack(ids: Array[String], index: int, remaining: int, v: Array, current: Array[String], result: Array[String], permanent_count: int) -> bool:
 	if remaining == 0:
-		if compatible(v, current):
+		if compatible(v, current, permanent_count):
 			result.assign(current)
 			return true
 		return false
@@ -294,7 +358,7 @@ static func _find_compatible_pack(ids: Array[String], index: int, remaining: int
 	var pts := int(Editions.SCORES[id])
 	if pts <= remaining:
 		current.append(id)
-		if _find_compatible_pack(ids, index + 1, remaining - pts, v, current, result):
+		if _find_compatible_pack(ids, index + 1, remaining - pts, v, current, result, permanent_count):
 			return true
 		current.pop_back()
-	return _find_compatible_pack(ids, index + 1, remaining, v, current, result)
+	return _find_compatible_pack(ids, index + 1, remaining, v, current, result, permanent_count)

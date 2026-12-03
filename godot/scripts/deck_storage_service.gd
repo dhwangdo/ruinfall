@@ -4,7 +4,7 @@ extends RefCounted
 const CardStickers = preload("res://scripts/stickers.gd")
 const DeckEditions = preload("res://scripts/deck_editions.gd")
 const DeckEditorRules = preload("res://scripts/deck_editor_rules.gd")
-const DeckVaultCardView = preload("res://scripts/deck_vault_card_view.gd")
+const DeckCardView = preload("res://scripts/deck_card_view.gd")
 const MapRules = preload("res://scripts/map_rules.gd")
 
 
@@ -1017,7 +1017,7 @@ static func group_cards(cards: Array) -> Array[Dictionary]:
 		else:
 			group_index_by_key[group_key] = groups.size()
 			groups.append({"card": card, "ids": [int(card.get("id", -1))], "source_index": source_index})
-	groups.sort_custom(DeckVaultCardView._card_group_less)
+	groups.sort_custom(DeckCardView._card_group_less)
 	return groups
 
 

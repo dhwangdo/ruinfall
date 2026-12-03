@@ -18,6 +18,7 @@ func run() -> void:
 		assert(not descriptions.contains(retired_hint))
 	assert(Shortcuts.sections()[0].rows[0] == ["WASD · 방향키 · 1~9", "이동"])
 	assert(Shortcuts.sections().size() == 3)
+	assert(Shortcuts.sections()[2].title == "진행")
 	for width in [1280, 640, 400]:
 		root.size = Vector2i(width, 820)
 		await process_frame
@@ -38,9 +39,12 @@ func run() -> void:
 				assert(child.size.x <= content.size.x + 1.0)
 				for label in child.get_children():
 					assert(label.get_theme_font_size("font_size") == 16)
-		assert(option_count == 2)
+			elif child is Label:
+				assert(child.get_theme_font("font") == SettingsPanel.SECTION_FONT)
+				assert(child.get_theme_color("font_color") == Color("#E2C58D"))
+		assert(option_count == 3)
 		print("Settings width ", width, ": panel ", panel.size, " content ", content.size)
 		view.queue_free()
 		await process_frame
-	print("PASS: two full-width settings options at three sizes; concise current shortcuts without retired minimap/save/zoom hints")
+	print("PASS: three full-width settings options at three sizes; concise current shortcuts without retired minimap/save/zoom hints")
 	quit()

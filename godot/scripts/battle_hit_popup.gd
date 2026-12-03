@@ -1,6 +1,8 @@
 extends Control
 class_name BattleHitPopup
 
+const BattleSpeed = preload("res://scripts/battle_animation_speed.gd")
+
 signal finished
 
 const DURATION := 1.15
@@ -54,7 +56,7 @@ func play() -> void:
 	_finished = false
 	_progress = 0.0
 	_center_label()
-	_tween = create_tween()
+	_tween = create_tween().set_speed_scale(BattleSpeed.multiplier())
 	_tween.tween_method(_set_progress, 0.0, 1.0, DURATION)
 	_tween.tween_callback(_finish)
 

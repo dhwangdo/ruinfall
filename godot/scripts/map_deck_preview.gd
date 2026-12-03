@@ -2,7 +2,7 @@ extends Control
 class_name PortMapDeckPreview
 
 const CompactCardView = preload("res://scripts/compact_card_view.gd")
-const DeckVaultCardView = preload("res://scripts/deck_vault_card_view.gd")
+const DeckCardView = preload("res://scripts/deck_card_view.gd")
 const EmptySlotView = preload("res://scripts/deck_editor_empty_slot.gd")
 const DeckEditionList = preload("res://scripts/deck_edition_list.gd")
 const GameFonts = preload("res://scripts/game_fonts.gd")
@@ -103,7 +103,7 @@ func _build_header(deck: Dictionary) -> Control:
 
 func _build_card_scroll(deck: Dictionary) -> ScrollContainer:
 	var scroll := ScrollContainer.new()
-	scroll.name = "MapDeckVaultCardScroll"
+	scroll.name = "MapDeckCardScroll"
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -117,13 +117,13 @@ func _build_card_scroll(deck: Dictionary) -> ScrollContainer:
 	margin.add_theme_constant_override("margin_bottom", 18)
 	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var cards := HFlowContainer.new()
-	cards.name = "DeckVaultCards"
+	cards.name = "DeckCards"
 	cards.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cards.add_theme_constant_override("h_separation", 12)
 	cards.add_theme_constant_override("v_separation", 12)
 	margin.add_child(cards)
 	scroll.add_child(margin)
-	var card_view: Dictionary = DeckVaultCardView.create(deck, false)
+	var card_view: Dictionary = DeckCardView.create(deck, false)
 	var items: Array = card_view.get("items", [])
 	for item_value in items:
 		var item: Dictionary = item_value

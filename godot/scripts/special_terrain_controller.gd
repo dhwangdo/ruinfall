@@ -6,7 +6,7 @@ const CompactCardView = preload("res://scripts/compact_card_view.gd")
 const DeckEditions = preload("res://scripts/deck_editions.gd")
 const DeckEditorRules = preload("res://scripts/deck_editor_rules.gd")
 const DeckStorageService = preload("res://scripts/deck_storage_service.gd")
-const DeckVaultCardView = preload("res://scripts/deck_vault_card_view.gd")
+const DeckCardView = preload("res://scripts/deck_card_view.gd")
 const EnemyCatalog = preload("res://scripts/enemy_catalog.gd")
 const MapRules = preload("res://scripts/map_rules.gd")
 const StickerServices = preload("res://scripts/sticker_services.gd")
@@ -220,10 +220,7 @@ func use_wayfinder(host: Node, position: Vector2i) -> void:
 		if pos == position or MapRules.region_index_at(pos) != region_index or seen.has(pos):
 			continue
 		var rt := MapRules.room_type_at(map_data, pos)
-		if rt == "deckVault" and not deck_set.has(pos):
-			deck_set[pos] = true
-			deck_candidates.append(pos)
-		elif rt == "portal":
+		if rt == "portal":
 			portal_candidates.append(pos)
 		elif special_kinds.has(rt):
 			special_candidates.append(pos)
@@ -240,13 +237,9 @@ func use_wayfinder(host: Node, position: Vector2i) -> void:
 	targets.append_array(picked_decks)
 	targets.append_array(picked_portals)
 	targets.append_array(picked_specials)
-	var known_vaults: Dictionary = map_data.get("known_deck_vaults", {})
 	for target_pos in targets:
 		if MapRules.is_in_map_bounds(target_pos):
 			seen[target_pos] = true
-		if MapRules.room_type_at(map_data, target_pos) == "deckVault":
-			known_vaults[target_pos] = true
-	map_data["known_deck_vaults"] = known_vaults
 	map_data["seen"] = seen
 	map_data["room_types"][position] = "empty"
 
@@ -262,7 +255,9 @@ func use_leap_of_faith(host: Node, origin: Vector2i) -> Vector2i:
 	map_data["room_types"][origin] = "empty"
 	if dest.x >= 0:
 		run_state["position"] = dest
-		run_state["leap_of_faith_uses"] = int(run_state.get("leap_of_faith_uses", 0)) + 1
+		var uses_by_region: Dictionary = run_state.get("leap_of_faith_uses_by_region", {})
+		uses_by_region[region_index] = int(uses_by_region.get(region_index, 0)) + 1
+		run_state["leap_of_faith_uses_by_region"] = uses_by_region
 	return dest
 
 
@@ -293,7 +288,7 @@ static func pick_leap_of_faith_destination(run_state: Dictionary, origin: Vector
 				blocked_items[Vector2i(int(d.get("x", -9999)), int(d.get("y", -9999)))] = true
 
 	# 8-way BFS from origin restricted to the same region's main continent, refusing to cross
-	# closed gates, safe areas, or vault interiors.
+	# closed gates or safe areas.
 	var visited: Dictionary = {origin: true}
 	var queue: Array[Vector2i] = [origin]
 	var head := 0
@@ -314,7 +309,7 @@ static func pick_leap_of_faith_destination(run_state: Dictionary, origin: Vector
 				if MapRules.is_safe_area_tile(map_data, nxt):
 					continue
 				var nrt := MapRules.room_type_at(map_data, nxt)
-				if nrt in ["safeArea", "safeEntry", "vaultInterior"]:
+				if nrt in ["safeArea", "safeEntry"]:
 					continue
 				visited[nxt] = true
 				queue.append(nxt)
@@ -486,7 +481,7 @@ func _show_demolition_site(host: Node) -> void:
 	if deck_cards.is_empty():
 		card_flow.add_child(_label(host, "이 덱에는 카드가 없습니다. 카드 추출 없이 덱만 파괴할 수 있습니다.", 15, host.COLOR_MUTED))
 	else:
-		var sorted_deck_cards := DeckVaultCardView.sort_cards_by_rarity_desc(deck_cards)
+		var sorted_deck_cards := DeckCardView.sort_cards_by_rarity_desc(deck_cards)
 		for card_val in sorted_deck_cards:
 			var card: Dictionary = card_val
 			var card_id := int(card.get("id", -1))

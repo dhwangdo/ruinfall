@@ -1,12 +1,14 @@
 extends RefCounted
 
+const RunSave = preload("res://scripts/run_save.gd")
+
 const ALL_DECK_ID := "debug-all-cards"
 const STICKER_DECK_ID := "debug-sticker-catalog"
 const DEBUG_HP := 999
 
 var active := false
 var previous_active_deck_id := ""
-var normal_max_hp := 70
+var normal_max_hp := RunSave.PLAYER_MAX_HP
 
 
 static func is_temporary_deck(deck_id: String) -> bool:
@@ -18,7 +20,7 @@ func enter(state: Dictionary) -> Dictionary:
 		return state
 	var next := state.duplicate()
 	previous_active_deck_id = str(state.get("active_deck_id", ""))
-	normal_max_hp = maxi(1, int(state.get("max_hp", 70)))
+	normal_max_hp = maxi(1, int(state.get("max_hp", RunSave.PLAYER_MAX_HP)))
 	next["player_hp"] = DEBUG_HP
 	next["max_hp"] = DEBUG_HP
 	active = true
@@ -63,4 +65,4 @@ func snapshot_for_save(state: Dictionary) -> Dictionary:
 func reset() -> void:
 	active = false
 	previous_active_deck_id = ""
-	normal_max_hp = 70
+	normal_max_hp = RunSave.PLAYER_MAX_HP

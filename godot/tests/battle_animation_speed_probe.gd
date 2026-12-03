@@ -1,0 +1,111 @@
+extends SceneTree
+const Speed = preload("res://scripts/battle_animation_speed.gd")
+const Flights = preload("res://scripts/battle_card_flights.gd")
+const Rules = preload("res://scripts/battle_rules.gd")
+const PlainCards = preload("res://tests/fixtures/plain_battle_cards.gd")
+const Keyboard = preload("res://scripts/battle_keyboard_drag.gd")
+class Game extends "res://scripts/main.gd":
+	var settings := ConfigFile.new()
+	var order := []
+	func _ready() -> void:
+		_install_theme()
+	func _process(_delta: float) -> void:
+		battle_play_queue.tick(self)
+	func _save_settings() -> void:
+		BattleSpeed.save_settings(settings)
+	func _save_run() -> bool:
+		return true
+	func _execute_card_play(card_id: int, origin: Dictionary = {}) -> void:
+		order.append(card_id)
+		await super._execute_card_play(card_id, origin)
+func _initialize() -> void:
+	run.call_deferred()
+func run() -> void:
+	root.size = Vector2i(1280, 820)
+	Speed.load_settings(ConfigFile.new())
+	assert(Speed.preset == "normal" and Speed.multiplier() == 1.0)
+	assert(Keyboard.KEY_CLICK_GRACE_MS == 300 and Engine.time_scale == 1.0)
+	var options_game := Game.new()
+	root.add_child(options_game)
+	options_game._open_map_settings()
+	var selector: OptionButton = options_game.map_settings_overlay.find_child("BattleAnimationSpeed", true, false)
+	assert(selector != null and selector.item_count == 3 and selector.selected == 0)
+	for index in range(3):
+		assert(selector.get_item_text(index) == Speed.LABELS[index])
+		selector.select(index)
+		selector.item_selected.emit(index)
+		assert(Speed.preset == Speed.IDS[index])
+		assert(options_game.settings.get_value("game", "battle_animation_speed") == Speed.IDS[index])
+	var path := "res://../work/battle-speed-settings-probe.cfg"
+	assert(options_game.settings.save(path) == OK)
+	var restored := ConfigFile.new()
+	assert(restored.load(path) == OK)
+	Speed.select("normal")
+	Speed.load_settings(restored)
+	assert(Speed.preset == "very_fast")
+	options_game.queue_free()
+	await process_frame
+	var reference_pose := Vector2.ZERO
+	var results := []
+	for index in range(3):
+		Speed.select(Speed.IDS[index])
+		var rate: float = Speed.MULTIPLIERS[index]
+		assert(is_equal_approx(Speed.seconds(0.3), 0.3 / rate))
+		var target := Control.new()
+		target.size = Vector2(100, 140)
+		target.position = Vector2(400, 400)
+		root.add_child(target)
+		var layer := Flights.new()
+		root.add_child(layer)
+		layer.configure([{"card": {}, "target": target, "source_rect": Rect2(20, 20, 100, 140)}], func(_card): return Control.new())
+		layer.play()
+		layer.set_process(false)
+		assert(layer._flights.size() == 1 and layer._flights[0].duration == 300.0)
+		layer._process(0.1 / rate)
+		var pose: Vector2 = layer._flights[0].ghost.global_position
+		if index == 0:
+			reference_pose = pose
+		else:
+			assert(pose.is_equal_approx(reference_pose), "Speed must change time, preserving the exact flight path")
+		layer._process(0.19 / rate)
+		assert(layer._running)
+		layer._process(0.02 / rate)
+		assert(not layer._running and is_equal_approx(target.modulate.a, 1.0))
+		layer.queue_free()
+		target.queue_free()
+		var cards := []
+		for c in range(3):
+			var card: Dictionary = PlainCards.CARDS[1 if c == 0 else 0].duplicate(true)
+			card.merge({"id": 100 + c, "revealed": true}, true)
+			cards.append(card)
+		var game := Game.new()
+		root.add_child(game)
+		game.size = Vector2(1280, 820)
+		game.run_state = {"deck": cards, "max_hp": 50, "player_name": "probe"}
+		game.battle_state = Rules.start_battle(cards, 50, {"name": "target", "hp": 100, "max_hp": 100, "actions": [{"damage": 0}]}, 50)
+		game.battle_state.hand = cards.duplicate(true)
+		game.battle_state.piles = [[], []]
+		game.battle_state.energy = 3
+		game._show_battle()
+		await process_frame
+		await process_frame
+		var started := Time.get_ticks_msec()
+		for c in range(3):
+			game._on_battle_card_dropped({"kind": "battle-card", "source": "hand", "card_id": 100 + c}, "center" if c == 0 else "enemy", -1 if c == 0 else 0)
+		for frame in range(600):
+			await process_frame
+			if not game.battle_play_queue.busy and game.battle_play_queue.entries.is_empty():
+				break
+		assert(not game.battle_play_queue.busy and game.battle_play_queue.entries.is_empty())
+		assert(game.order == [100, 101, 102])
+		var result := [game.battle_state.enemies[0].hp, game.battle_state.energy, game.battle_state.player_block]
+		assert(result == [88, 0, 5], "Presentation speed must not change damage, energy or block")
+		results.append(result)
+		print("Battle speed ", Speed.IDS[index], ": queue completed in ", Time.get_ticks_msec() - started, "ms; state ", result)
+		game.queue_free()
+		await process_frame
+	assert(results[0] == results[1] and results[1] == results[2])
+	Speed.select("invalid")
+	assert(Speed.preset == "normal")
+	print("PASS: defaults, selector, settings roundtrip, 1x/1.5x/2x flight timing, FIFO combat results and unchanged input grace")
+	quit()

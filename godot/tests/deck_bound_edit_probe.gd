@@ -11,7 +11,7 @@ class Game extends "res://scripts/main.gd":
 
 func _initialize() -> void:
 	var game := Game.new()
-	var bound := {"id": 42, "name": "카시오페이아", "rarity": "legendary", "edition_bound": true}
+	var bound := {"id": 42, "name": "레오", "rarity": "legendary", "edition_bound": true}
 	var deck := {"id": "bound", "cards": [bound]}
 	game.run_state = {"owned_decks": [deck], "deck": [bound], "active_deck_id": "bound",
 		"inventory_consumables": [{"id": "ticket", "type": "extractTicket"}]}

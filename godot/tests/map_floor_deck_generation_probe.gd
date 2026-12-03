@@ -5,7 +5,7 @@ const Generation = preload("res://scripts/map_generation_rules.gd")
 const Appearance = preload("res://scripts/map_tile_appearance.gd")
 
 func _initialize() -> void:
- for kind in ["safeEntry", "safeArea", "vaultInterior"]:
+ for kind in ["safeEntry", "safeArea"]:
   assert(Appearance.minimap_color(kind) == Appearance.MINIMAP_FLOOR)
  for seed_value in [20261117, 20261118]:
   var map := MapRules.create_empty_map(seed_value)

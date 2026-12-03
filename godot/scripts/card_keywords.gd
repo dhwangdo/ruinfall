@@ -1,14 +1,13 @@
 extends RefCounted
-
 class_name PortCardKeywords
 
 const CardUse = preload("res://scripts/card_use.gd")
-
 const CardStickers = preload("res://scripts/stickers.gd")
 
 const DESCRIPTIONS := {
 	"룰": "사용하면 카드가 소멸하고, 그 효과는 이번 전투 동안 지속됩니다.",
 	"소멸": "사용 시 이번 전투 동안 사라집니다.",
+	"영구 소멸": "사용하면 이 카드가 덱에서 영구적으로 제거됩니다.",
 	"보존": "턴이 끝나도 손패에서 버려지지 않습니다.",
 	"토큰": "전투 중 생성되는 임시 카드입니다. 사용하거나 버리면 사라집니다.",
 	"재련": "조건에 맞는 카드 위에 놓으면 강화됩니다. [ ]는 재련 조건이나 재련 후 효과를 나타냅니다.",
@@ -29,50 +28,83 @@ const DESCRIPTIONS := {
 	"주사위": "1~20 사이의 눈을 가지며, 최대 5개까지 보유할 수 있습니다. 넘치는 주사위는 사라집니다.",
 }
 const PREVIEWS := {"광채": "radiance"}
+# Each explicit marker supplies the span's label and optional tooltip title.
+const MARKERS := {
+	"rule": ["룰", "룰"],
+	"exhaust": ["소멸", "소멸"],
+	"permanent": ["영구 소멸", "영구 소멸"],
+	"retain": ["보존", "보존"],
+	"token": ["토큰", "토큰"],
+	"forge": ["재련", "재련"],
+	"forge_done": ["재련됨", "재련"],
+	"unusable": ["사용 불가", "사용 불가"],
+	"star": ["★", "★"],
+	"energy": ["에너지", "에너지"],
+	"discard": ["버리기", "버리기 X"],
+	"strength": ["힘", "힘 X"],
+	"toughness": ["강인함", "강인함 X"],
+	"vulnerable": ["취약", "취약"],
+	"weak": ["약화", "약화"],
+	"resist": ["마법 저항", "마법 저항 X"],
+	"corrosion": ["부식", "부식"],
+	"paralysis": ["마비", "마비"],
+	"confusion": ["혼란", "혼란"],
+	"invincible": ["무적", "무적"],
+	"radiance": ["광채", "광채"],
+	"die": ["주사위", "주사위"],
+	"defense": ["방어", ""],
+	"damage": ["피해", ""],
+}
+static var _marker_pattern: RegEx
 
 
-static func tooltip_sections(card: Dictionary) -> Array[Dictionary]:
-	var description := str(card.get("description", ""))
-	var effect := str(card.get("effect", ""))
+static func marked_spans(source: String) -> Array[Dictionary]:
+	if _marker_pattern == null:
+		_marker_pattern = RegEx.create_from_string("\\{([a-z_]+)\\}")
+	var spans: Array[Dictionary] = []
+	for matched in _marker_pattern.search_all(source):
+		var marker: Array = MARKERS.get(matched.get_string(1), [])
+		if marker.is_empty():
+			continue
+		var label: String = marker[0]
+		if source.substr(matched.get_end(), label.length()) != label:
+			continue
+		spans.append({"start": matched.get_start(), "end": matched.get_end() + label.length(),
+			"label": label, "title": marker[1]})
+	return spans
+
+
+static func plain_text(source: String) -> String:
+	var output := ""
+	var offset := 0
+	for span in marked_spans(source):
+		output += source.substr(offset, int(span.start) - offset) + str(span.label)
+		offset = int(span.end)
+	return output + source.substr(offset)
+
+
+static func tooltip_sections(card: Dictionary, display_description: String = "") -> Array[Dictionary]:
+	var description := str(card.get("description", "")) if display_description.is_empty() else display_description
 	var keywords: Array[String] = []
-	if bool(card.get("rule", false)) or description.contains("룰."):
+	# Intrinsic properties also explain cards whose source omits the printed marker.
+	if str(card.get("rarity", "")) == "permanent":
+		_add_keyword(keywords, "영구 소멸")
+	if bool(card.get("rule", false)):
 		_add_keyword(keywords, "룰")
-	if (bool(card.get("exhaust", false)) or effect == "obsidian_dagger") \
-			and not bool(card.get("rule", false)):
+	elif bool(card.get("exhaust", false)) or str(card.get("effect", "")) == "obsidian_dagger":
 		_add_keyword(keywords, "소멸")
-	if bool(card.get("token", false)) or effect in ["soil", "wish", "dice_serendipity"]:
+	if bool(card.get("token", false)):
 		_add_keyword(keywords, "토큰")
-	if bool(card.get("retain", false)) or CardStickers.has_sticker(card, "bookmark"):
+	if bool(card.get("retain", false)):
 		_add_keyword(keywords, "보존")
-	if description.contains("에너지"):
-		_add_keyword(keywords, "에너지")
-	if effect in ["obsidian_dagger", "odin_spear"] \
-			or description.contains("재련") or card.has("forge_cost") or card.has("forge_costs") \
-			or card.has("forge_target_name") or bool(card.get("forge_any", false)):
-		_add_keyword(keywords, "재련")
-	if not CardUse.is_playable(card) or description.contains("사용 불가") \
-			or (not bool(card.get("forged", false)) \
-			and str(card.get("forge_target_name", "")) == "사용 불가 카드"):
+	if not CardUse.is_playable(card):
 		_add_keyword(keywords, "사용 불가")
-	if description.contains("★") or effect in ["grimoire", "meteor", "supernova", "osiris_sun"]:
-		_add_keyword(keywords, "★")
-	if card.has("discard_cost") or description.contains("버리기"):
+	if card.has("discard_cost"):
 		_add_keyword(keywords, "버리기 X")
-	if description.contains("힘"):
-		_add_keyword(keywords, "힘 X")
-	if description.contains("강인함"):
-		_add_keyword(keywords, "강인함 X")
-	if description.contains("마법 저항"):
-		_add_keyword(keywords, "마법 저항 X")
-	for status_keyword in ["취약", "약화", "부식", "마비", "혼란"]:
-		if description.contains(status_keyword):
-			_add_keyword(keywords, status_keyword)
-	if description.contains("무적"):
-		_add_keyword(keywords, "무적")
-	if description.contains("광채"):
-		_add_keyword(keywords, "광채")
-	if description.contains("주사위"):
-		_add_keyword(keywords, "주사위")
+	for span in marked_spans(description):
+		var title := str(span.title)
+		if DESCRIPTIONS.has(title):
+			_add_keyword(keywords, title)
 
 	var sections: Array[Dictionary] = []
 	for keyword in keywords:
@@ -83,11 +115,8 @@ static func tooltip_sections(card: Dictionary) -> Array[Dictionary]:
 	for sticker_id in CardStickers.card_sticker_ids(card):
 		var sticker: Dictionary = CardStickers.STICKERS.get(sticker_id, {})
 		if not sticker.is_empty():
-			sections.append({
-				"title": str(sticker.get("name", "")),
-				"description": str(sticker.get("description", "")),
-				"kind": "sticker",
-			})
+			sections.append({"title": str(sticker.get("name", "")),
+				"description": str(sticker.get("description", "")), "kind": "sticker"})
 	return sections
 
 

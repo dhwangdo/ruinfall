@@ -23,13 +23,12 @@ const MAP_TILE_SIZE_MIN := 8.0
 const MAP_TILE_SIZE_DEBUG_MIN := 5.5 # Allows inspecting an entire 212x47 region at 60 FPS in debug mode.
 const DEBUG_FAST_TILE_SIZE_THRESHOLD := 14.0
 const MAP_TILE_SIZE_MAX := 170.0
-const MAP_TILE_SIZE_STEP := 5.44 # 136px web tile × 0.04 zoom step (also referenced by map_minimap.gd)
+const MAP_TILE_SIZE_STEP := 5.44 # 136px web tile × 0.04 zoom step
 const MAP_ZOOM_FACTOR_PER_STEP := 1.10
 const MAP_WHEEL_ZOOM_SENSITIVITY := 2.2
 const ICON_MIN_TERRAIN_SIZE := 44.0 # 44 * 0.72 = ~31.7px visible art (balanced with sticker/deck/enemy)
 const ICON_MIN_TINKERER_STICKER_SIZE := 32.0
 const TINKERER_BACKING_MIN_TILE_SIZE := 46.0
-const ICON_MIN_VAULT_TILE := 42.0
 const ICON_MIN_DECK_SIZE := 35.0
 const ICON_MIN_ENEMY_SIZE := 34.0
 const ICON_MIN_ENEMY_GROUP_SIZE := 28.0
@@ -62,10 +61,7 @@ signal deck_preview_requested(position: Vector2i, anchor_global_rect: Rect2)
 signal deck_preview_clear_requested
 signal floor_card_hover_requested(anchor_global_rect: Rect2, card: Dictionary)
 signal floor_card_hover_clear_requested
-signal gate_hover_requested(anchor_global_rect: Rect2, gate: Dictionary)
-signal gate_hover_clear_requested
 
-const VAULT_COLOR := DeckIconArt.DECK_COLOR
 
 var map_data: Dictionary = {}
 var debug_mode := false
@@ -119,7 +115,6 @@ var _ignore_touch_mouse_release := false
 var _last_ping_arrow_click_msec := 0
 var _hovered_deck_position := Vector2i(-1, -1)
 var _hovered_floor_card_position := Vector2i(-1, -1)
-var _hovered_gate_position := Vector2i(-1, -1)
 var _hovered_nonmodal_tile := Vector2i(-1, -1)
 var _cursor_local_pos := Vector2(-1.0, -1.0)
 var _cursor_hint_kind := ""
@@ -143,7 +138,6 @@ var _enemy_sprite_draws: Array[Dictionary] = []
 var _enemy_backdrop_draws: Array[Dictionary] = []
 var _enemy_badge_draws: Array[Dictionary] = []
 var _enemy_floor_draws: Array[Dictionary] = []
-var _vault_icon_draws: Array[Dictionary] = []
 var _terrain_icon_draws: Array[Dictionary] = []
 var _tinkerer_icon_draws: Array[Dictionary] = []
 var _gate_icon_draws: Array[Dictionary] = []
@@ -155,7 +149,6 @@ var _deck_hover_targets: Array[Dictionary] = []
 var _player_sprite_draw: Dictionary = {}
 var _terrain_sprite_layer: Node2D
 var _enemy_sprite_layer: Node2D
-var _future_vault_layer: Node2D
 var _void_tile_layer: Node2D
 var _void_tile_draws: Array[Dictionary] = []
 var _void_draw_bg := true
@@ -192,7 +185,6 @@ static var _debug_terrain_image: Image
 static var _debug_terrain_texture: ImageTexture
 static var _debug_terrain_seed := -1
 static var _debug_terrain_regions_mask := 0
-static var _debug_terrain_vault_count := -1
 static var _topo_cache_sig: Array = []
 static var _topo_bucketed_walkable: Array = []
 static var _topo_bucketed_chasms: Array = []
@@ -269,11 +261,6 @@ func _ready() -> void:
 	_debug_terrain_layer.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_debug_terrain_layer.draw.connect(_draw_debug_terrain_fast)
 	add_child(_debug_terrain_layer)
-	_future_vault_layer = Node2D.new()
-	_future_vault_layer.name = "FutureVaultBackgrounds"
-	_future_vault_layer.material = DeckIconArt.future_material()
-	_future_vault_layer.draw.connect(_draw_future_vault_backgrounds)
-	add_child(_future_vault_layer)
 	_preview_card_layer = Node2D.new()
 	_preview_card_layer.name = "MapPreviewCards"
 	_preview_card_layer.draw.connect(_draw_preview_cards)
@@ -524,9 +511,6 @@ func set_ping(position: Vector2i, label: String) -> void:
 
 
 func _draw() -> void:
-	_vault_icon_draws.clear()
-	if is_instance_valid(_future_vault_layer):
-		_future_vault_layer.queue_redraw()
 	_terrain_icon_draws.clear()
 	_tinkerer_icon_draws.clear()
 	_gate_icon_draws.clear()
@@ -1788,12 +1772,10 @@ func _ensure_debug_terrain_texture() -> void:
 	for r in range(MapRules.REGION_COUNT):
 		if gen_regions.is_empty() or bool(gen_regions.get(r, false)):
 			mask |= (1 << r)
-	var opened_count := (map_data.get("opened_deck_vaults", {}) as Dictionary).size()
 	var width := MapRules.WIDTH
 	var total_h := MapRules.HEIGHT + MapRules.ROCK_BARRIER_HEIGHT
 	var full_rebuild := _debug_terrain_image == null \
 		or _debug_terrain_seed != cur_seed \
-		or _debug_terrain_vault_count != opened_count \
 		or (_debug_terrain_regions_mask & ~mask) != 0
 	var dirty_mask := mask if full_rebuild else (mask & ~_debug_terrain_regions_mask)
 	if not full_rebuild and dirty_mask == 0:
@@ -1971,7 +1953,6 @@ func _ensure_debug_terrain_texture() -> void:
 		_debug_terrain_texture.update(_debug_terrain_image)
 	_debug_terrain_seed = cur_seed
 	_debug_terrain_regions_mask = mask
-	_debug_terrain_vault_count = opened_count
 
 
 func _draw_debug_terrain_fast() -> void:
@@ -2301,13 +2282,6 @@ func _draw_rounded_backdrop(canvas: CanvasItem, rect: Rect2, radius: float,
 		canvas.draw_polyline(closed, border, border_width, true)
 
 
-func _draw_vault_symbol(rect: Rect2, position: Vector2i, future: bool = false) -> void:
-	var eff_tile := maxf(tile_size, ICON_MIN_VAULT_TILE)
-	var visual_rect := _centered_square(rect, eff_tile) if tile_size < eff_tile else rect
-	_vault_icon_draws.append({"rect": visual_rect, "tile_rect": rect, "future": future})
-	_deck_hover_targets.append({"position": position, "rect": rect.merge(visual_rect)})
-
-
 func _draw_room_badge(rect: Rect2, label: String) -> void:
 	TileAppearance.draw_room_badge(self, rect, tile_size, label, get_theme_default_font())
 
@@ -2375,12 +2349,6 @@ func _draw_enemy_overlays(visible_enemies: Dictionary, remembered_enemies: Dicti
 		_enemy_sprite_layer.queue_redraw()
 
 
-func _draw_future_vault_backgrounds() -> void:
-	for item in _vault_icon_draws:
-		if item.future:
-			DeckIconArt.draw_future_background(_future_vault_layer, (item.get("tile_rect", item.rect) as Rect2).grow(-1.0))
-
-
 func _draw_terrain_sprites() -> void:
 	for rect in _blue_deck_icon_draws:
 		_terrain_sprite_layer.draw_texture_rect(DeckIconArt.RARE, rect, false)
@@ -2397,8 +2365,6 @@ func _draw_terrain_sprites() -> void:
 		var draw_backing := tile_size >= TINKERER_BACKING_MIN_TILE_SIZE
 		var min_sticker := ICON_MIN_TINKERER_STICKER_SIZE if not draw_backing else minf(ICON_MIN_TINKERER_STICKER_SIZE, tile_size * 0.78)
 		TileAppearance.draw_tinkerer_sticker(_terrain_sprite_layer, cell_rect, tile_size, item.position, map_seed, draw_backing, min_sticker)
-	for item in _vault_icon_draws:
-		TileAppearance.draw_vault_symbol(_terrain_sprite_layer, item.rect, maxf(tile_size, ICON_MIN_VAULT_TILE), VAULT_COLOR, item.future)
 	for item in _gate_icon_draws:
 		TileAppearance.draw_sealed_gate(_terrain_sprite_layer, item.rect, bool(item.visible))
 	if not _player_sprite_draw.is_empty():
@@ -2912,17 +2878,11 @@ func _snapped_cell_rect(position: Vector2i) -> Rect2:
 func _update_deck_hover(point: Vector2) -> void:
 	var position := _world_position(point)
 	var is_seen := MapRules.is_cell_seen_for_display(map_data, position, debug_mode)
-	var room_key := "%d,%d" % [position.x, position.y]
-	var opened_vaults: Dictionary = map_data.get("opened_deck_vaults", {})
 	var has_floor_deck := floor_deck_positions.has(position)
-	var has_unopened_vault := MapRules.room_type_at(map_data, position) == "deckVault" \
-		and not bool(opened_vaults.get(room_key, false))
 	var anchor_rect := _cell_rect(position)
 	if has_floor_deck:
 		anchor_rect = anchor_rect.merge(_deck_visual_rect(anchor_rect))
-	elif has_unopened_vault and tile_size < ICON_MIN_VAULT_TILE:
-		anchor_rect = anchor_rect.merge(_centered_square(anchor_rect, ICON_MIN_VAULT_TILE))
-	if not is_seen or (not has_floor_deck and not has_unopened_vault):
+	if not is_seen or (not has_floor_deck):
 		var best_dist := INF
 		var matched := false
 		for target in _deck_hover_targets:
@@ -2930,11 +2890,7 @@ func _update_deck_hover(point: Vector2) -> void:
 			if not target_rect.has_point(point):
 				continue
 			var target_pos: Vector2i = target.position
-			var target_key := "%d,%d" % [target_pos.x, target_pos.y]
-			var target_has_deck := floor_deck_positions.has(target_pos)
-			var target_has_vault := MapRules.room_type_at(map_data, target_pos) == "deckVault" \
-				and not bool(opened_vaults.get(target_key, false))
-			if not target_has_deck and not target_has_vault:
+			if not floor_deck_positions.has(target_pos):
 				continue
 			var dist := point.distance_squared_to(target_rect.get_center())
 			if dist < best_dist:
@@ -2965,26 +2921,17 @@ func _update_deck_hover(point: Vector2) -> void:
 			if overlay_dirty and is_instance_valid(_overlay_layer):
 				_overlay_layer.queue_redraw()
 
-			if is_seen and MapRules.is_closed_gate_tile(map_data, position):
-				_clear_floor_card_hover()
-				if _hovered_gate_position != position:
-					_hovered_gate_position = position
-					var gate_global_rect: Rect2 = get_global_transform_with_canvas() * _cell_rect(position)
-					gate_hover_requested.emit(gate_global_rect, MapRules.gate_at(map_data, position))
-			elif has_nm_preview_card:
-				_clear_gate_hover()
+			if has_nm_preview_card:
 				if _hovered_floor_card_position != position:
 					_hovered_floor_card_position = position
 					var card_global_rect: Rect2 = get_global_transform_with_canvas() * _cell_rect(position)
 					floor_card_hover_requested.emit(card_global_rect, _nonmodal_preview_cards[position])
 			elif is_seen and floor_card_positions.has(position):
-				_clear_gate_hover()
 				if _hovered_floor_card_position != position:
 					_hovered_floor_card_position = position
 					var card_global_rect: Rect2 = get_global_transform_with_canvas() * _cell_rect(position)
 					floor_card_hover_requested.emit(card_global_rect, floor_card_positions[position])
 			else:
-				_clear_gate_hover()
 				_clear_floor_card_hover()
 			return
 	mouse_default_cursor_shape = Control.CURSOR_ARROW
@@ -2999,7 +2946,6 @@ func _update_deck_hover(point: Vector2) -> void:
 		deck_overlay_dirty = true
 	if deck_overlay_dirty and is_instance_valid(_overlay_layer):
 		_overlay_layer.queue_redraw()
-	_clear_gate_hover()
 	_clear_floor_card_hover()
 	if not MapRules.has_direct_sight_history(map_data, position):
 		_clear_deck_hover_only()
@@ -3036,13 +2982,6 @@ func _clear_deck_hover_only() -> void:
 	deck_preview_clear_requested.emit()
 
 
-func _clear_gate_hover() -> void:
-	if _hovered_gate_position == Vector2i(-1, -1):
-		return
-	_hovered_gate_position = Vector2i(-1, -1)
-	gate_hover_clear_requested.emit()
-
-
 func _clear_deck_hover() -> void:
 	mouse_default_cursor_shape = Control.CURSOR_ARROW
 	var overlay_dirty := false
@@ -3056,6 +2995,5 @@ func _clear_deck_hover() -> void:
 		overlay_dirty = true
 	if overlay_dirty and is_instance_valid(_overlay_layer):
 		_overlay_layer.queue_redraw()
-	_clear_gate_hover()
 	_clear_floor_card_hover()
 	_clear_deck_hover_only()

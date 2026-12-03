@@ -150,7 +150,7 @@ func _initialize() -> void:
 	after = Rules.play_card(before, 9000)
 	assert(after.player_block == 15)
 
-	assert(Catalog.LEGENDARY_CARDS.size() == 3 and Catalog.LEGENDARY_CARDS[0].effect == "cassiopeia")
+	assert(Catalog.LEGENDARY_CARDS.size() == 2 and Catalog.LEGENDARY_CARDS[0].effect == "leo")
 	for pool in [Catalog.SPECIAL_CARDS, Catalog.RARE_CARDS]:
 		for item in pool:
 			assert(item.effect not in ["star_ark", "mass_deal"])
@@ -160,6 +160,6 @@ func _initialize() -> void:
 			for action in group.enemy.actions:
 				assert(action.get("damage_type", "physical") != "magic")
 	assert(not after.has("player_magic_block"))
-	assert(Text.to_bbcode("방어를 5 얻습니다.").contains("#a65416"))
+	assert(Text.to_bbcode("{defense}방어를 5 얻습니다.").contains("#a65416"))
 	print("PASS: rebalanced effects, Iron Song forge duration, explicit vs cleanup discards, enemy discard, Wish stream, unified defense, retired pools/enemies")
 	quit()

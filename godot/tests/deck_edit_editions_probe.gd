@@ -2,7 +2,7 @@ extends SceneTree
 
 const Editions = preload("res://scripts/deck_editions.gd")
 const Heading = preload("res://scripts/deck_case_heading.gd")
-const CardView = preload("res://scripts/deck_vault_card_view.gd")
+const CardView = preload("res://scripts/deck_card_view.gd")
 
 class Game extends "res://scripts/main.gd":
 	func _ready() -> void:

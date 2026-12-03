@@ -1,6 +1,7 @@
 extends RefCounted
 
 const CardStickers = preload("res://scripts/stickers.gd")
+const CardKeywords = preload("res://scripts/card_keywords.gd")
 const PretendardCardFont = preload("res://assets/fonts/PretendardVariable.woff2")
 
 static var _name_font: FontVariation
@@ -73,6 +74,8 @@ static func compact(
 			header_color = Color("#3976a1")
 		"rare":
 			header_color = Color("#7439a6")
+		"permanent":
+			header_color = Color("#823b2e")
 		"legendary":
 			header_color = Color("#a87924")
 	header_style.bg_color = header_color
@@ -112,7 +115,7 @@ static func compact(
 	card_body.mouse_filter = Control.MOUSE_FILTER_PASS
 	card_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_child(card_body)
-	var description := str(card.get("description", "효과 정보 없음"))
+	var description := CardKeywords.plain_text(str(card.get("description", "효과 정보 없음")))
 	var description_label := Label.new()
 	description_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	description_label.offset_left = 3

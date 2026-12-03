@@ -17,8 +17,7 @@ func _initialize() -> void:
 	var far := player + Vector2i(19, 0)
 	var memory := player + Vector2i(20, 0)
 	var map := {"seen": {player: true, memory: true}, "visible_now": {player: true},
-		"walkable": {player: true, near: true, far: true}, "room_types": {near: "deckVault", far: "deckVault"},
-		"deck_vaults": {"68,68": {"id": "near"}, "69,50": {"id": "far"}},
+		"walkable": {player: true, near: true, far: true}, "room_types": {near: "empty", far: "empty"},
 		"enemy_positions": [near, far], "enemy_states": [{}, {}]}
 	var before := map.duplicate(true)
 	var debug := Rules.display_visibility(map, player, true)
@@ -60,6 +59,6 @@ func _initialize() -> void:
 	assert(Rules.is_cell_seen_for_display(map, far, true))
 	assert(not Rules.is_cell_seen_for_display(map, far, false))
 	assert(not Rules.is_cell_seen_for_display(map, Vector2i(-1, 0), true))
-	assert(Editions.description("legendCassiopeia") == "이 덱은 카시오페이아를 가집니다.")
+	assert(Editions.description("legendLeo") == "이 덱은 레오를 가집니다.")
 	print("PASS: full-map zero-alloc debug vision, wall transparency, bounds/movement, no saved reveal, enemy/preview visibility, concise edition text")
 	quit()

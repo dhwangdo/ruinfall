@@ -1,5 +1,7 @@
 extends RefCounted
 
+const BattleSpeed = preload("res://scripts/battle_animation_speed.gd")
+
 # Present the primitive hit trace; never resolve a card or roll randomness here.
 const HIT_GAP_MS := 220
 const HP_RELEASE_MS := 240
@@ -85,6 +87,7 @@ func _present(game_ref: WeakRef, ticket: int, session: int, action: Dictionary) 
 	if game == null:
 		return
 	var started := Time.get_ticks_msec()
+	var speed := BattleSpeed.multiplier()
 	var events: Array[Dictionary] = []
 	var hits: Array = action["hits"]
 	for index in hits.size():
@@ -106,7 +109,7 @@ func _present(game_ref: WeakRef, ticket: int, session: int, action: Dictionary) 
 		game = _current_game(game_ref, ticket, session)
 		if game == null:
 			return
-		var delay_ms := int(event["at"]) - int(Time.get_ticks_msec() - started)
+		var delay_ms := int(float(event["at"]) / speed) - int(Time.get_ticks_msec() - started)
 		if delay_ms > 0:
 			await game.get_tree().create_timer(float(delay_ms) / 1000.0).timeout
 			game = _current_game(game_ref, ticket, session)

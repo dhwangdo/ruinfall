@@ -1,13 +1,19 @@
 extends RefCounted
 class_name PortTooltipBindings
 
+const CardKeywords = preload("res://scripts/card_keywords.gd")
+
 const BINDING_META := "port_tooltip_binding_installed"
 const KIND_META := "port_tooltip_kind"
 const PAYLOAD_META := "port_tooltip_payload"
 
 
-static func bind_card(control: Control, card: Dictionary) -> void:
-	_bind(control, "keyword", card)
+static func bind_card(control: Control, card: Dictionary, display_description: String = "") -> void:
+	var payload := card
+	if not display_description.is_empty():
+		payload = card.duplicate()
+		payload["tooltip_display_description"] = display_description
+	_bind(control, "keyword", payload)
 
 
 static func bind_effects(control: Control, effects: Array) -> void:
@@ -49,7 +55,7 @@ static func bind_debuff(control: Control, title: String, description: String, ic
 
 static func bind_rule(control: Control, card: Dictionary, icon_id := "rule") -> void:
 	_bind(control, "rule", {"name": str(card.get("name", "룰")),
-		"description": str(card.get("description", "")), "icon_id": icon_id})
+		"description": CardKeywords.plain_text(str(card.get("description", ""))), "icon_id": icon_id})
 
 
 static func bind_enemy(control: Control, title: String, description: String, icon_id := "") -> void:

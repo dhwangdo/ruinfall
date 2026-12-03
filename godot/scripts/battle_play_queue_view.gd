@@ -1,5 +1,7 @@
 extends Control
 
+const BattleSpeed = preload("res://scripts/battle_animation_speed.gd")
+
 const CARD_SIZE := Vector2(149.6, 210.1)
 const STACK_STEP := Vector2(22, 22)
 const ADVANCE_SECONDS := 0.10
@@ -42,7 +44,7 @@ func arrange(order: Array[int], active_id: int) -> void:
 			continue
 		_stop(id)
 		visual.z_index = -index
-		var tween := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		var tween := create_tween().set_speed_scale(BattleSpeed.multiplier()).set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 		tween.tween_property(visual, "position", front + STACK_STEP * index, ADVANCE_SECONDS)
 		tween.tween_property(visual, "rotation", 0.0, ADVANCE_SECONDS)
 		tween.tween_property(visual, "scale", Vector2.ONE, ADVANCE_SECONDS)

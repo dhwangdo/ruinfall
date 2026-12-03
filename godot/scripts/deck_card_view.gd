@@ -1,5 +1,5 @@
 extends RefCounted
-class_name PortDeckVaultCardView
+class_name PortDeckCardView
 
 const CardUse = preload("res://scripts/card_use.gd")
 const CardStickers = preload("res://scripts/stickers.gd")
@@ -9,10 +9,11 @@ const DeckEditions = preload("res://scripts/deck_editions.gd")
 const RARITY_RANK := {
 	"legendary": 0,
 	"rare": 1,
-	"special": 2,
-	"basic": 3,
-	"starter": 4,
-	"status": 5,
+	"permanent": 2,
+	"special": 3,
+	"basic": 4,
+	"starter": 5,
+	"status": 6,
 }
 
 

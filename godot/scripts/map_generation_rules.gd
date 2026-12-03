@@ -63,7 +63,7 @@ static func safe_area_center(seed_value: int, region_index: int, width: int, reg
 static func roll_region_location_counts(seed_value: int, region_index: int) -> Dictionary:
 	var rng := create_rng(seed_value ^ _imul(region_index + 1, 0x127ae39))
 	var floor_decks := 16 + floori(next_random(rng) * 7.0)
-	# The paused shop quotas still consume their draws, matching the browser sequence.
+	# Reserve two draws to preserve existing seeded location counts.
 	next_random(rng)
 	next_random(rng)
 	# Preserve RNG draw order while fixing region portal count to 4.
@@ -76,8 +76,6 @@ static func roll_region_location_counts(seed_value: int, region_index: int) -> D
 		next_random(rng)
 	return {
 		"floorDeckSpawn": floor_decks,
-		"shop": 0,
-		"bloodShop": 0,
 		"portal": portal,
 		"stickerAltar": 1,
 		"tinkerer": 1,
@@ -98,178 +96,6 @@ static func make_blocked_safe_area(width: int, height: int, center: Vector2i) ->
 			if x >= 0 and x < width and y >= 0 and y < height:
 				blocked[y * width + x] = 1
 	return blocked
-
-
-static func place_region_prefabs(
-	seed_value: int,
-	region_number: int,
-	width: int,
-	height: int,
-	blocked: PackedByteArray,
-	start: Vector2i,
-	portals: Array[Vector2i],
-	definitions: Array[Dictionary], budget: RefCounted = null) -> Array[Dictionary]:
-	var random := create_rng(seed_value ^ _imul(region_number, 0x712e4a))
-	var occupied := blocked.duplicate()
-	var boundary_points: Array[Vector2i] = [start]
-	boundary_points.append_array(portals)
-	for point in boundary_points:
-		if budget != null and budget.should_yield():
-			await budget.next_frame()
-			if budget.cancelled:
-				return []
-		for dy in range(-3, 4):
-			for dx in range(-4, 5):
-				var x := point.x + dx
-				var y := point.y + dy
-				if x >= 0 and x < width and y >= 0 and y < height:
-					occupied[y * width + x] = 1
-
-	var pool: Array[Dictionary] = []
-	for definition in definitions:
-		if budget != null and budget.should_yield():
-			await budget.next_frame()
-			if budget.cancelled:
-				return []
-		if int(definition.get("max_per_region", 1)) > 0:
-			pool.append(definition)
-	var counts: Dictionary = {}
-	var placements: Array[Dictionary] = []
-	while placements.size() < 2 and not pool.is_empty():
-		if budget != null and budget.should_yield():
-			await budget.next_frame()
-			if budget.cancelled:
-				return []
-		var total_weight := 0.0
-		for definition in pool:
-			total_weight += float(definition.get("weight", 1.0))
-		var cursor := next_random(random) * total_weight
-		var selected: Dictionary = pool[pool.size() - 1]
-		for definition in pool:
-			cursor -= float(definition.get("weight", 1.0))
-			if cursor < 0.0:
-				selected = definition
-				break
-
-		var placement: Dictionary = {}
-		var grid: Array[String] = []
-		var rotation_options: Array = selected.get("rotations", [0, 90, 180, 270])
-		var padding := int(selected.get("padding", 1))
-		for _attempt in range(128):
-			var rotation: int = rotation_options[floori(next_random(random) * rotation_options.size())]
-			var mirrored := bool(selected.get("mirror", false)) and next_random(random) < 0.5
-			var transformed := _transform_region_prefab(
-				selected["grid"], selected["entrance"], rotation, mirrored
-			)
-			grid = transformed["grid"]
-			var prefab_width := grid[0].length()
-			var prefab_height := grid.size()
-			if width < prefab_width + padding * 2 + 4 or height < prefab_height + padding * 2 + 4:
-				continue
-			var left := padding + 2 + floori(next_random(random) * (width - prefab_width - padding * 2 - 3))
-			var top := padding + 2 + floori(next_random(random) * (height - prefab_height - padding * 2 - 3))
-			var protected_cells: Array[int] = []
-			var collision := false
-			for y in range(top - padding, top + prefab_height + padding):
-				for x in range(left - padding, left + prefab_width + padding):
-					for dy in range(-1, 2):
-						for dx in range(-1, 2):
-							if occupied[(y + dy) * width + x + dx] != 0:
-								collision = true
-					protected_cells.append(y * width + x)
-			if collision:
-				continue
-
-			var floor_cells: Array[int] = []
-			var required_cells: Array[int] = []
-			var exits: Array[int] = []
-			var landmarks: Dictionary = {}
-			for y in range(prefab_height):
-				var row: String = grid[y]
-				for x in range(prefab_width):
-					var value := row.substr(x, 1)
-					var index := (top + y) * width + left + x
-					if value != "#" and value != " ":
-						floor_cells.append(index)
-					if value == "V":
-						landmarks[index] = "floorDeckSpawn"
-						_append_unique_int(required_cells, index)
-			for port in transformed["ports"]:
-				for step in range(padding + 1):
-					var x: int = left + int(port["x"]) + int(port["dx"]) * step
-					var y: int = top + int(port["y"]) + int(port["dy"]) * step
-					var index := y * width + x
-					if not floor_cells.has(index):
-						floor_cells.append(index)
-					_append_unique_int(required_cells, index)
-				var exit_x: int = left + int(port["x"]) + int(port["dx"]) * (padding + 1)
-				var exit_y: int = top + int(port["y"]) + int(port["dy"]) * (padding + 1)
-				var exit_index := exit_y * width + exit_x
-				if exit_x <= 0 or exit_x >= width - 1 or exit_y <= 0 or exit_y >= height - 1 or occupied[exit_index] != 0:
-					collision = true
-				exits.append(exit_index)
-				_append_unique_int(required_cells, exit_index)
-			if collision:
-				continue
-			placement = {
-				"id": str(selected["id"]),
-				"top_left": Vector2i(left, top),
-				"grid": grid,
-				"width": prefab_width,
-				"height": prefab_height,
-				"rotation": rotation,
-				"mirrored": mirrored,
-				"padding": padding,
-				"protected_cells": protected_cells,
-				"floor_cells": floor_cells,
-				"required_cells": required_cells,
-				"exits": exits,
-				"landmarks": landmarks,
-			}
-			for index in protected_cells:
-				occupied[index] = 1
-			break
-		if not placement.is_empty():
-			placements.append(placement)
-			var definition_id := str(selected["id"])
-			counts[definition_id] = int(counts.get(definition_id, 0)) + 1
-		if placement.is_empty() or int(counts.get(str(selected["id"]), 0)) >= int(selected.get("max_per_region", 1)):
-			pool.erase(selected)
-	return placements
-
-
-static func _transform_region_prefab(base_grid: Array, base_entrance: Vector2i, rotation: int, mirrored: bool) -> Dictionary:
-	var grid: Array[String] = []
-	for row in base_grid:
-		grid.append(str(row))
-	var entrance := base_entrance
-	var direction := Vector2i(-1, 0)
-	if mirrored:
-		var mirrored_grid: Array[String] = []
-		for row in grid:
-			var reversed_row := ""
-			for x in range(row.length() - 1, -1, -1):
-				reversed_row += row.substr(x, 1)
-			mirrored_grid.append(reversed_row)
-		grid = mirrored_grid
-		entrance.x = grid[0].length() - 1 - entrance.x
-		direction.x = -direction.x
-	for _quarter_turn in range(int(rotation / 90)):
-		var old_height := grid.size()
-		var old_width := grid[0].length()
-		var rotated_grid: Array[String] = []
-		for new_y in range(old_width):
-			var rotated_row := ""
-			for new_x in range(old_height):
-				rotated_row += grid[old_height - 1 - new_x].substr(new_y, 1)
-			rotated_grid.append(rotated_row)
-		grid = rotated_grid
-		entrance = Vector2i(old_height - 1 - entrance.y, entrance.x)
-		direction = Vector2i(-direction.y, direction.x)
-	return {
-		"grid": grid,
-		"ports": [{"x": entrance.x, "y": entrance.y, "dx": direction.x, "dy": direction.y}],
-	}
 
 
 static func _append_unique_int(values: Array[int], value: int) -> void:
@@ -337,7 +163,7 @@ static func place_region_locations(map_data: Dictionary, counts: Dictionary, see
 				and index != floori(float(width) / 2.0):
 				available.append(index)
 	var result: Dictionary = {}
-	var kinds: Array[String] = ["shop", "bloodShop", "floorDeckSpawn", "wayfinder", "stickerAltar", "tinkerer", "cardTransmuter", "demolitionSite", "timeRoomGate"]
+	var kinds: Array[String] = ["floorDeckSpawn", "wayfinder", "stickerAltar", "tinkerer", "cardTransmuter", "demolitionSite", "timeRoomGate"]
 	for kind in kinds:
 		var count := int(counts.get(kind, 0))
 		if count == 0:
@@ -442,7 +268,7 @@ static func generate_floor(
 	start: Vector2i,
 	portals: Array[Vector2i],
 	blocked: PackedByteArray,
-	prefabs: Array[Dictionary] = [], budget: RefCounted = null) -> Dictionary:
+	budget: RefCounted = null) -> Dictionary:
 	var size := width * height
 	var random := create_rng(seed_value ^ _imul(region_number, 0x45d9f3b))
 	var floor_cells := PackedByteArray()
@@ -458,23 +284,6 @@ static func generate_floor(
 	var nodes: Array[Dictionary] = []
 	var room_candidates: Array[Dictionary] = []
 	var required: Array[int] = []
-	for placement in prefabs:
-		if budget != null and budget.should_yield():
-			await budget.next_frame()
-			if budget.cancelled:
-				return {}
-		for index in placement["protected_cells"]:
-			forbidden[index] = 1
-			protected_cells[index] = 1
-		for index in placement["floor_cells"]:
-			floor_cells[index] = 1
-			fixed_floor[index] = 1
-		for index in placement["required_cells"]:
-			_append_unique_int(required, index)
-		var top_left: Vector2i = placement["top_left"]
-		var center := (top_left.y + floori(float(placement["height"]) / 2.0)) * width \
-			+ top_left.x + floori(float(placement["width"]) / 2.0)
-		nodes.append({"index": center, "exits": placement["exits"], "prefab": true})
 	for boundary_index in range(portals.size() + 1):
 		if budget != null and budget.should_yield():
 			await budget.next_frame()
@@ -551,28 +360,6 @@ static func generate_floor(
 		(await _carve_weighted_corridor(from_index, to_index, width, height, floor_cells, forbidden, costs, budget))
 		if budget != null and budget.cancelled:
 			return {}
-	for node in nodes:
-		if budget != null and budget.should_yield():
-			await budget.next_frame()
-			if budget.cancelled:
-				return {}
-		if not bool(node.get("prefab", false)):
-			continue
-		for exit_index in node["exits"]:
-			var nearest_index := -1
-			var nearest_distance := INF
-			for other in nodes:
-				if bool(other.get("prefab", false)):
-					continue
-				var candidate_distance := float(_squared_distance(int(exit_index), int(other["index"]), width))
-				if candidate_distance < nearest_distance:
-					nearest_distance = candidate_distance
-					nearest_index = int(other["index"])
-			if nearest_index >= 0:
-				(await _carve_weighted_corridor(int(exit_index), nearest_index, width, height, floor_cells, forbidden, costs, budget))
-				if budget != null and budget.cancelled:
-					return {}
-
 	var distance := PackedFloat64Array()
 	distance.resize(size)
 	distance.fill(INF)
@@ -748,14 +535,12 @@ static func _add_layout_node(nodes: Array[Dictionary], room_candidates: Array[Di
 				cells.append(cell)
 	floor_cells[index] = 1
 	room_candidates.append({"center": index, "cells": cells})
-	nodes.append({"index": index, "exits": [index], "prefab": false})
+	nodes.append({"index": index, "exits": [index]})
 
 
 static func _node_positions(nodes: Array[Dictionary], width: int) -> Array[Vector2i]:
 	var result: Array[Vector2i] = []
 	for node in nodes:
-		if bool(node.get("prefab", false)):
-			continue
 		var index: int = node["index"]
 		result.append(Vector2i(index % width, floori(float(index) / width)))
 	return result

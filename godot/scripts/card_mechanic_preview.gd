@@ -5,6 +5,7 @@ class_name PortCardMechanicPreview
 const CardUse = preload("res://scripts/card_use.gd")
 const CardCatalog = preload("res://scripts/card_catalog.gd")
 const CardKeywords = preload("res://scripts/card_keywords.gd")
+const CardDescriptionFormatter = preload("res://scripts/card_description_formatter.gd")
 const CardStickers = preload("res://scripts/stickers.gd")
 const CardVisualScale = preload("res://scripts/card_visual_scale.gd")
 const CardBackTexture = preload("res://assets/card-back-basic.png")
@@ -54,8 +55,8 @@ static func supports(card: Dictionary) -> bool:
 	var effect := str(card.get("effect", ""))
 	if effect == "odin_spear":
 		return false
-	var keywords := CardKeywords.tooltip_text(card)
-	return keywords.contains("재련\n") or keywords.contains("★\n")
+	var keywords := CardKeywords.tooltip_sections(card, CardDescriptionFormatter.format_markup(card))
+	return keywords.any(func(section): return section.title in ["재련", "★"])
 
 
 func configure(card: Dictionary, theme_for_tooltips: Theme, card_builder: Callable = Callable()) -> void:
@@ -65,10 +66,10 @@ func configure(card: Dictionary, theme_for_tooltips: Theme, card_builder: Callab
 	modes.clear()
 	var effect := str(source_card.get("effect", ""))
 	if effect != "odin_spear":
-		var keywords := CardKeywords.tooltip_text(source_card)
-		if keywords.contains("재련\n"):
+		var keywords := CardKeywords.tooltip_sections(source_card, CardDescriptionFormatter.format_markup(source_card))
+		if keywords.any(func(section): return section.title == "재련"):
 			modes.append("forge")
-		if keywords.contains("★\n"):
+		if keywords.any(func(section): return section.title == "★"):
 			modes.append("star")
 
 
@@ -444,9 +445,9 @@ func _sample_pile_card(index: int, mode: String = "") -> Dictionary:
 		if index == 0:
 			target_effect = "defend"
 		elif index == 1:
-			target_name = "잽"
+			target_name = CardCatalog.RULER_COMPASS_NAME
 		else:
-			target_name = "기회 포착"
+			target_name = CardCatalog.TRAILBLAZING_SLASH_NAME
 	if candidate.is_empty():
 		for cards in [CardCatalog.BASIC_CARDS, CardCatalog.SPECIAL_CARDS,
 				CardCatalog.RARE_CARDS, CardCatalog.LEGENDARY_CARDS]:

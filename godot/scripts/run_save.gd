@@ -3,6 +3,9 @@ class_name PortRunSave
 
 const MapRules = preload("res://scripts/map_rules.gd")
 const PlayerTileArt = preload("res://scripts/player_tile_art.gd")
+const CardCatalog = preload("res://scripts/card_catalog.gd")
+const CardStickers = preload("res://scripts/stickers.gd")
+const PLAYER_MAX_HP := 60
 
 
 static func read_saved_run(save_path: String) -> Dictionary:
@@ -20,6 +23,9 @@ static func read_saved_run(save_path: String) -> Dictionary:
 
 
 static func normalize_loaded_run(run_state: Dictionary, random_player_name: Callable) -> void:
+	run_state.erase("rare_card_drop_chance") # Retired ordinary battle drop setting.
+	run_state["max_hp"] = PLAYER_MAX_HP
+	run_state["player_hp"] = clampi(int(run_state.get("player_hp", PLAYER_MAX_HP)), 0, PLAYER_MAX_HP)
 	if not run_state.has("player_name") or str(run_state.get("player_name", "")).strip_edges().is_empty():
 		run_state["player_name"] = str(random_player_name.call())
 	if not run_state.has("player_avatar") or str(run_state.get("player_avatar", "")).strip_edges().is_empty():
@@ -30,10 +36,10 @@ static func normalize_loaded_run(run_state: Dictionary, random_player_name: Call
 		"map_turn": 0,
 		"sticker_service_uses": {},
 		"region_battle_wins": 0,
+		"leap_of_faith_uses_by_region": {},
 		"gate_next_battle_debuffs": 0,
 		"gate_next_battle_enemy_strength": 0,
 		"gate_vision_penalty": 0,
-		"rare_card_drop_chance": 0.05,
 		"inventory_cards": [],
 		"inventory_consumables": [],
 		"next_consumable_id": 1,
@@ -45,7 +51,7 @@ static func normalize_loaded_run(run_state: Dictionary, random_player_name: Call
 		if not run_state.has(key):
 			run_state[key] = defaults[key]
 	if not run_state.has("gods_lament_charges"):
-		run_state["gods_lament_charges"] = 0 if (MapRules.is_gateway_tile(run_state["map"], run_state["position"]) or MapRules.region_index_at(run_state["position"]) == 0) else 2
+		run_state["gods_lament_charges"] = 0 if (MapRules.is_gateway_tile(run_state["map"], run_state["position"]) or MapRules.region_index_at(run_state["position"]) <= 1) else 2
 	if not run_state.has("owned_decks") or typeof(run_state["owned_decks"]) != TYPE_ARRAY:
 		run_state["active_deck_id"] = "starter"
 		run_state["owned_decks"] = [{"id": "starter", "name": "시작 덱", "capacity": 20,
@@ -69,6 +75,7 @@ static func normalize_loaded_run(run_state: Dictionary, random_player_name: Call
 		if str(deck.get("id", "")) in ["starter", "starter_b"]:
 			deck["rare_slot_capacity"] = 0
 	deduplicate_deck_ids(run_state)
+	_update_saved_cards(run_state)
 	var highest_id := highest_saved_card_id(run_state)
 	run_state["next_card_id"] = maxi(int(run_state.get("next_card_id", 1)), highest_id + 1)
 	MapRules.ensure_enemy_states(run_state["map"], run_state.get("defeated_enemies", []))
@@ -78,13 +85,21 @@ static func normalize_loaded_run(run_state: Dictionary, random_player_name: Call
 
 static func deduplicate_deck_ids(run_state: Dictionary) -> void:
 	var seen_ids: Dictionary = {}
+	for deck in _saved_decks(run_state, true):
+		_assign_unique_deck_id(deck, seen_ids)
+
+
+static func _saved_decks(run_state: Dictionary, include_pregenerated: bool) -> Array[Dictionary]:
+	var decks: Array[Dictionary] = []
 	for deck in run_state.get("owned_decks", []):
 		if typeof(deck) == TYPE_DICTIONARY:
-			_assign_unique_deck_id(deck, seen_ids)
+			decks.append(deck)
 	for drop_key in ["floor_deck_drops", "overworld_floor_deck_drops", "time_room_floor_deck_drops"]:
 		for drop in run_state.get(drop_key, []):
 			if typeof(drop) == TYPE_DICTIONARY and typeof(drop.get("deck", null)) == TYPE_DICTIONARY:
-				_assign_unique_deck_id(drop["deck"], seen_ids)
+				decks.append(drop["deck"])
+	if not include_pregenerated:
+		return decks
 	for map_key in ["map", "overworld_map"]:
 		var saved_map: Variant = run_state.get(map_key, null)
 		if typeof(saved_map) == TYPE_DICTIONARY:
@@ -92,7 +107,8 @@ static func deduplicate_deck_ids(run_state: Dictionary) -> void:
 			if typeof(pregen) == TYPE_DICTIONARY:
 				for deck in (pregen as Dictionary).values():
 					if typeof(deck) == TYPE_DICTIONARY:
-						_assign_unique_deck_id(deck, seen_ids)
+						decks.append(deck)
+	return decks
 
 
 static func _assign_unique_deck_id(deck: Dictionary, seen_ids: Dictionary) -> void:
@@ -112,27 +128,103 @@ static func _assign_unique_deck_id(deck: Dictionary, seen_ids: Dictionary) -> vo
 	seen_ids[candidate] = true
 
 
-static func highest_saved_card_id(saved: Dictionary) -> int:
+static func _saved_card_arrays(saved: Dictionary, include_pregenerated: bool) -> Array:
 	var card_arrays: Array = [saved.get("deck", []), saved.get("inventory_cards", [])]
-	for owned_deck in saved.get("owned_decks", []):
-		if typeof(owned_deck) == TYPE_DICTIONARY:
-			card_arrays.append(owned_deck.get("cards", []))
+	for deck in _saved_decks(saved, include_pregenerated):
+		card_arrays.append(deck.get("cards", []))
 	for card_key in ["floor_cards", "overworld_floor_cards", "time_room_floor_cards"]:
 		for drop in saved.get(card_key, []):
 			if typeof(drop) == TYPE_DICTIONARY:
 				card_arrays.append([drop.get("card", {})])
-	for deck_key in ["floor_deck_drops", "overworld_floor_deck_drops", "time_room_floor_deck_drops"]:
-		for drop in saved.get(deck_key, []):
-			if typeof(drop) == TYPE_DICTIONARY:
-				var dropped_deck: Dictionary = drop.get("deck", {})
-				card_arrays.append(dropped_deck.get("cards", []))
-	var saved_map: Dictionary = saved.get("map", {})
-	var vaults: Dictionary = saved_map.get("deck_vaults", {})
-	for vault in vaults.values():
-		if typeof(vault) == TYPE_DICTIONARY:
-			card_arrays.append(vault.get("cards", []))
+	return card_arrays
+
+
+static func _update_saved_cards(saved: Dictionary) -> void:
+	var descriptions := {}
+	var rebalanced_basics := {}
+	for blueprint in CardCatalog.BASIC_CARDS:
+		if blueprint["name"] in ["몸 사리기", CardCatalog.RULER_COMPASS_NAME, "돌진", "별의 장막"]:
+			rebalanced_basics[blueprint["name"]] = blueprint
+	for pool in [CardCatalog.BASIC_CARDS, CardCatalog.LEGACY_SPECIAL_CARDS, CardCatalog.SPECIAL_CARDS,
+			CardCatalog.RARE_CARDS, CardCatalog.LEGENDARY_CARDS]:
+		for blueprint in pool:
+			descriptions[_saved_description_key(blueprint)] = blueprint["description"]
+	for blueprint in CardCatalog.PERMANENT_CARDS:
+		descriptions["permanent|%s" % blueprint["effect"]] = blueprint["description"] + "\n{permanent}영구 소멸."
+	for cards in _saved_card_arrays(saved, true):
+		if not cards is Array:
+			continue
+		for card in cards:
+			if not card is Dictionary:
+				continue
+			# Old permanent blueprints kept this flag on their cards.
+			if str(card.get("rarity", "")) == "permanent" and bool(card.get("comet", false)):
+				card.erase("comet")
+				var stickers := CardStickers.card_sticker_ids(card)
+				stickers.erase("comet")
+				card.erase("sticker")
+				if stickers.is_empty():
+					card.erase("stickers")
+				else:
+					card["stickers"] = stickers
+			if card.get("name") == "길 트는 베기":
+				card["name"] = CardCatalog.TRAILBLAZING_SLASH_NAME
+			if card.get("rarity") == "basic":
+				var name := str(card.get("name", ""))
+				if name == "잽":
+					name = CardCatalog.RULER_COMPASS_NAME
+				if rebalanced_basics.has(name):
+					card.merge(rebalanced_basics[name], true)
+			match card.get("effect"):
+				"solar_fragment":
+					card.merge(CardCatalog.SOLAR_FRAGMENT, true)
+				"blank_contract":
+					card["name"] = CardCatalog.BLANK_CHECK_NAME
+				"recycling":
+					card["rarity"] = "special"
+				"sturdy_stance":
+					card["cost"] = 1
+				"obsidian_dagger":
+					if int(card.get("value", 11)) == 11:
+						card["value"] = 10
+				"dice_echo":
+					card["cost"] = 0
+				"law_research":
+					card["rarity"] = "special"
+					card["cost"] = 1
+			var key := _saved_description_key(card)
+			if descriptions.has(key):
+				card["description"] = descriptions[key]
+
+
+static func _saved_description_key(card: Dictionary) -> String:
+	var effect := str(card.get("effect", ""))
+	if card.get("rarity") == "permanent":
+		return "permanent|%s" % effect
+	return "%s|%s" % [effect, card.get("name", "")]
+
+
+static func consume_permanent_cards(run_state: Dictionary, consumed: Dictionary, previous: Dictionary) -> void:
+	var removed: Dictionary = {}
+	for origin in consumed:
+		if not previous.has(origin):
+			removed[origin] = true
+	if removed.is_empty() or run_state.is_empty():
+		return
+	var keep := func(card):
+		return not removed.has(int(card.get("permanent_origin_id", -1)))
+	run_state["deck"] = run_state.get("deck", []).filter(keep)
+	run_state["inventory_cards"] = run_state.get("inventory_cards", []).filter(keep)
+	for deck in _saved_decks(run_state, false):
+		deck["cards"] = deck.get("cards", []).filter(keep)
+	for key in ["floor_cards", "overworld_floor_cards", "time_room_floor_cards"]:
+		if run_state.has(key):
+			run_state[key] = run_state[key].filter(func(drop): return keep.call(drop.get("card", {})))
+
+
+static func highest_saved_card_id(saved: Dictionary) -> int:
 	var highest_id := 0
-	for card_array in card_arrays:
+	for card_array in _saved_card_arrays(saved, false):
 		if typeof(card_array) != TYPE_ARRAY:
 			continue
 		for card in card_array:

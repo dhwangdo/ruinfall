@@ -1,5 +1,7 @@
 extends RefCounted
 
+const BattleSpeed = preload("res://scripts/battle_animation_speed.gd")
+
 const CardToPlayer = preload("res://scripts/battle_card_to_player.gd")
 const EnemyStrike = preload("res://scripts/battle_enemy_strike.gd")
 const HitPopup = preload("res://scripts/battle_hit_popup.gd")
@@ -180,7 +182,7 @@ func _finish_layer(game, ticket: int, layer: Control, completion: Array[bool]) -
 func _wait(game, ticket: int, seconds: float) -> bool:
 	var presenter = game.battle_draw_presentation
 	if seconds > 0.0:
-		await game.get_tree().create_timer(seconds).timeout
+		await game.get_tree().create_timer(BattleSpeed.seconds(seconds)).timeout
 	return presenter._is_current(game, ticket)
 
 

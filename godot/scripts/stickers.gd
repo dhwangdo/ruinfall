@@ -108,7 +108,7 @@ static func take_pile_cards(pile: Array) -> Array[Dictionary]:
 	return hand
 
 
-static func place_starting_stickers(piles: Array, random: RandomNumberGenerator) -> Dictionary:
+static func place_starting_stickers(piles: Array, random: RandomNumberGenerator, max_file_height: int) -> Dictionary:
 	var placement: Dictionary = {}
 	var cards_by_id: Dictionary = {}
 	for pile in piles:
@@ -143,9 +143,11 @@ static func place_starting_stickers(piles: Array, random: RandomNumberGenerator)
 		for special in special_cards:
 			if str(special["sticker"]) != sticker_id:
 				continue
+			available = available.filter(func(index): return next_piles[index].size() < max_file_height)
 			if available.is_empty():
 				for pile_index in range(next_piles.size()):
-					available.append(pile_index)
+					if next_piles[pile_index].size() < max_file_height:
+						available.append(pile_index)
 			if available.is_empty():
 				next_piles.append([])
 				available.append(next_piles.size() - 1)

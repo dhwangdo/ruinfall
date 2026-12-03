@@ -1,7 +1,7 @@
 extends SceneTree
 
 const Preview = preload("res://scripts/map_deck_preview.gd")
-const View = preload("res://scripts/deck_vault_card_view.gd")
+const View = preload("res://scripts/deck_card_view.gd")
 const Catalog = preload("res://scripts/card_catalog.gd")
 const EmptySlot = preload("res://scripts/deck_editor_empty_slot.gd")
 
@@ -49,7 +49,7 @@ func run() -> void:
 		assert(panel.modulate.a == 1.0)
 		assert(panel.size.x <= minf(620.0, width - 24.0) + 0.1)
 		assert(panel.global_position.x >= 11.9 and panel.get_global_rect().end.x <= width - 11.9)
-		var flow: HFlowContainer = panel.find_child("DeckVaultCards", true, false)
+		var flow: HFlowContainer = panel.find_child("DeckCards", true, false)
 		var rare_slots := 0
 		for child in flow.get_children():
 			if child is EmptySlot:

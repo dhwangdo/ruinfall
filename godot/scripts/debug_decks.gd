@@ -19,6 +19,9 @@ static func create_all_cards_deck(first_id: int) -> Dictionary:
 	for blueprint in _all_card_blueprints():
 		cards.append(CardCatalog._make_card(blueprint, next_card_id))
 		next_card_id += 1
+	for blueprint in CardCatalog.PERMANENT_CARDS:
+		cards.append(CardCatalog._make_permanent_card(blueprint, next_card_id))
+		next_card_id += 1
 	for card in [
 		CardCatalog.create_radiance_card(next_card_id),
 		CardCatalog.create_toxic_slime_card(next_card_id + 1),

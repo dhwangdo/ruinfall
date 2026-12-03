@@ -19,6 +19,7 @@ const REGION_COMPONENT_MAX_TILES := 152
 const PRUNE_MERGE_MAX_TILES := 195
 const MIN_SPLIT_FRAGMENT_TILES := 16
 const LOOSE_CARD_STICKER_CHANCE := 0.10
+const FLOOR_DECK_COUNT_BONUS := 2 # Preserve the existing density allowance independently of retired setpieces.
 const CHOICE_ALTAR_COUNT_PER_REGION := 3
 const CHOICE_ALTAR_RARE_CHANCE := 0.20
 const REGION_LOOSE_CARD_COUNTS := [
@@ -26,6 +27,7 @@ const REGION_LOOSE_CARD_COUNTS := [
 	{"basic": 4, "special": 15, "rare": 3},
 	{"basic": 2, "special": 16, "rare": 4},
 ]
+const REGION_PERMANENT_CARD_TIERS := [[1, 1, 1], [1, 1, 2], [1, 2, 2], [2, 2, 2], [2, 2, 3], [2, 3, 3], [3, 3, 3]]
 const PLAYER_VISION_RADIUS := 6
 const DEBUG_VISION_RADIUS := 18 # Player-centered 37x37 square; walls do not occlude it.
 const ENEMY_PERCEPTION_RANGE := 2
@@ -40,16 +42,6 @@ const MOVE_EIGHT_DIRECTIONS: Array[Vector2i] = [
 const EnemyCatalog = preload("res://scripts/enemy_catalog.gd")
 const MapGenerationRules = preload("res://scripts/map_generation_rules.gd")
 const MapGateRules = preload("res://scripts/map_gate_rules.gd")
-
-const SPIRAL_VAULT := [
-	"#######", "#.....#", "#.###.#", "#.#V#.#",
-	"#.#.#.#", "#...#.#", "#####.#", "......#",
-]
-const PILLAR_VAULT := [
-	"#########", "#.#.#.#.#", "##.#.#.##", "#.#.#.#.#",
-	".#.#V#.##", "#.#.#.#.#", "##.#.#.##", "#.#.#.#.#", "#########",
-]
-
 
 static func create_map(seed_value: int = 0) -> Dictionary:
 	var map_data := create_empty_map(seed_value)
@@ -174,26 +166,14 @@ static func generate_region(map_data: Dictionary, region_index: int, map_seed: i
 	var anchor_portals := MapGenerationRules.place_region_portals(
 		map_seed, content_region, WIDTH, REGION_HEIGHT, safe_area_blocked, int(location_counts["portal"])
 	)
-	var prefab_definitions: Array[Dictionary] = [
-		{"id": "spiral-vault", "grid": SPIRAL_VAULT, "entrance": Vector2i(0, 7), "mirror": true, "padding": 1},
-		{"id": "pillar-vault", "grid": PILLAR_VAULT, "entrance": Vector2i(0, 4), "mirror": true, "padding": 1},
-	]
-	# Preserve the former vault count when disabling setpiece placement.
-	if budget != null:
-		budget.begin_stage("prefabs")
-	var former_prefab_count := (await MapGenerationRules.place_region_prefabs(
-		layout_seed, content_region + 1, WIDTH, REGION_HEIGHT, safe_area_blocked,
-		Vector2i(START.x, 0), anchor_portals, prefab_definitions, budget)).size()
-	if budget != null and budget.cancelled:
-		return
 	if budget != null:
 		budget.begin_stage("floor_layout")
 	var layout := (await MapGenerationRules.generate_floor(
 		layout_seed, content_region + 1, WIDTH, REGION_HEIGHT, Vector2i(START.x, 0), anchor_portals,
-		safe_area_blocked, [], budget))
+		safe_area_blocked, budget))
 	if budget != null and budget.cancelled:
 		return
-	location_counts["floorDeckSpawn"] = roundi(float(int(location_counts["floorDeckSpawn"]) + former_prefab_count) * 1.17)
+	location_counts["floorDeckSpawn"] = roundi(float(int(location_counts["floorDeckSpawn"]) + FLOOR_DECK_COUNT_BONUS) * 1.17)
 	for local_y in range(REGION_HEIGHT):
 		if budget != null and budget.should_yield():
 			await budget.next_frame()
@@ -499,7 +479,7 @@ static func _place_region_enemy_positions(
 			if index >= main_floor.size() or not main_floor[index]:
 				continue
 			region_cells[position] = true
-			if room_types.has(position) and str(room_types[position]) != "vaultInterior":
+			if room_types.has(position):
 				continue
 			if maxi(absi(position.x - safe_start.x), absi(position.y - safe_start.y)) <= ENEMY_START_SAFE_RADIUS:
 				continue
@@ -1524,7 +1504,10 @@ static func _place_post_enemy_features(
 			if budget.cancelled:
 				return {}
 		loose_rarities.append("rare")
-	for _i in range(int(counts_cfg.get("special", 0))):
+	var permanent_tiers: Array = REGION_PERMANENT_CARD_TIERS[clampi(content_region, 0, REGION_PERMANENT_CARD_TIERS.size() - 1)]
+	for tier in permanent_tiers:
+		loose_rarities.append("permanent%d" % tier)
+	for _i in range(int(counts_cfg.get("special", 0)) - permanent_tiers.size()):
 		if budget != null and budget.should_yield():
 			await budget.next_frame()
 			if budget.cancelled:
@@ -1607,6 +1590,7 @@ static func _place_post_enemy_features(
 			"pos": tile,
 			"region": content_region + 1,
 			"rarity": rarity,
+			"permanent_tier": int(rarity.trim_prefix("permanent")) if rarity.begins_with("permanent") else 0,
 			"sticker_chance": LOOSE_CARD_STICKER_CHANCE,
 			"choice_group": "",
 			"altar_tier": "",
@@ -2479,144 +2463,6 @@ static func _is_local_enemy_chokepoint(map_data: Dictionary, position: Vector2i,
 	return false
 
 
-static func _place_region_prefabs(
-	map_data: Dictionary,
-	region_index: int,
-	region_nodes: Array[Vector2i],
-	rng: RandomNumberGenerator,
-	safe_area_blocked: PackedByteArray
-) -> Array[Dictionary]:
-	var start_y := region_index * REGION_STRIDE
-	var definitions: Array[Dictionary] = [
-		{"id": "spiral-vault", "grid": SPIRAL_VAULT, "entrance": Vector2i(0, 7)},
-		{"id": "pillar-vault", "grid": PILLAR_VAULT, "entrance": Vector2i(0, 4)},
-	]
-	for index in range(definitions.size() - 1, 0, -1):
-		var other := rng.randi_range(0, index)
-		var definition = definitions[index]
-		definitions[index] = definitions[other]
-		definitions[other] = definition
-
-	var placements: Array[Dictionary] = []
-	for definition in definitions:
-		var placed := false
-		for _attempt in range(128):
-			var rotation := rng.randi_range(0, 3) * 90
-			var mirrored := rng.randf() < 0.5
-			var transformed := _transform_prefab(definition["grid"], definition["entrance"], rotation, mirrored)
-			var grid: Array = transformed["grid"]
-			var prefab_width := str(grid[0]).length()
-			var prefab_height := grid.size()
-			if WIDTH < prefab_width + 7 or REGION_HEIGHT < prefab_height + 7:
-				continue
-			var top_left := Vector2i(
-				rng.randi_range(3, WIDTH - prefab_width - 3),
-				start_y + rng.randi_range(3, REGION_HEIGHT - prefab_height - 3)
-			)
-			if not _prefab_area_is_clear(map_data, top_left, grid, region_nodes, safe_area_blocked, start_y):
-				continue
-			var placement := {
-				"id": str(definition["id"]),
-				"top_left": top_left,
-				"grid": grid,
-				"entrance": transformed["entrance"],
-				"direction": transformed["direction"],
-			}
-			_place_prefab(map_data, top_left, grid, str(definition["id"]))
-			placements.append(placement)
-			placed = true
-			break
-		if not placed:
-			continue
-	return placements
-
-
-static func _transform_prefab(base_grid: Array, base_entrance: Vector2i, rotation: int, mirrored: bool) -> Dictionary:
-	var grid: Array[String] = []
-	for row in base_grid:
-		grid.append(str(row))
-	var entrance := base_entrance
-	var direction := Vector2i(-1, 0)
-	if mirrored:
-		var mirrored_grid: Array[String] = []
-		for row in grid:
-			var reversed_row := ""
-			for x in range(row.length() - 1, -1, -1):
-				reversed_row += row.substr(x, 1)
-			mirrored_grid.append(reversed_row)
-		grid = mirrored_grid
-		entrance.x = grid[0].length() - 1 - entrance.x
-		direction.x = -direction.x
-
-	for _quarter_turn in range(int(rotation / 90)):
-		var old_height := grid.size()
-		var old_width := grid[0].length()
-		var rotated_grid: Array[String] = []
-		for new_y in range(old_width):
-			var rotated_row := ""
-			for new_x in range(old_height):
-				rotated_row += grid[old_height - 1 - new_x].substr(new_y, 1)
-			rotated_grid.append(rotated_row)
-		grid = rotated_grid
-		entrance = Vector2i(old_height - 1 - entrance.y, entrance.x)
-		direction = Vector2i(-direction.y, direction.x)
-	return {"grid": grid, "entrance": entrance, "direction": direction}
-
-
-static func _prefab_area_is_clear(
-	map_data: Dictionary,
-	top_left: Vector2i,
-	grid: Array,
-	region_nodes: Array[Vector2i],
-	safe_area_blocked: PackedByteArray,
-	start_y: int
-) -> bool:
-	var width := str(grid[0]).length()
-	var height := grid.size()
-	if top_left.x < 3 or top_left.x + width > WIDTH - 3 \
-		or top_left.y < start_y + 3 or top_left.y + height > start_y + REGION_HEIGHT - 3:
-		return false
-	for node in region_nodes:
-		if node.x >= top_left.x - 1 and node.x < top_left.x + width + 1 \
-			and node.y >= top_left.y - 1 and node.y < top_left.y + height + 1:
-			return false
-	var protected_cells: Dictionary = map_data.get("protected_cells", {})
-	for y in range(-1, grid.size() + 1):
-		for x in range(-1, width + 1):
-			var position := top_left + Vector2i(x, y)
-			# Keep the vault footprint and its one-tile padding clear of existing landmarks.
-			var local_y := position.y - start_y
-			if local_y < 0 or local_y >= REGION_HEIGHT or position.x < 0 or position.x >= WIDTH:
-				return false
-			if safe_area_blocked[local_y * WIDTH + position.x] != 0:
-				return false
-			if map_data["room_types"].has(position) or protected_cells.has(position):
-				return false
-	return true
-
-
-static func _place_prefab(map_data: Dictionary, top_left: Vector2i, grid: Array, _prefab_id: String) -> void:
-	var protected_cells: Dictionary = map_data.get("protected_cells", {})
-	for y in range(-1, grid.size() + 1):
-		for x in range(-1, str(grid[0]).length() + 1):
-			protected_cells[top_left + Vector2i(x, y)] = true
-	map_data["protected_cells"] = protected_cells
-	for y in range(grid.size()):
-		var row: String = grid[y]
-		for x in range(row.length()):
-			var position := top_left + Vector2i(x, y)
-			if row.substr(x, 1) == "#":
-				map_data["walkable"].erase(position)
-				map_data["room_types"].erase(position)
-			else:
-				map_data["walkable"][position] = true
-				if row.substr(x, 1) == "V":
-					# Retired prefab format only; normal generation uses floorDeckSpawn.
-					map_data["room_types"][position] = "deckVault"
-				else:
-					map_data["room_types"][position] = "vaultInterior"
-
-
 static func _add_region_gold(map_data: Dictionary, region_index: int, map_seed: int, main_floor: PackedByteArray, budget: RefCounted = null) -> void:
 	var region_point := Vector2i(region_index, 0)
 	var pile_count := 14 + floori(MapGenerationRules.seeded_roll(region_point, map_seed, 7304) * 4.0)
@@ -2795,9 +2641,6 @@ static func create_time_room_map(seed_value: int) -> Dictionary:
 		"safe_portals": {},
 		"gateway_tiles": {},
 		"protected_cells": {},
-		"deck_vaults": {},
-		"opened_deck_vaults": {},
-		"known_deck_vaults": {},
 		"generated_regions": {0: true},
 	}
 	for i in range(TIME_ROOM_LENGTH):
@@ -2988,32 +2831,6 @@ static func display_visibility(map_data: Dictionary, position: Vector2i, debug_m
 			seen[cell] = true
 	# Debug display never permanently reveals distant cells in the saved map.
 	return {"seen": seen, "visible_now": visible}
-
-
-static func remember_visible_vaults(map_data: Dictionary, position: Vector2i, debug_mode: bool = false) -> bool:
-	var known: Dictionary = map_data.get("known_deck_vaults", {})
-	var changed := false
-	var room_types: Dictionary = map_data.get("room_types", {})
-	var visible_now: Dictionary = map_data.get("visible_now", {})
-	for raw_cell in room_types.keys():
-		if not (raw_cell is Vector2i):
-			continue
-		if str(room_types[raw_cell]) != "deckVault":
-			continue
-		var cell: Vector2i = raw_cell
-		if known.has(cell):
-			continue
-		if debug_mode:
-			if absi(cell.x - position.x) > DEBUG_VISION_RADIUS or absi(cell.y - position.y) > DEBUG_VISION_RADIUS:
-				continue
-		elif not visible_now.has(cell):
-			continue
-		if room_type_at(map_data, cell) == "deckVault":
-			known[cell] = true
-			changed = true
-	if changed:
-		map_data["known_deck_vaults"] = known
-	return changed
 
 
 static func reveal_visible(map_data: Dictionary, position: Vector2i, vision_radius: int = PLAYER_VISION_RADIUS) -> void:
@@ -3278,17 +3095,6 @@ static func room_type_at(map_data: Dictionary, position: Vector2i) -> String:
 	if not is_walkable(map_data, position):
 		return "chasm" if is_chasm(map_data, position) else "rock"
 	var room_type := _room_type(map_data, position)
-	if room_type == "deckVault":
-		var room_key := "%d,%d" % [position.x, position.y]
-		if bool(map_data.get("opened_deck_vaults", {}).get(room_key, false)):
-			return "empty"
-	if room_type == "boss":
-		var enemy_positions: Array = map_data.get("enemy_positions", [])
-		var enemy_states: Array = map_data.get("enemy_states", [])
-		for enemy_index in range(enemy_positions.size()):
-			if enemy_positions[enemy_index] == position and enemy_index < enemy_states.size() \
-					and bool(enemy_states[enemy_index].get("defeated", false)):
-				return "empty"
 	return room_type
 
 

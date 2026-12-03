@@ -36,7 +36,8 @@ static func _preview_attack_text(card: Dictionary, source: String, state: Dictio
 		return result.replace("피해를 %d 줍니다." % (base_val * 2), "피해를 %d 줍니다." % bonus_damage)
 	var damage := _damage_per_hit(card, state)
 	if effect == "shield_bash":
-		return source.replace("현재 방어만큼 피해를 줍니다.", "현재 방어만큼 피해를 줍니다. (피해를 %d 줍니다.)" % damage)
+		var damage_label := "{damage}피해" if source.contains("{damage}") else "피해"
+		return source.replace("피해를 줍니다.", "피해를 줍니다. (%s를 %d 줍니다.)" % [damage_label, damage])
 	var pattern := RegEx.new()
 	pattern.compile("피해를\\s*\\d+")
 	return pattern.sub(source, "피해를 %d" % damage, false)

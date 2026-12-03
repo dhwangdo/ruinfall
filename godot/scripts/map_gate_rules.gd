@@ -166,7 +166,7 @@ static func option_display_parts(option: Dictionary, eval: Dictionary = {}) -> D
 			var ename := str(option.get("enemy_name", ""))
 			return {"tag": tag, "before": "", "enemy_name": ename, "sticker_id": "", "after": "%s %d마리 처치" % [ename, int(option.get("threshold", 2))]}
 		"proof_leap_of_faith":
-			return {"tag": tag, "before": "", "terrain_kind": "leapOfFaith", "sticker_id": "", "after": "사용"}
+			return {"tag": tag, "before": "이번 지역에서 ", "terrain_kind": "leapOfFaith", "sticker_id": "", "after": "사용"}
 		"debt_random_debuff":
 			return {"tag": tag, "before": "다음 전투 무작위 디버프 %d" % int(option.get("amount", 2)), "sticker_id": "", "after": ""}
 		"debt_enemy_strength":
@@ -244,7 +244,7 @@ static func requires_card_selection(option: Dictionary) -> bool:
 	return str(option.get("kind", "")).begins_with("inv_")
 
 
-static func evaluate_option(run_state: Dictionary, option: Dictionary) -> Dictionary:
+static func evaluate_option(run_state: Dictionary, option: Dictionary, region_index: int = -1) -> Dictionary:
 	var kind := str(option.get("kind", ""))
 	match kind:
 		"gold":
@@ -323,7 +323,8 @@ static func evaluate_option(run_state: Dictionary, option: Dictionary) -> Dictio
 			var threshold := int(option.get("threshold", 2))
 			return {"ok": kills >= threshold, "status": "%s %d / %d" % [ename, kills, threshold]}
 		"proof_leap_of_faith":
-			var uses := int(run_state.get("leap_of_faith_uses", 0))
+			var uses_by_region: Dictionary = run_state.get("leap_of_faith_uses_by_region", {})
+			var uses := int(uses_by_region.get(region_index, 0)) if region_index >= 0 else 0
 			var threshold := int(option.get("threshold", 1))
 			return {"ok": uses >= threshold, "status": "사용 %d / %d회" % [uses, threshold]}
 		"debt_random_debuff":
@@ -336,8 +337,8 @@ static func evaluate_option(run_state: Dictionary, option: Dictionary) -> Dictio
 	return {"ok": false, "status": ""}
 
 
-static func apply_option(run_state: Dictionary, option: Dictionary, selected_card_id: int = -1) -> bool:
-	var eval := evaluate_option(run_state, option)
+static func apply_option(run_state: Dictionary, option: Dictionary, selected_card_id: int = -1, region_index: int = -1) -> bool:
+	var eval := evaluate_option(run_state, option, region_index)
 	if not bool(eval.get("ok", false)):
 		return false
 	var kind := str(option.get("kind", ""))

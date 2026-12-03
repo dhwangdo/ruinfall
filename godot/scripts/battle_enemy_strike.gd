@@ -1,4 +1,6 @@
 extends Control
+
+const BattleSpeed = preload("res://scripts/battle_animation_speed.gd")
 signal finished(cancelled: bool)
 const DURATION := 0.220
 const BUFF_DURATION := 0.090
@@ -54,7 +56,7 @@ func play() -> void:
     add_child(ghost)
     _make_inert(ghost)
     source.modulate.a = 0.0
-    _tween = create_tween()
+    _tween = create_tween().set_speed_scale(BattleSpeed.multiplier())
     var duration := BUFF_DURATION if motion_kind == "buff" else DURATION
     var points := [Vector3(0, 0, 1), Vector3(0.38, -40, 1), Vector3(1, 0, 1)]
     if motion_kind == "buff":

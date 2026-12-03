@@ -35,7 +35,7 @@ EDITION_TOTAL = sum(EDITION_SCORES)
 PATTERNS = {}
 for bits in product([0, 1], repeat=len(EDITION_IDS)):
     score = sum(b * s for b, s in zip(bits, EDITION_SCORES))
-    bound = sum(bits[EDITION_IDS.index(key)] for key in ["legendCassiopeia", "legendLeo", "legendHorologium"] if key in EDITION_IDS)
+    bound = sum(bits[EDITION_IDS.index(key)] for key in ["legendLeo", "legendHorologium"] if key in EDITION_IDS)
     PATTERNS.setdefault(score, set()).add((bits[EDITION_IDS.index("gambit")], bits[EDITION_IDS.index("fantastic")], bound))
 
 

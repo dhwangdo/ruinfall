@@ -94,6 +94,8 @@ func _run_next(game) -> void:
 		var enemies: Array = game.battle_state.get("enemies", [])
 		var target := int(entry["target"])
 		valid = target >= 0 and target < enemies.size() and int(enemies[target].get("hp", 0)) > 0
+		if valid and str(card.get("effect", "")) == "death_sentence":
+			valid = game.BattleRules.can_execute_enemy(game.battle_state, target)
 	if not valid or not game._can_begin_card_play(card):
 		if valid and not game.BattleRules.can_pay_card_cost(game.battle_state, card):
 			game._flash_energy_shortage()

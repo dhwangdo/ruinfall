@@ -31,8 +31,6 @@ const ROOM_TEXTURES := {
 }
 
 const ROOM_BADGES := {
-	"shop": "상점",
-	"bloodShop": "피의 상점",
 	"extractionShrine": "추출의 성소",
 	"recoveryShrine": "회복의 성소",
 	"vitalityShrine": "건강의 성소",
@@ -97,7 +95,7 @@ static func full_map_fill(position: Vector2i, room_type: String, region_index: i
 			return Color("#121820")
 		"safeArea":
 			return Color("#0d0e10")
-		"safeEntry", "vaultInterior", "empty":
+		"safeEntry", "empty":
 			return _region_tile_color(position, _region_floor_color(region_index))
 		"boss":
 			return _region_floor_color(region_index).darkened(0.06)
@@ -114,7 +112,7 @@ static func full_map_edge(room_type: String) -> Color:
 			return Color("#2c2e34")
 		"boss":
 			return Color("#3a3c42")
-		"empty", "safeEntry", "vaultInterior":
+		"empty", "safeEntry":
 			return Color("#b5b3ac")
 	return Color("#5b5d63")
 
@@ -122,10 +120,6 @@ static func full_map_edge(room_type: String) -> Color:
 static func _region_floor_color(region_index: int) -> Color:
 	var index := region_index if region_index >= 0 and region_index < REGION_FLOOR_COLORS.size() else 0
 	return REGION_FLOOR_COLORS[index]
-
-
-static func draw_vault_symbol(canvas: CanvasItem, rect: Rect2, _tile_size: float, color := Color("#db8a3d"), future: bool = false) -> void:
-	DeckIconArt.draw_vault(canvas, rect, color, future)
 
 
 static func draw_altar(canvas: CanvasItem, rect: Rect2) -> void:
@@ -469,14 +463,12 @@ static func draw_sealed_gate(canvas: CanvasItem, rect: Rect2, visible: bool) -> 
 
 static func minimap_color(room_type: String) -> Color:
 	match room_type:
-		"empty", "safeEntry", "safeArea", "vaultInterior":
+		"empty", "safeEntry", "safeArea":
 			return MINIMAP_FLOOR
 		"rock":
 			return MINIMAP_WALL
 		"chasm":
 			return MINIMAP_CHASM
-		"deckVault":
-			return MINIMAP_VAULT
 		"portal", "safePortal", "timeReturnPortal", "timeRoomGate":
 			return MINIMAP_PORTAL
 		"heal", "partialHeal", "recoveryShrine", "vitalityShrine":

@@ -3,11 +3,8 @@ class_name PortCardDescriptionText
 
 const EMPHASIS_700_FONT := "res://assets/fonts/PretendardVariable700.tres"
 const Colors = preload("res://scripts/keyword_colors.gd")
-const EMPHASIZED_KEYWORDS := [
-	"사용 불가", "사용불가", "마법 저항", "강인함", "에너지", "버리기", "방어",
-	"취약", "약화", "부식", "마비", "혼란", "무적", "광채", "주사위", "소멸", "보존", "토큰", "재련됨", "재련", "룰.", "피해", "힘",
-]
-static var _tokens: RegEx
+const Keywords = preload("res://scripts/card_keywords.gd")
+static var _numbers: RegEx
 
 
 static func _escape(text: String) -> String:
@@ -18,31 +15,23 @@ static func _escape(text: String) -> String:
 
 
 static func to_bbcode(source: String, _context_source: String = "") -> String:
-	if _tokens == null:
-		_tokens = RegEx.new()
-		var patterns: Array[String] = []
-		for keyword in EMPHASIZED_KEYWORDS:
-			patterns.append(keyword.replace(".", "\\."))
-		patterns.append("★")
-		patterns.append("\\d+(?:\\.\\d+)?")
-		_tokens.compile("|".join(patterns))
 	var result := ""
 	var offset := 0
-	# Tokenize the plain source once; never run replacements over generated BBCode tags.
-	for matched in _tokens.search_all(source):
-		result += _escape(source.substr(offset, matched.get_start() - offset))
-		var token := matched.get_string()
+	for span in Keywords.marked_spans(source):
+		result += _emphasize_numbers(source.substr(offset, int(span.start) - offset))
+		var token := str(span.label)
 		var rendered := "[b]%s[/b]" % _escape(token)
-		var is_keyword := token in EMPHASIZED_KEYWORDS or token == "★"
 		if token == "★":
 			rendered = "[font=%s]★[/font]" % EMPHASIS_700_FONT
-		if is_keyword:
-			var color := Colors.color_for(token)
-			if color != "":
-				rendered = "[color=%s]%s[/color]" % [color, rendered]
-		result += rendered
-		offset = matched.get_end()
-	return result + _escape(source.substr(offset))
+		result += "[color=%s]%s[/color]" % [Colors.color_for(token), rendered]
+		offset = int(span.end)
+	return result + _emphasize_numbers(source.substr(offset))
+
+
+static func _emphasize_numbers(source: String) -> String:
+	if _numbers == null:
+		_numbers = RegEx.create_from_string("\\d+(?:\\.\\d+)?")
+	return _numbers.sub(_escape(source), "[b]$0[/b]", true)
 
 
 static func wrap_words(source: String, label: RichTextLabel, max_width: float,

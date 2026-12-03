@@ -1,21 +1,25 @@
 extends Control
 class_name PortMapSettingsPanel
 
+const BattleSpeed = preload("res://scripts/battle_animation_speed.gd")
 const RunShortcuts = preload("res://scripts/run_shortcuts.gd")
+const SECTION_FONT = preload("res://assets/fonts/MaruBuri-Bold.ttf")
 
 signal close_requested
-signal marker_selected(marker_id: String)
 signal battle_deck_check_changed(enabled: bool)
 signal animation_tooltips_changed(enabled: bool)
+signal battle_animation_speed_changed(preset: String)
 
 var battle_deck_check_enabled := true
 var animation_tooltips_enabled := true
+var animation_speed := "normal"
 
 
-func configure(_options: Array, _selected_id: String, battle_check_enabled: bool = true,
-		animation_tooltips: bool = true) -> void:
+func configure(battle_check_enabled: bool = true,
+		animation_tooltips: bool = true, speed_preset: String = "normal") -> void:
 	battle_deck_check_enabled = battle_check_enabled
 	animation_tooltips_enabled = animation_tooltips
+	animation_speed = speed_preset if BattleSpeed.IDS.has(speed_preset) else "normal"
 
 
 func _ready() -> void:
@@ -52,6 +56,7 @@ func _ready() -> void:
 	var title := Label.new()
 	title.text = "설정"
 	title.add_theme_font_size_override("font_size", 22)
+	title.add_theme_color_override("font_color", Color("#EEE8DB"))
 	header.add_child(title)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -90,10 +95,48 @@ func _ready() -> void:
 			animation_tooltips_enabled = enabled
 			animation_tooltips_changed.emit(enabled)
 	))
+	content.add_child(_animation_speed_row())
 	for section in RunShortcuts.sections():
 		content.add_child(_separator())
-		content.add_child(_label(str(section.title), 20, Color("#e8e5dd")))
+		var heading := _label(str(section.title), 20, Color("#E2C58D"))
+		heading.add_theme_font_override("font", SECTION_FONT)
+		content.add_child(heading)
 		content.add_child(_shortcut_grid(section.rows))
+
+
+func _animation_speed_row() -> Control:
+	var row := PanelContainer.new()
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_theme_stylebox_override("panel", _row_style(false))
+	var margin := _margin_container(12, 12, 10, 10)
+	row.add_child(margin)
+	var line := HBoxContainer.new()
+	line.add_theme_constant_override("separation", 12)
+	margin.add_child(line)
+	var copy := VBoxContainer.new()
+	copy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	copy.add_child(_label("전투 연출 속도", 18, Color("#EEE8DB")))
+	var description := _label("카드와 적 행동의 애니메이션 속도를 조절합니다.", 15, Color("#B9B7B2"))
+	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	copy.add_child(description)
+	line.add_child(copy)
+	var selector := OptionButton.new()
+	selector.name = "BattleAnimationSpeed"
+	selector.custom_minimum_size.x = 148
+	selector.add_theme_font_size_override("font_size", 16)
+	selector.add_theme_color_override("font_color", Color("#EEE8DB"))
+	selector.add_theme_stylebox_override("normal", _simple_style(Color("#18191D"), Color("#525159")))
+	selector.add_theme_stylebox_override("hover", _simple_style(Color("#343237"), Color("#C5A365")))
+	selector.add_theme_stylebox_override("pressed", _simple_style(Color("#18191D"), Color("#C5A365")))
+	for label in BattleSpeed.LABELS:
+		selector.add_item(label)
+	selector.select(BattleSpeed.IDS.find(animation_speed))
+	selector.item_selected.connect(func(index: int) -> void:
+		animation_speed = BattleSpeed.IDS[index]
+		battle_animation_speed_changed.emit(animation_speed)
+	)
+	line.add_child(selector)
+	return row
 
 
 func _preference_toggle_row(title_text: String, description_text: String, enabled: bool, changed: Callable) -> Control:
@@ -107,14 +150,18 @@ func _preference_toggle_row(title_text: String, description_text: String, enable
 	margin.add_child(line)
 	var copy := VBoxContainer.new()
 	copy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	copy.add_child(_label(title_text, 18, Color("#e8e5dd")))
-	var description := _label(description_text, 15, Color("#c4c7ba"))
+	copy.add_child(_label(title_text, 18, Color("#EEE8DB")))
+	var description := _label(description_text, 15, Color("#B9B7B2"))
 	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	copy.add_child(description)
 	line.add_child(copy)
 	var toggle := CheckButton.new()
 	toggle.button_pressed = enabled
 	toggle.focus_mode = Control.FOCUS_NONE
+	toggle.add_theme_icon_override("checked", _toggle_icon(true))
+	toggle.add_theme_icon_override("unchecked", _toggle_icon(false))
+	toggle.add_theme_icon_override("checked_mirrored", _toggle_icon(true))
+	toggle.add_theme_icon_override("unchecked_mirrored", _toggle_icon(false))
 	toggle.toggled.connect(changed)
 	line.add_child(toggle)
 	return row
@@ -127,11 +174,11 @@ func _shortcut_grid(rows: Array) -> GridContainer:
 	grid.add_theme_constant_override("h_separation", 12)
 	grid.add_theme_constant_override("v_separation", 10)
 	for shortcut in rows:
-		var key := _label(str(shortcut[0]), 16, Color("#e0bf8f"))
+		var key := _label(str(shortcut[0]), 16, Color("#C5A365"))
 		key.custom_minimum_size.x = 140
 		key.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		grid.add_child(key)
-		var description := _label(str(shortcut[1]), 16, Color("#c6c7bc"))
+		var description := _label(str(shortcut[1]), 16, Color("#B9B7B2"))
 		description.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		grid.add_child(description)
@@ -165,9 +212,9 @@ func _button(text: String, minimum_size: Vector2) -> Button:
 	button.custom_minimum_size = minimum_size
 	button.focus_mode = Control.FOCUS_NONE
 	button.add_theme_font_size_override("font_size", 16)
-	button.add_theme_color_override("font_color", Color("#e8e5dd"))
-	button.add_theme_stylebox_override("normal", _simple_style(Color("#2a2d28"), Color("#6d6b60")))
-	button.add_theme_stylebox_override("hover", _simple_style(Color("#373e33"), Color("#bd955c")))
+	button.add_theme_color_override("font_color", Color("#EEE8DB"))
+	button.add_theme_stylebox_override("normal", _simple_style(Color("#25262C"), Color("#525159")))
+	button.add_theme_stylebox_override("hover", _simple_style(Color("#343237"), Color("#C5A365")))
 	return button
 
 
@@ -191,15 +238,15 @@ func _margin_container(left: int, right: int, top: int, bottom: int) -> MarginCo
 
 func _separator() -> ColorRect:
 	var separator := ColorRect.new()
-	separator.color = Color("#484b40")
+	separator.color = Color("#3E3D44")
 	separator.custom_minimum_size.y = 1
 	separator.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return separator
 
 
 func _row_style(selected: bool) -> StyleBoxFlat:
-	var style := _simple_style(Color("#322d22") if selected else Color("#171b18"),
-		Color("#d58a41") if selected else Color("#494d42"))
+	var style := _simple_style(Color("#373026") if selected else Color("#25262C"),
+		Color("#C5A365") if selected else Color("#3E3D44"))
 	style.content_margin_left = 0
 	style.content_margin_top = 0
 	style.content_margin_right = 0
@@ -208,7 +255,7 @@ func _row_style(selected: bool) -> StyleBoxFlat:
 
 
 func _panel_style() -> StyleBoxFlat:
-	var style := _simple_style(Color("#131613"), Color("#82735a"))
+	var style := _simple_style(Color("#18191D"), Color("#756348"))
 	style.set_corner_radius_all(5)
 	style.content_margin_left = 0
 	style.content_margin_top = 0
@@ -231,3 +278,12 @@ func _simple_style(background: Color, border: Color) -> StyleBoxFlat:
 	style.content_margin_right = 10
 	style.content_margin_bottom = 7
 	return style
+
+
+func _toggle_icon(enabled: bool) -> ImageTexture:
+	var fill := "#C5A365" if enabled else "#3E3D44"
+	var knob := "#18191D" if enabled else "#B9B7B2"
+	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="22"><rect x="1" y="1" width="38" height="20" rx="10" fill="%s"/><circle cx="%s" cy="11" r="7" fill="%s"/></svg>' % [fill, "29" if enabled else "11", knob]
+	var image := Image.new()
+	image.load_svg_from_string(svg)
+	return ImageTexture.create_from_image(image)

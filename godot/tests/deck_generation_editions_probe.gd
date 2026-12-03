@@ -7,6 +7,7 @@ const Editions = preload("res://scripts/deck_editions.gd")
 const Stickers = preload("res://scripts/stickers.gd")
 const Editor = preload("res://scripts/deck_editor_rules.gd")
 const Services = preload("res://scripts/sticker_services.gd")
+const Model = preload("res://scripts/deck_generation_model.gd")
 
 
 func _initialize() -> void:
@@ -20,12 +21,12 @@ func _initialize() -> void:
 			var deck: Dictionary = generated.deck
 			var g: Dictionary = deck.generation
 			assert(g.model == "maxent-v2")
-			assert(g.spent == 12 * g.x + 8 * g.y1 + 6 * g.y2 + 15 * g.z + 5 * g.w)
+			var permanent_points := 0
 			var capacity := 20 + 5 * int(g.x) - (20 if deck.editions.has("gambit") else 0)
 			if deck.editions.has("fantastic"):
 				capacity = floori(capacity * 0.8)
 			assert(deck.capacity == capacity and capacity > 0)
-			var bound := int(deck.editions.has("legendCassiopeia")) + int(deck.editions.has("legendLeo")) + int(deck.editions.has("legendHorologium"))
+			var bound := int(deck.editions.has("legendLeo")) + int(deck.editions.has("legendHorologium"))
 			var royal: bool = deck.editions.has("royal")
 			var single_cards: Array = []
 			for card in deck.cards:
@@ -50,16 +51,21 @@ func _initialize() -> void:
 				rare += 1 if Editor.is_high_rarity(card) else 0
 				var attached_count := Stickers.card_sticker_ids(card).size()
 				assert(attached_count <= 1)
+				if card.rarity == "permanent":
+					permanent_points += Model.PERMANENT_POINTS[int(card.tier) - 1]
+					assert(attached_count == int(bool(card.get("comet", false))))
+					continue
 				if attached_count > 0:
 					assert(card.rarity in ["special", "rare", "legendary"])
 				sticker_count += attached_count
 				if Editor.is_bound(card):
 					bound_count += 1
-					assert(card.effect in ["cassiopeia", "leo", "horologium"] and Services.transmuter_candidates(card).is_empty())
+					assert(card.effect in ["leo", "horologium"] and Services.transmuter_candidates(card).is_empty())
 			assert(generated.next_card_id == id)
 			assert(rare == (capacity if single_card and royal else g.y1 + bound))
 			assert(bound_count == bound)
 			assert(sticker_count == g.w)
+			assert(g.spent == 12 * g.x + 8 * g.y1 + 6 * g.y2 + 15 * g.z + 5 * g.w + permanent_points)
 			var score := 0
 			var seen := {}
 			for edition in deck.editions:

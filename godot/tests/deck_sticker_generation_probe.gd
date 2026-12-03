@@ -12,6 +12,7 @@ func _initialize() -> void:
 		random.seed = 2026120100 + region
 		var total := 0.0
 		var squares := 0.0
+		var ordinary_count := 0
 		for sample in range(N):
 			var deck: Dictionary = Catalog.create_region_deck(region, 100, random).deck
 			var attached := 0
@@ -19,6 +20,9 @@ func _initialize() -> void:
 			for card in deck.cards:
 				var ids := Stickers.card_sticker_ids(card)
 				assert(ids.size() <= 1)
+				if card.rarity == "permanent":
+					assert(ids.size() == int(bool(card.get("comet", false))))
+					continue
 				if card.rarity == "basic":
 					basics += 1
 					assert(ids.is_empty())
@@ -27,12 +31,14 @@ func _initialize() -> void:
 				attached += ids.size()
 			assert(attached == int(deck.generation.w))
 			assert(basics == 0 or basics >= 2)
-			total += attached
-			squares += attached * attached
-		var mean := total / N
-		var variance := (squares - total * total / N) / (N - 1)
+			if not deck.generation.has("permanent_counts"):
+				ordinary_count += 1
+				total += attached
+				squares += attached * attached
+		var mean := total / ordinary_count
+		var variance := (squares - total * total / ordinary_count) / (ordinary_count - 1)
 		var target := 0.25 + region / 4.0
-		assert(absf(mean - target) < 6.0 * sqrt(maxf(0.01, variance) / N))
+		assert(absf(mean - target) < 6.0 * sqrt(maxf(0.01, variance) / ordinary_count))
 		print("region %d: attached stickers %.4f (target %.2f), basic hosts 0" % [region, mean, target])
 	# The restriction belongs to generation, not manual attachment services.
 	var card: Dictionary = Catalog.BASIC_CARDS[0].duplicate(true)

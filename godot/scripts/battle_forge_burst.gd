@@ -1,5 +1,7 @@
 extends Control
 
+const BattleSpeed = preload("res://scripts/battle_animation_speed.gd")
+
 signal finished(cancelled: bool)
 
 const DURATION_SECONDS := 0.7
@@ -79,7 +81,7 @@ func cancel() -> void:
 
 
 func _process(_delta: float) -> void:
-	_elapsed = minf(DURATION_SECONDS, float(Time.get_ticks_usec() - _started_at_usec) / 1000000.0)
+	_elapsed = minf(DURATION_SECONDS, BattleSpeed.advance(float(Time.get_ticks_usec() - _started_at_usec) / 1000000.0))
 	_apply_frame()
 	if _elapsed >= DURATION_SECONDS:
 		_finish(false)

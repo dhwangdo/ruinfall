@@ -1,6 +1,8 @@
 extends Control
 class_name BattleCardFlights
 
+const BattleSpeed = preload("res://scripts/battle_animation_speed.gd")
+
 signal finished(cancelled: bool)
 
 const DRAW_DURATION_MS := 300.0
@@ -113,7 +115,7 @@ func cancel() -> void:
 func _process(delta: float) -> void:
 	if not _running:
 		return
-	_elapsed_ms += delta * 1000.0
+	_elapsed_ms += BattleSpeed.advance(delta) * 1000.0
 	for index in range(_flights.size() - 1, -1, -1):
 		var flight := _flights[index]
 		var local_elapsed := _elapsed_ms - float(flight["delay"])

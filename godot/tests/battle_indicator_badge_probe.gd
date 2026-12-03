@@ -59,7 +59,7 @@ func _initialize() -> void:
 	var rule_image: Image = Badge.ICONS.rule.get_image()
 	assert(rule_image.get_pixel(18, 7).is_equal_approx(Color("#7736a4")), "Rule icon import still contains the old scroll")
 	var radiance := CardCatalog.create_radiance_card(1)
-	for edition in ["roomy", "quickHammer", "gambit", "sunkenLegend", "fantastic", "legendCassiopeia", "freeEdit", "royal"]:
+	for edition in ["roomy", "quickHammer", "gambit", "sunkenLegend", "fantastic", "freeEdit", "royal"]:
 		assert(not Editions.PERSISTENT_BATTLE_IDS.has(edition))
 	for edition in ["firstSolitaire", "sharpLight", "cycle", "metallurgy", "prism", "giant"]:
 		assert(Editions.PERSISTENT_BATTLE_IDS.has(edition))

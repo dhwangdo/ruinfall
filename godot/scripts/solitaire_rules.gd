@@ -1,6 +1,7 @@
 extends RefCounted
 
 const CardStickers = preload("res://scripts/stickers.gd")
+const MAX_FILE_HEIGHT := 7
 
 
 static func file_payload(state: Dictionary, file_index: int, card_index: int) -> Dictionary:
@@ -80,6 +81,8 @@ static func move_error(state: Dictionary, payload: Dictionary, target_file: int)
 	if moving.is_empty():
 		return "카드 위치가 바뀌었습니다. 앞면 카드를 다시 선택하세요."
 	var target: Dictionary = piles[target_file].back() if not piles[target_file].is_empty() else {}
+	if piles[target_file].size() + moving.size() > MAX_FILE_HEIGHT:
+		return "파일에는 카드를 최대 %d장까지 놓을 수 있습니다." % MAX_FILE_HEIGHT
 	var error := placement_error(moving[0], target)
 	if error != "":
 		return error

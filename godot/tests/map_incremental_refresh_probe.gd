@@ -45,9 +45,8 @@ func _run() -> void:
 	game._show_map()
 	await process_frame
 	await process_frame
+	assert_map_actions(game)
 	var view_id := game.active_map_view.get_instance_id()
-	assert(not is_instance_valid(game.active_map_minimap), "Legacy minimap must not be constructed")
-	assert(not is_instance_valid(game.active_map_search_button))
 	assert(not is_instance_valid(game.active_map_wait_button))
 	var selector_id := game.active_map_deck_selector.get_instance_id()
 	game.run_state.player_hp = 42
@@ -83,7 +82,6 @@ func _run() -> void:
 	for frame in 4:
 		await process_frame
 		assert(game.active_map_view.get_instance_id() == view_id)
-		assert(not is_instance_valid(game.active_map_minimap))
 		assert(not is_instance_valid(game.active_map_wait_button))
 		assert(game.active_map_deck_selector.get_instance_id() == selector_id)
 	assert(game.full_builds == 1, "Walking, O start/stop, click travel and waiting must not rebuild the screen")
@@ -96,7 +94,28 @@ func _run() -> void:
 	game.run_state.map.enemy_positions.clear()
 	game._show_map()
 	assert(game.full_builds == 2 and game.active_map_view.get_instance_id() != view_id)
+	assert_map_actions(game)
 	game.queue_free()
 	await process_frame
 	print("PASS: stable map without legacy minimap/search; retired F8 and zoom keys inactive; walking, O, click travel, HUD and battle transitions preserved")
 	quit()
+
+
+func assert_map_actions(game: Game) -> void:
+	var found := {}
+	for control in game.active_map_top_hud.find_children("*", "Button", true, false):
+		if control.text in ["인벤토리", "다시하기", "설정"]:
+			assert(control.is_visible_in_tree() and control.size.x > 0)
+			found[control.text] = control
+	assert(found.size() == 3, "Inventory, restart and settings buttons must remain visible")
+	var inventory_connections: Array = found["인벤토리"].pressed.get_connections()
+	assert(inventory_connections.size() > 0)
+	assert(inventory_connections[0].callable.get_method() == "_show_deck")
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	found["다시하기"].gui_input.emit(press)
+	assert(game.run_reset_hold.held_sources().has("pointer"))
+	press.pressed = false
+	found["다시하기"].gui_input.emit(press)
+	assert(game.run_reset_hold.held_sources().is_empty())

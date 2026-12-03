@@ -18,29 +18,20 @@ func _initialize() -> void:
 		other.id = 103
 		var before := Rules.start_battle([], 70,
 			{"name": "target", "hp": 1000, "max_hp": 1000, "actions": [{"damage": 0}]}, 70)
-		before.hand = [card] # Neither defense requires another hand card as payment.
+		before.hand = [card]
 		before.piles = [[bottom, top], [other]]
 		before.discard = []
 		before.energy = 3
 		var after := Rules.play_card(before, 100)
-		assert(after.energy == 2 and after.hand.is_empty())
-		assert(int(after.get("pending_discard_count", 0)) == 0)
-		assert(not card.has("discard_cost"))
 		var text := Formatter.format(card)
 		if name == "몸 사리기":
-			assert(after.player_block == 8)
-			assert(after.pending_pile_operation == "discardTop")
-			assert(int(after.get("pending_draws", 0)) == 0)
-			assert(text.contains("파일에서 카드를 1장 버립니다.") and not text.contains("버리기 1."))
-			after = Rules.resolve_pile_operation(after, 0)
-			assert(after.piles[0].size() == 1 and after.piles[0][0].id == 101)
-			assert(after.discard.filter(func(c): return c.id == 102).size() == 1)
-			# With one eligible file the existing forced-choice shortcut still applies.
-			before.piles.pop_back()
-			var forced := Rules.play_card(before, 100)
-			assert(forced.pending_pile_operation == "" and forced.piles[0].size() == 1)
-			assert(forced.discard.filter(func(c): return c.id == 102).size() == 1)
+			assert(card.cost == 1 and not card.has("discard_cost"))
+			assert(after.energy == 2 and after.hand.is_empty() and after.player_block == 8)
+			assert(text.contains("방어를 8 얻습니다.") and not text.contains("버리기"))
+			assert(after.piles == before.piles)
 		else:
+			assert(after.energy == 2 and after.hand.is_empty())
+			assert(int(after.get("pending_discard_count", 0)) == 0)
 			assert(after.player_block == 5)
 			assert(after.pending_pile_operation == "" and after.pending_draws == 1)
 			assert(text.contains("카드를 1장 뽑습니다.") and not text.contains("버립니다"))
@@ -55,8 +46,8 @@ func _initialize() -> void:
 	state.energy = 3
 	var stars := int(state.stars)
 	state = Rules.play_card(state, 200)
-	assert(state.energy == 1 and state.player_block == 13 and state.stars == stars + 1)
-	print("PASS: file discard and draw defenses, 13-block star curtain, targeted 7-block/3-damage counter strike, independent strength/agility and previews")
+	assert(state.energy == 2 and state.player_block == 5 and state.stars == stars + 1)
+	print("PASS: vanilla 8-block defense, draw defense, 5-block star curtain, targeted 6-block/3-damage counter strike, independent strength/agility and previews")
 	quit()
 
 
@@ -71,8 +62,8 @@ func _check_counter_strike() -> void:
 		state.strength = 2 if boosted else 0
 		state.agility = 3 if boosted else 0
 		var preview := Formatter.format(card, state, true)
-		assert(preview.contains("방어를 %d" % (10 if boosted else 7)))
+		assert(preview.contains("방어를 %d" % (9 if boosted else 6)))
 		assert(preview.contains("피해를 %d" % (5 if boosted else 3)))
 		var after := Rules.play_card(state, 300)
-		assert(after.energy == 2 and after.player_block == (10 if boosted else 7))
+		assert(after.energy == 2 and after.player_block == (9 if boosted else 6))
 		assert(after.enemies[0].hp == (95 if boosted else 97))

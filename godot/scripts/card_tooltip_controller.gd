@@ -114,7 +114,7 @@ func _sections_for(kind: String, payload: Variant) -> Array[Dictionary]:
 		return sections
 	if kind == "keyword":
 		if payload is Dictionary:
-			var card_sections: Array[Dictionary] = CardKeywords.tooltip_sections(payload)
+			var card_sections := CardKeywords.tooltip_sections(payload, str(payload.get("tooltip_display_description", "")))
 			if not card_sections.is_empty() and payload.has("tooltip_icon_id"):
 				card_sections[0]["icon_id"] = str(payload["tooltip_icon_id"])
 			return card_sections
