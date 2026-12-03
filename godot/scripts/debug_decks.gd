@@ -102,7 +102,7 @@ static func _make_debug_deck(deck_id: String, deck_name: String, cards: Array[Di
 static func _all_card_blueprints() -> Array[Dictionary]:
 	var blueprints: Array[Dictionary] = []
 	var seen := {}
-	for pool in [CardCatalog.BASIC_CARDS, CardCatalog.LEGACY_SPECIAL_CARDS,
+	for pool in [CardCatalog.BASIC_CARDS,
 		CardCatalog.SPECIAL_CARDS,
 		CardCatalog.RARE_CARDS, CardCatalog.LEGENDARY_CARDS]:
 		for blueprint in pool:

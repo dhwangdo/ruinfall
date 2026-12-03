@@ -146,9 +146,10 @@ func _initialize() -> void:
 		if item.name == "과감한 회피":
 			bold_evade = item.duplicate(true)
 	bold_evade.id = 9000
+	before.energy = 0
 	before.hand = [bold_evade, card("strike"), card("strike")]
 	after = Rules.play_card(before, 9000)
-	assert(after.player_block == 15)
+	assert(after.energy == 0 and after.player_block == 15 and after.hand.is_empty())
 
 	assert(Catalog.LEGENDARY_CARDS.size() == 2 and Catalog.LEGENDARY_CARDS[0].effect == "leo")
 	for pool in [Catalog.SPECIAL_CARDS, Catalog.RARE_CARDS]:

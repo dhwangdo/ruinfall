@@ -7,13 +7,12 @@ const TARGET_FROM_STATE := -2
 
 const DEFENSE_EFFECTS := [
 	"defend", "scale_armor", "deflect", "star_guard",
-	"iron_wave", "iron_song", "water_wave", "iron_rampage",
+	"iron_wave", "iron_song", "water_wave",
 	"suppression",
 ]
 const FIXED_DEFENSE_VALUES := {
 	"iron_wave": 5,
 	"water_wave": 5,
-	"iron_rampage": 8,
 }
 
 static var _attack_pattern: RegEx

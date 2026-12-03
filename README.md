@@ -10,19 +10,19 @@ RUINFALL은 덱을 구성해 지도를 탐험하고, 적과 솔리테어 방식�
 
 ## 개발 환경
 
-- Godot 4.7.2 이상에서 `godot/project.godot`을 엽니다.
-- Windows에서는 저장소 루트의 `godot/Run RUINFALL.cmd`로 실행할 수 있습니다.
-- Windows 실행 파일은 `godot/Export Windows.cmd`로 내보냅니다. Godot와 같은 버전의 Windows 내보내기 템플릿이 필요합니다.
+- 배포에 쓰는 Godot 4.7.2에서 [프로젝트](godot/project.godot)를 엽니다.
+- Windows에서는 `godot/Run RUINFALL.cmd`로 실행하고, `godot/Export Windows.cmd`로 실행 파일을 내보낼 수 있습니다.
+- 필요한 도구와 플랫폼별 절차는 [Godot 실행·내보내기 안내](godot/README.md)를 참고하세요.
 
 ## 저장소 안내
 
 - `godot/`에는 현행 게임 코드, 장면, 자산, 웹·Android·Windows 내보내기 설정이 있습니다.
-- `docs/GAME_DESIGN.md`: 현행 게임 규칙
-- `docs/CODE_GUIDE.md`: Godot 코드 구조 안내
-- `docs/HANDOFF.md`: 현재 개발 상태와 작업 시 참고사항
+- [게임 규칙](docs/GAME_DESIGN.md)
+- [Godot 코드 안내](docs/CODE_GUIDE.md)
+- [개발 인수인계](docs/HANDOFF.md)
 
 이전 React/Electron 웹 구현과 포팅 문서는 Git 히스토리(`legacy-web-archive` 태그)에 보존되어 있으며 현재 작업 트리에서는 분리했습니다.
 
 ## 자동 배포
 
-`main`에 push하면 [배포 작업 흐름](.github/workflows/deploy-pages.yml)이 Godot 4.7.2로 같은 커밋의 세 버전을 빌드합니다. 웹판은 GitHub Pages에 배포하고, APK와 EXE는 [GitHub Releases](https://github.com/dhwangdo/ruinfall/releases)에 첨부합니다. 커밋과 push는 별도 요청이 있을 때만 합니다.
+`main`에 push하면 Godot 4.7.2로 같은 커밋의 세 버전을 빌드합니다. 웹판은 GitHub Pages에 배포합니다. 웹 배포와 두 설치 빌드가 성공하면 APK와 EXE를 출시합니다. [배포 작업 흐름](.github/workflows/deploy-pages.yml) · [GitHub Releases](https://github.com/dhwangdo/ruinfall/releases)

@@ -423,7 +423,7 @@ func _show_demolition_site(host: Node) -> void:
 	heading.add_child(close_btn)
 	page.add_child(heading)
 	page.add_child(HSeparator.new())
-	var demo_desc := _label(host, "보유한 덱 하나를 선택하여 카드를 최대 2장까지 바닥으로 추출하고 그 덱을 파괴합니다. (무료 · 1회용 · 에디션 귀속 카드 제외)", 15, host.COLOR_TEXT)
+	var demo_desc := _label(host, "보유한 덱 하나를 선택하여 카드를 최대 2장까지 바닥으로 추출하고 그 덱을 파괴합니다. (%d골드 · 1회용 · 에디션 귀속 카드 제외)" % StickerServices.DEMOLITION_PRICE, 15, host.COLOR_TEXT)
 	demo_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	page.add_child(demo_desc)
 
@@ -515,11 +515,12 @@ func _show_demolition_site(host: Node) -> void:
 	f_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	footer.add_child(f_spacer)
 	var apply_btn: Button = host._button(
-		"덱 파괴 및 %d장 추출 (무료)" % demolition_selected_card_ids.size(),
+		"덱 파괴 및 %d장 추출 (%d골드)" % [demolition_selected_card_ids.size(), StickerServices.DEMOLITION_PRICE],
 		Callable(self, "_apply_demolition_site").bind(host),
 		Vector2(250, 48)
 	)
 	_style_button(apply_btn, 16, 800)
+	apply_btn.disabled = int(run_state.get("gold", 0)) < StickerServices.DEMOLITION_PRICE
 	footer.add_child(apply_btn)
 	page.add_child(footer)
 
@@ -571,6 +572,9 @@ func _on_demolition_card_input(event: InputEvent, host: Node, card: Dictionary) 
 
 func _apply_demolition_site(host: Node) -> void:
 	var run_state: Dictionary = host.run_state
+	var gold := int(run_state.get("gold", 0))
+	if gold < StickerServices.DEMOLITION_PRICE or MapRules.room_type_at(run_state["map"], active_position) != "demolitionSite":
+		return
 	var owned_decks: Array = run_state.get("owned_decks", []).duplicate(true)
 	var active_id := str(run_state.get("active_deck_id", ""))
 	var target_index := -1
@@ -598,6 +602,7 @@ func _apply_demolition_site(host: Node) -> void:
 			run_state["deck"] = owned_decks[0].get("cards", []).duplicate(true)
 	else:
 		host._sync_active_deck()
+	run_state["gold"] = gold - StickerServices.DEMOLITION_PRICE
 	run_state["map"]["room_types"][active_position] = "empty"
 	host._save_run()
 	host._show_map()

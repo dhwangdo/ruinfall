@@ -159,6 +159,12 @@ func _initialize() -> void:
 		],
 	}
 	run_state["floor_deck_drops"] = [{"x": d_deck.x, "y": d_deck.y, "deck": test_deck}]
+	run_state["gold"] = 99
+	var short_funds := NonmodalRules.evaluate_terrain(run_state, d_pos)
+	assert(short_funds.price == 100 and not short_funds.ready)
+	assert(not NonmodalRules.execute_terrain(run_state, d_pos, rng).ok)
+	assert(run_state.gold == 99 and run_state.floor_deck_drops.size() == 1 and run_state.floor_cards.is_empty())
+	run_state["gold"] = 100
 	var ev_d := NonmodalRules.evaluate_terrain(run_state, d_pos)
 	assert(bool(ev_d["ready"]), "Demolition site must be ready")
 	var prev_ex0: Dictionary = (ev_d["slot_preview_cards"] as Dictionary)[d_ex0]
@@ -167,6 +173,7 @@ func _initialize() -> void:
 	assert(str(prev_ex1["name"]) == "강타", "Second preview must be next card '강타', got %s" % str(prev_ex1["name"]))
 	var res_d := NonmodalRules.execute_terrain(run_state, d_pos, rng)
 	assert(bool(res_d["ok"]), "Demolition execution must succeed")
+	assert(run_state.gold == 0 and not NonmodalRules.execute_terrain(run_state, d_pos, rng).ok)
 	assert((run_state["floor_deck_drops"] as Array).is_empty(), "Deck must be destroyed")
 	assert((run_state["floor_cards"] as Array).size() == 2, "2 extracted cards must materialize on floor")
 	assert(str(run_state["map"]["room_types"][d_pos]) == "empty", "Demolition site must be consumed after 1 use")

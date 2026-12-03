@@ -51,32 +51,37 @@ func _initialize() -> void:
 	assert(Editions.SCORES["bigPocket"] == 2 and Editions.NAMES["bigPocket"] == "큰 주머니")
 	assert(Editions.SCORES["arcana"] == 3 and Editions.NAMES["arcana"] == "아르카나")
 
-	# 2. Verify openingRoll starts with 3 dice and dice persist across end_turn
+	# 2. Opening Roll rolls three dice, then discards the lowest.
 	var s := make_state(["openingRoll"])
-	assert(s["dice"].size() == 3, "openingRoll must start with 3 dice")
+	var opening_reference := make_state()
+	DiceRules.gain_dice(opening_reference, 3)
+	DiceRules.discard_lowest(opening_reference)
+	assert(s["dice"].size() == 2 and s["dice"] == opening_reference["dice"])
 	var initial_dice: Array = s["dice"].duplicate()
 	s = Rules.end_turn(s)
 	assert(s["dice"] == initial_dice, "Dice must persist across turns")
 
-	# 3. Capacity 5 default; 6th die discarded without Arcana
+	# 3. Capacity 6 default; the seventh die is discarded without Arcana.
 	s = make_state()
-	s["dice"] = [5, 8, 10, 12, 15]
+	assert(DiceRules.capacity(s) == 6)
+	s["dice"] = [5, 8, 10, 12, 15, 17]
 	var overflow := DiceRules.gain_die(s, 20)
-	assert(not bool(overflow["gained"]) and s["dice"].size() == 5 and not s["dice"].has(20))
+	assert(not bool(overflow["gained"]) and s["dice"].size() == 6 and not s["dice"].has(20))
 
-	# 4. bigPocket increases capacity to 7
+	# 4. Big Pocket raises the capacity to 10.
 	s = make_state(["bigPocket"])
-	assert(DiceRules.capacity(s) == 7)
-	s["dice"] = [2, 4, 6, 8, 10]
+	assert(DiceRules.capacity(s) == 10)
+	s["dice"] = [2, 4, 6, 8, 10, 12, 13, 15, 17]
 	var gained := DiceRules.gain_die(s, 14)
-	assert(bool(gained["gained"]) and s["dice"].size() == 6)
+	assert(bool(gained["gained"]) and s["dice"].size() == 10)
+	assert(not DiceRules.gain_die(s, 20).gained)
 
 	# 5. Arcana drops lowest die when full
 	s = make_state(["arcana"])
-	s["dice"] = [3, 8, 10, 12, 15]
+	s["dice"] = [3, 8, 10, 12, 15, 17]
 	var arc_res := DiceRules.gain_die(s, 14)
 	assert(bool(arc_res["gained"]) and int(arc_res["discarded_lowest"]) == 3)
-	assert(s["dice"].size() == 5 and not s["dice"].has(3) and s["dice"].has(14))
+	assert(s["dice"].size() == 6 and not s["dice"].has(3) and s["dice"].has(14))
 
 	# 6. Ace treats 1 as 20
 	s = make_state(["ace"])
@@ -84,10 +89,10 @@ func _initialize() -> void:
 	assert(DiceRules.effective_value(s, 1) == 20)
 	assert(DiceRules.find_lowest_index(s) == 1)
 	assert(DiceRules.find_highest_index(s) == 0)
-	# Polarize [3, 15] with Ace -> 3 becomes 1 (effective 20!), 15 becomes 17
+	# Polarize [3, 15] with Ace -> 3 becomes 1 (effective 20!), 15 becomes 18
 	s["dice"] = [3, 15]
 	s = play_effect(s, "dice_polarize")
-	assert(s["dice"] == [1, 17] and DiceRules.effective_value(s, s["dice"][0]) == 20)
+	assert(s["dice"] == [1, 18] and DiceRules.effective_value(s, s["dice"][0]) == 20)
 
 	# 7. Lowest qualifying consumption preserves higher dice
 	s = make_state()
@@ -103,7 +108,7 @@ func _initialize() -> void:
 	# 8. 던지기, 보물 주머니, 황동 주사위, 운 시험, 롤 롤 롤, 대담한 일격, 과감한 투척
 	s = make_state()
 	s = play_effect(s, "dice_throw")
-	assert(s["enemies"][0]["hp"] == 490 and s["dice"] == [10])
+	assert(s["enemies"][0]["hp"] == 488 and s["dice"] == [10])
 
 	s = make_state()
 	s = play_effect(s, "dice_treasure_pouch")
@@ -111,7 +116,7 @@ func _initialize() -> void:
 
 	s = make_state()
 	s = play_effect(s, "dice_brass_die")
-	assert(s["player_block"] == 6 and s["dice"] == [12])
+	assert(s["player_block"] == 8 and s["dice"] == [12])
 
 	s = make_state()
 	s["piles"] = [[make_card("strike"), make_card("defend")]]
@@ -134,7 +139,7 @@ func _initialize() -> void:
 	s = Rules.play_card(s, int(toss["id"]))
 	assert(s["dice"].size() == 2 and s["hand"].is_empty())
 
-	# 9. 되치기, 안전책, 서프라이즈, 손금 보기, 굴절 광선, 천운, 기세 꺾기, 파국
+	# 9. 되치기, 안전책, 서프라이즈, 손금 보기, 굴절 광선, 천운, 붕괴 광선, 파국
 	s = make_state()
 	s["dice"] = [6]
 	s["energy"] = 0
@@ -150,10 +155,10 @@ func _initialize() -> void:
 	assert(s["player_block"] == 22)
 
 	s = make_state()
-	s["dice"] = [15]
+	s["dice"] = [12]
 	s["energy"] = 0
-	s = play_effect(s, "dice_lucky_punch") # 서프라이즈: 0코, 7딜, 15+ -> 약화/취약 2
-	assert(s["enemies"][0]["hp"] == 493 and s["enemies"][0]["weak"] == 2 and s["enemies"][0]["vulnerable"] == 2 and s["dice"].is_empty())
+	s = play_effect(s, "dice_lucky_punch")
+	assert(s["enemies"][0]["hp"] == 493 and s["enemies"][0]["weak"] == 1 and s["enemies"][0]["vulnerable"] == 1 and s["dice"].is_empty())
 
 	s = make_state()
 	s["piles"] = [[make_card("strike"), make_card("strike"), make_card("strike"), make_card("strike")]]
@@ -173,12 +178,11 @@ func _initialize() -> void:
 	s = play_effect(s, "dice_godsend")
 	assert(s["energy"] == 2 and int(s["pending_draws"]) == 2 and s["dice"].is_empty())
 
-	# 기세 꺾기: allows negative enemy strength (-4) and does not exhaust
 	s = make_state()
-	s["dice"] = [16]
-	s = play_effect(s, "dice_break_spirit")
-	assert(s["enemies"][0]["weak"] == 1 and s["enemies"][0]["strength"] == -4 and s["dice"].is_empty())
-	assert(s["exhausted"].is_empty(), "기세 꺾기 must not exhaust")
+	s["dice"] = [15]
+	s["energy"] = 0
+	s = play_effect(s, "dice_collapse_ray")
+	assert(s["enemies"][0]["hp"] == 485 and s["enemies"][0]["weak"] == 2 and s["enemies"][0]["vulnerable"] == 2 and s["dice"].is_empty())
 
 	s = make_state()
 	s["dice"] = [18]
@@ -195,8 +199,8 @@ func _initialize() -> void:
 	s = Rules.end_turn(s)
 	assert(bool(s["double_next_attack_damage"]), "Critical persists until next attack")
 	s["energy"] = 99
-	s = play_effect(s, "dice_throw") # base 10 * 2 = 20
-	assert(s["enemies"][0]["hp"] == 480 and not bool(s["double_next_attack_damage"]))
+	s = play_effect(s, "dice_throw") # Base 12 × 2.
+	assert(s["enemies"][0]["hp"] == 476 and not bool(s["double_next_attack_damage"]))
 
 	# 11. 버림수, 융합, 양극화, 황금 주사위, 갬블링, 운명 뒤집기, 수레바퀴, 운명 조작
 	s = make_state()
@@ -228,13 +232,19 @@ func _initialize() -> void:
 	s = make_state()
 	s["dice"] = [2, 15]
 	s = play_effect(s, "dice_flip_fate")
-	assert(s["dice"] == [19, 15] and s["exhausted"].size() == 1)
+	assert(s["dice"] == [19, 15] and s["exhausted"].is_empty())
 
 	s = make_state()
 	s = play_effect(s, "dice_wheel")
 	assert(s["active_rule_cards"].size() == 1)
 	s = Rules.end_turn(s)
-	assert(s["dice"].size() == 1, "수레바퀴 must grant 1 die at turn start")
+	assert(s["dice"].is_empty(), "Wheel does not create dice")
+	s["dice"] = [6, 9]
+	s = Rules.end_turn(s)
+	assert(s["dice"] in [[9, 9], [6, 12]], "Wheel boosts one die by three")
+	s["dice"] = [19]
+	s = Rules.end_turn(s)
+	assert(s["dice"] == [20], "Wheel caps a boosted die at 20")
 
 	s = make_state()
 	s = play_effect(s, "dice_rig_fate")
@@ -242,9 +252,9 @@ func _initialize() -> void:
 
 	# 12. 금과 은, 올인 (1코, 무작위 적), 기연 (0코), 메아리
 	s = make_state()
-	s["dice"] = [5, 6, 7, 8] # 4 dice -> only 1 fits, 20 overflows!
+	s["dice"] = [5, 6, 7, 8, 9] # Five dice leave only one slot free.
 	s = play_effect(s, "dice_gold_and_silver")
-	assert(s["dice"] == [5, 6, 7, 8, 1] and s["exhausted"].size() == 1)
+	assert(s["dice"] == [5, 6, 7, 8, 9, 1] and s["exhausted"].size() == 1)
 	s = make_state()
 	s = play_effect(s, "dice_gold_and_silver")
 	assert(s["dice"] == [1, 20])
@@ -272,14 +282,15 @@ func _initialize() -> void:
 	s["dice"] = [20]
 	s = play_effect(s, "dice_echo")
 	assert(int(s["next_card_echo_triggers"]) == 3 and s["dice"].is_empty() and s["exhausted"].is_empty())
-	s = play_effect(s, "dice_throw") # 10 dmg * 3 = 30 dmg, three 10 dice gained
-	assert(s["enemies"][0]["hp"] == 470 and s["dice"] == [10, 10, 10] and int(s["next_card_echo_triggers"]) == 0)
+	s = play_effect(s, "dice_throw") # Three hits for 12, three dice showing 10.
+	assert(s["enemies"][0]["hp"] == 464 and s["dice"] == [10, 10, 10] and int(s["next_card_echo_triggers"]) == 0)
 
 	# 13. Verify keywords and dice badge icon
 	var echo_card := make_card("dice_echo")
 	assert(Keywords.tooltip_text(echo_card).contains("주사위"))
 	var rig_card := make_card("dice_rig_fate")
-	assert(Keywords.tooltip_text(rig_card).contains("이점"))
+	assert(Keywords.tooltip_text(rig_card).contains("주사위"))
+	assert(rig_card.description.contains("2번 굴려 더 높은 눈"))
 	var badge := Badge.create({"id": "dice", "category": "buff", "text": "주사위 20", "title": "주사위 20", "number": "20", "tooltip": "테스트", "tooltip_kind": "status"})
 	assert(badge.get_child_count() == 2)
 	badge.free()

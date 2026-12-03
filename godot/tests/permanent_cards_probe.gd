@@ -46,7 +46,7 @@ func _check_battle() -> void:
 	assert(Formatter.format_markup(bookmarked) == Formatter.format_markup(legal))
 	assert(Keywords.tooltip_sections(bookmarked).any(func(section): return section.title == "책갈피 스티커"))
 	assert(Keywords.tooltip_sections(bookmarked).all(func(section): return section.title != "보존"))
-	for pool in [Catalog.BASIC_CARDS, Catalog.LEGACY_SPECIAL_CARDS, Catalog.SPECIAL_CARDS, Catalog.RARE_CARDS,
+	for pool in [Catalog.BASIC_CARDS, Catalog.SPECIAL_CARDS, Catalog.RARE_CARDS,
 			Catalog.LEGENDARY_CARDS, Catalog.PERMANENT_CARDS]:
 		for card in pool:
 			var marked := Formatter.format_markup(card)

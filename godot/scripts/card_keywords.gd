@@ -25,7 +25,7 @@ const DESCRIPTIONS := {
 	"혼란": "카드 효과 처리 후 손패의 카드 1장을 무작위로 버립니다.",
 	"무적": "피해를 받지 않습니다.",
 	"광채": "피해를 4 줍니다. 이번 턴 동안 광채의 피해량이 4 증가합니다. 토큰.",
-	"주사위": "1~20 사이의 눈을 가지며, 최대 5개까지 보유할 수 있습니다. 넘치는 주사위는 사라집니다.",
+	"주사위": "1~20 사이의 눈을 가지며, 기본 최대 6개까지 보유할 수 있습니다. 넘치는 주사위는 사라집니다.",
 }
 const PREVIEWS := {"광채": "radiance"}
 # Each explicit marker supplies the span's label and optional tooltip title.

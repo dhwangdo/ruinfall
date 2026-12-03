@@ -2580,9 +2580,10 @@ func _start_battle_now(enemy_position: Vector2i) -> void:
 	run_state["gods_lament_charges"] = prepared["remaining_lament_charges"]
 	run_state["gate_next_battle_enemy_strength"] = 0
 	run_state["gate_next_battle_debuffs"] = 0
+	var confiscations: Array = []
 	battle_state = BattleRules.start_battle(
 		run_state["deck"], int(run_state["player_hp"]), encounter,
-		int(run_state["max_hp"]), active_editions, active_capacity, null, battle_seed, true
+		int(run_state["max_hp"]), active_editions, active_capacity, null, battle_seed, true, confiscations
 	)
 	if gate_debuff_stacks > 0:
 		for _stack in range(gate_debuff_stacks):
@@ -2595,7 +2596,10 @@ func _start_battle_now(enemy_position: Vector2i) -> void:
 		battle_state["status"] = "lost"
 		battle_state["player_hp"] = 0
 		battle_state["message"] = "사용할 덱이 없어 쓰러졌습니다."
-	_show_battle()
+	if confiscations.is_empty() or battle_state.get("status") != "playing":
+		_show_battle()
+	else:
+		battle_draw_presentation.begin_confiscations(self, confiscations, PILE_CARD_SCALE)
 
 
 func _player_vision_radius() -> int:
@@ -3862,6 +3866,7 @@ func _pile_button(pile_index: int) -> Button:
 	var pile: Array = battle_state["piles"][pile_index]
 	var pending_pile_operation := str(battle_state.get("pending_pile_operation", ""))
 	var discard_target_count := _discard_target_count_for_file(pile_index)
+	var sealed := BattleRules.sealed_file_indexes(battle_state).has(pile_index)
 	var button = BattleDropButtonScript.new()
 	var empty_label := "+" if pile.is_empty() else ""
 	_style_button(button, empty_label, Callable(self, "_on_pile_pressed").bind(pile_index), Vector2(PILE_CARD_WIDTH, PILE_CARD_HEIGHT))
@@ -3944,10 +3949,10 @@ func _pile_button(pile_index: int) -> Button:
 		discard_style.bg_color = Color("#b92727")
 		discard_style.bg_color.a = 0.13
 		button.add_theme_stylebox_override("normal", discard_style)
-	if discard_target_count > 0:
+	if discard_target_count > 0 or sealed:
 		var discard_warning = BattleFileDiscardWarning.new()
 		discard_warning.name = "BattleFileDiscardWarning"
-		discard_warning.configure(discard_target_count)
+		discard_warning.configure(discard_target_count, sealed)
 		discard_warning.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		discard_warning.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		button.add_child(discard_warning)

@@ -62,9 +62,10 @@ func play() -> void:
 		return
 
 	var parent_inverse := get_global_transform_with_canvas().affine_inverse()
-	var target_center := parent_inverse * (_destination_rect.position + _destination_rect.size * 0.5)
 	for index in _items.size():
 		var item := _items[index]
+		var destination: Rect2 = item.get("destination_rect", _destination_rect)
+		var target_center := parent_inverse * destination.get_center()
 		var source := item.get("source") as Control
 		var origin: Dictionary = item.get("origin", {})
 		var has_origin := origin.has("pose") and origin.has("size")
@@ -95,7 +96,7 @@ func play() -> void:
 		var center := from_pose * (card_size * 0.5)
 		var to_pose: Transform2D
 		if _mode == "place":
-			var target_scale := _destination_rect.size / card_size
+			var target_scale := destination.size / card_size
 			to_pose = _pose_at_center(card_size, target_center, 0.0, target_scale)
 		elif _mode == "staged_play":
 			to_pose = _pose_at_center(card_size, target_center, 0.0, Vector2.ONE)
@@ -105,7 +106,7 @@ func play() -> void:
 			# The browser's discard flight exits rightward; the supplied rect is the
 			# caller's viewport discard destination, matching that off-screen endpoint.
 			var discard_center := target_center
-			if _destination_rect.size == Vector2.ZERO:
+			if destination.size == Vector2.ZERO:
 				discard_center = center + Vector2(get_viewport_rect().size.x * 0.78, -24.0)
 			var source_angle := from_pose.x.angle() + deg_to_rad(14.0)
 			var source_scale := Vector2(from_pose.x.length(), from_pose.y.length())
@@ -124,7 +125,7 @@ func play() -> void:
 			"from": from_pose,
 			"to": to_pose,
 			"exit": _pose_at_center(card_size,
-				parent_inverse * Vector2(item.get("exit_center", _destination_rect.get_center())),
+				parent_inverse * Vector2(item.get("exit_center", destination.get_center())),
 				0.0, Vector2(0.4, 0.4)),
 			"duration": STAGED_MOVE_MS + STAGED_PAUSE_MS + STAGED_EXIT_MS if _mode == "staged_play" else PLAY_DURATION_MS if _mode in ["play", "place"] else DISCARD_DURATION_MS,
 			"delay": float(item.get("delay_ms", float(index) * DISCARD_STAGGER_MS if _mode == "discard" else 0.0)),

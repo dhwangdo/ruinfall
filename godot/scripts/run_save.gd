@@ -75,6 +75,7 @@ static func normalize_loaded_run(run_state: Dictionary, random_player_name: Call
 		if str(deck.get("id", "")) in ["starter", "starter_b"]:
 			deck["rare_slot_capacity"] = 0
 	deduplicate_deck_ids(run_state)
+	_remove_retired_cards(run_state)
 	_update_saved_cards(run_state)
 	var highest_id := highest_saved_card_id(run_state)
 	run_state["next_card_id"] = maxi(int(run_state.get("next_card_id", 1)), highest_id + 1)
@@ -139,13 +140,25 @@ static func _saved_card_arrays(saved: Dictionary, include_pregenerated: bool) ->
 	return card_arrays
 
 
+static func _remove_retired_cards(saved: Dictionary) -> void:
+	var keep_card := func(card: Variant) -> bool:
+		return not card is Dictionary or card.get("effect") != "iron_rampage"
+	for key in ["deck", "inventory_cards"]:
+		saved[key] = saved.get(key, []).filter(keep_card)
+	for deck in _saved_decks(saved, true):
+		deck["cards"] = deck.get("cards", []).filter(keep_card)
+	for key in ["floor_cards", "overworld_floor_cards", "time_room_floor_cards"]:
+		if saved.has(key):
+			saved[key] = saved[key].filter(func(drop): return not drop is Dictionary or keep_card.call(drop.get("card")))
+
+
 static func _update_saved_cards(saved: Dictionary) -> void:
 	var descriptions := {}
 	var rebalanced_basics := {}
 	for blueprint in CardCatalog.BASIC_CARDS:
 		if blueprint["name"] in ["몸 사리기", CardCatalog.RULER_COMPASS_NAME, "돌진", "별의 장막"]:
 			rebalanced_basics[blueprint["name"]] = blueprint
-	for pool in [CardCatalog.BASIC_CARDS, CardCatalog.LEGACY_SPECIAL_CARDS, CardCatalog.SPECIAL_CARDS,
+	for pool in [CardCatalog.BASIC_CARDS, CardCatalog.SPECIAL_CARDS,
 			CardCatalog.RARE_CARDS, CardCatalog.LEGENDARY_CARDS]:
 		for blueprint in pool:
 			descriptions[_saved_description_key(blueprint)] = blueprint["description"]
@@ -169,6 +182,8 @@ static func _update_saved_cards(saved: Dictionary) -> void:
 					card["stickers"] = stickers
 			if card.get("name") == "길 트는 베기":
 				card["name"] = CardCatalog.TRAILBLAZING_SLASH_NAME
+			if card.get("name") == "과감한 회피" and card.get("effect") == "defend":
+				card["cost"] = 0
 			if card.get("rarity") == "basic":
 				var name := str(card.get("name", ""))
 				if name == "잽":
@@ -189,6 +204,10 @@ static func _update_saved_cards(saved: Dictionary) -> void:
 						card["value"] = 10
 				"dice_echo":
 					card["cost"] = 0
+				"cover_weakness":
+					card["value"] = 8
+				"dice_wheel":
+					card["value"] = 3
 				"law_research":
 					card["rarity"] = "special"
 					card["cost"] = 1

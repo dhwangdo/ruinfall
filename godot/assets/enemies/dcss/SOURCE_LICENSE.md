@@ -9,4 +9,4 @@ While every care possible has been taken to separate those tiles released into C
 These tiles could not have been created nor re-licensed without the great work of the Crawl Stone Soup developers/artists.
 
 - [List](ARTISTS.md) of artists who have given approval
-- [List](TILES_UNDER_UNKNOWN_LICENSE.md) of tiles that are not eligible for reuse due to unclear licensing
+- [List](https://github.com/crawl/tiles/blob/a6ea1655db5c044829d9eea19a232fa6fcac87b0/TILES_UNDER_UNKNOWN_LICENSE.md) of tiles that are not eligible for reuse due to unclear licensing

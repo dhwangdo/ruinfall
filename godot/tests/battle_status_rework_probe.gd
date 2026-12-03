@@ -134,6 +134,17 @@ func _initialize() -> void:
 	after = Rules.draw_from_file(after, 0)
 	assert(after.confusion_sequence == 1 and after.hand.size() == 2)
 	assert(after.last_confusion_discard_id != draw.id and after.pending_after_play_card_id == -1)
+	# Frenzied Strike adds confusion for subsequent plays.
+	for initial_confusion in [0, 1]:
+		before = state()
+		before.player_confusion = initial_confusion
+		var frenzy: Dictionary = Catalog.SPECIAL_CARDS.filter(func(entry): return entry.name == "광란의 일격")[0].duplicate(true)
+		frenzy.merge({"id": 9000, "revealed": true})
+		before.hand = [frenzy, card("defend")]
+		after = Rules.play_card(before, frenzy.id)
+		assert(after.player_confusion == initial_confusion + 1)
+		assert(int(after.get("confusion_sequence", 0)) == initial_confusion)
+		assert(after.hand.size() == 1 - initial_confusion)
 	# Losing confusion during the effect suppresses its deferred discard.
 	before = state()
 	before.player_confusion = 1

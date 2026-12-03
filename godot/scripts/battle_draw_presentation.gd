@@ -4,6 +4,7 @@ const BattleSpeed = preload("res://scripts/battle_animation_speed.gd")
 
 const CardFlights = preload("res://scripts/battle_card_flights.gd")
 const CardDepartures = preload("res://scripts/battle_card_departures.gd")
+const CardVisualScale = preload("res://scripts/card_visual_scale.gd")
 const INTRO_DELAY_SECONDS := 0.36
 const TURN_DRAW_DELAY_SECONDS := 0.12
 const HIDDEN_MODULATE_META := &"draw_original_modulate"
@@ -51,6 +52,30 @@ func invalidate() -> void:
 
 func begin_initial(game, before_draw: Dictionary, final_state: Dictionary) -> void:
 	begin_prepared(game, before_draw, final_state, INTRO_DELAY_SECONDS)
+
+
+func begin_confiscations(game, confiscations: Array, card_scale: float) -> void:
+	active = true
+	pending_final_state = game.battle_state
+	game._show_battle(true)
+	var ticket := generation
+	await game.get_tree().process_frame
+	await game.get_tree().process_frame
+	if not _is_current(game, ticket):
+		return
+	var items: Array = []
+	for event in confiscations:
+		var enemy: Control = game.battle_enemy_widgets.get(event.enemy_index)
+		if not is_instance_valid(enemy) or not is_instance_valid(game.battle_pile_widgets[event.pile_index]):
+			continue
+		var pile = game.battle_pile_widgets[event.pile_index]
+		var offset := Vector2(0, float(event.card_index) * pile.file_stack_offset)
+		var pose: Transform2D = pile.get_global_transform_with_canvas() * Transform2D(0.0, Vector2.ONE * card_scale, 0.0, offset)
+		var size := CardVisualScale.BASE_SIZE * 0.28
+		items.append({"card": event.card, "origin": {"pose": pose, "size": CardVisualScale.BASE_SIZE},
+			"destination_rect": Rect2(enemy.get_global_rect().get_center() - size * 0.5, size)})
+	if await play_departures(game, items, pending_final_state, "place") >= 0:
+		game._show_battle()
 
 
 func begin_prepared(game, before_draw: Dictionary, final_state: Dictionary,

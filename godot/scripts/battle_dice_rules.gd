@@ -1,13 +1,14 @@
 extends RefCounted
 class_name PortBattleDiceRules
 
-const BASE_CAPACITY := 5
+const BASE_CAPACITY := 6
+const BIG_POCKET_BONUS := 4
 const MIN_FACE := 1
 const MAX_FACE := 20
 
 
 static func capacity(state: Dictionary) -> int:
-	return BASE_CAPACITY + (2 if state.get("deck_editions", []).has("bigPocket") else 0)
+	return BASE_CAPACITY + (BIG_POCKET_BONUS if state.get("deck_editions", []).has("bigPocket") else 0)
 
 
 static func has_ace(state: Dictionary) -> bool:
@@ -214,6 +215,17 @@ static func boost_highest(state: Dictionary, amount: int) -> Dictionary:
 	dice[high_idx] = after
 	state["dice"] = dice
 	return {"applied": true, "before": before, "after": after}
+
+
+static func boost_random(state: Dictionary, amount: int) -> bool:
+	var dice: Array = state.get("dice", [])
+	if dice.is_empty():
+		return false
+	var rng := _next_rng(state)
+	var index := rng.randi_range(0, dice.size() - 1)
+	state["dice_random_state"] = rng.state
+	dice[index] = mini(MAX_FACE, effective_value(state, int(dice[index])) + amount)
+	return true
 
 
 static func reroll_all(state: Dictionary) -> Array[int]:

@@ -5,7 +5,7 @@ class_name PortNonmodalTerrainRules
 ##   - cardTransmuter (1x2): [below] 1 card -> transmute same rarity
 ##   - tinkerer       (1x2): [below] 1 sticker-free compatible card -> attach fixed sticker
 ##   - stickerAltar   (3x2): [(-1,1) donor] [(0,1) target] [(1,1) result preview/output]
-##   - demolitionSite (3x2): [(-1,1) deck]  [(0,1) extract_0] [(1,1) extract_1] (free, 1-time)
+##   - demolitionSite (3x2): [(-1,1) deck]  [(0,1) extract_0] [(1,1) extract_1] (100 gold, one use)
 
 const CardStickers = preload("res://scripts/stickers.gd")
 const StickerServices = preload("res://scripts/sticker_services.gd")
@@ -139,7 +139,7 @@ static func evaluate_terrain(run_state: Dictionary, terrain_pos: Vector2i) -> Di
 	var map_seed := int(run_state.get("map_seed", map_data.get("seed", 0)))
 	var uses := _service_uses(run_state, terrain_pos)
 	var fixed_sticker := StickerServices.tinkerer_sticker_at(terrain_pos, map_seed) if kind == "tinkerer" else ""
-	var price := 0 if kind == "demolitionSite" else StickerServices.service_price(kind, uses, fixed_sticker)
+	var price := StickerServices.service_price(kind, uses, fixed_sticker)
 	var gold := int(run_state.get("gold", 0))
 	var gold_ok := gold >= price
 
@@ -446,6 +446,7 @@ static func execute_terrain(run_state: Dictionary, terrain_pos: Vector2i, rng: R
 				floor_cards.append({"x": target_slot.x, "y": target_slot.y, "card": card_copy})
 			run_state["next_card_id"] = next_id
 			run_state["floor_cards"] = floor_cards
+			run_state["gold"] = int(run_state.get("gold", 0)) - price
 			var map_data: Dictionary = run_state.get("map", {})
 			map_data["room_types"][terrain_pos] = "empty"
 			return {"ok": true, "kind": kind, "affected_positions": [terrain_pos, s_deck, s_ex0, s_ex1], "extracted_count": extracted.size()}

@@ -2,9 +2,11 @@ extends RefCounted
 class_name PortStickerServices
 
 const CardCatalog = preload("res://scripts/card_catalog.gd")
+const CardSampling = preload("res://scripts/deck_card_sampling.gd")
 const CardStickers = preload("res://scripts/stickers.gd")
 const MapGenerationRules = preload("res://scripts/map_generation_rules.gd")
 const MAX_SAFE_SERVICE_PRICE := 9007199254740991
+const DEMOLITION_PRICE := 100
 const STICKER_PRICES := {
 	"moonstone": 200, "comet": 200, "clockwork": 100, "bookmark": 100,
 	"kite": 100, "bluebird": 100, "hook": 200,
@@ -20,6 +22,8 @@ static func tinkerer_sticker_at(position: Vector2i, map_seed: int) -> String:
 
 
 static func service_price(kind: String, uses: int, sticker_id: String = "") -> int:
+	if kind == "demolitionSite":
+		return DEMOLITION_PRICE
 	var base_price := 40
 	if kind == "stickerAltar":
 		base_price = 200
@@ -62,7 +66,7 @@ static func create_transmuter_preview(card: Dictionary, random: RandomNumberGene
 				alternate_candidates.append(candidate)
 	if alternate_candidates.is_empty():
 		alternate_candidates = candidates
-	var blueprint: Dictionary = alternate_candidates[random.randi_range(0, alternate_candidates.size() - 1)]
+	var blueprint: Dictionary = alternate_candidates[CardSampling.weighted_card_index(alternate_candidates, random)]
 	var after: Dictionary = blueprint.duplicate(true)
 	after["id"] = int(card.get("id", -1))
 	after["revealed"] = bool(card.get("revealed", false))

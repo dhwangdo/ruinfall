@@ -1,6 +1,6 @@
 # 저장소 작업 지침
 
-현재 게임의 유일한 현행 구현은 `godot/`의 Godot 4 프로젝트다. 공개 웹판과 Windows판은 이 프로젝트에서 내보낸다. 이전 React/Electron 구현과 포팅 보관본은 `legacy-web-archive` Git 태그에 보존되어 있으며, 현재 `main` 작업 트리에는 포함하지 않는다.
+현재 게임의 구현은 `godot/`의 Godot 4 프로젝트다. 공개 웹판, Android APK, Windows EXE는 모두 이 프로젝트에서 내보낸다. 이전 React/Electron 구현과 포팅 기록은 `legacy-web-archive` Git 태그에 보존되어 있다.
 
 ## 읽을 문서
 
@@ -25,5 +25,5 @@
 - 실행: 저장소 루트의 `godot/Run RUINFALL.cmd` 또는 Godot 4.7.2 편집기에서 `godot/project.godot` 열기
 - Windows 내보내기: `godot/Export Windows.cmd`
 - 공개 주소: https://dhwangdo.github.io/ruinfall/
-- `main` push는 `.github/workflows/deploy-pages.yml`을 통해 Godot Web 내보내기를 배포한다.
+- `main` push는 `.github/workflows/deploy-pages.yml`을 실행한다. 웹판은 GitHub Pages에 배포하고 Android APK와 Windows EXE는 GitHub Releases에 올린다. [Godot 실행·내보내기 안내](godot/README.md)
 - 커밋과 push는 사용자가 명시적으로 요청했을 때만 한다.

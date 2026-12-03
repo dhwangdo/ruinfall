@@ -7,7 +7,7 @@ const CardUse = preload("res://scripts/card_use.gd")
 
 func _init() -> void:
 	var counts := {"unplayable": 0, "targeted": 0, "untargeted": 0}
-	for card in PlainCards.CARDS + Catalog.BASIC_CARDS + Catalog.SPECIAL_CARDS + Catalog.RARE_CARDS + Catalog.LEGENDARY_CARDS + Catalog.LEGACY_SPECIAL_CARDS:
+	for card in PlainCards.CARDS + Catalog.BASIC_CARDS + Catalog.SPECIAL_CARDS + Catalog.RARE_CARDS + Catalog.LEGENDARY_CARDS:
 		assert(card.has("use_mode"), str(card["name"]) + " has no declared use_mode")
 		var mode := CardUse.mode(card)
 		assert(CardUse.MODES.has(mode))

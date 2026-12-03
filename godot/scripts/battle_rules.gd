@@ -17,7 +17,7 @@ const SolitaireRules = preload("res://scripts/solitaire_rules.gd")
 
 static func start_battle(deck: Array, player_hp: int, encounter: Dictionary = {}, max_player_hp: int = -1,
 		deck_editions: Array = [], deck_capacity: int = -1, initial_draw_view: Variant = null,
-		supplied_seed: int = -1, defer_opening_draw: bool = false) -> Dictionary:
+		supplied_seed: int = -1, defer_opening_draw: bool = false, confiscation_view: Variant = null) -> Dictionary:
 	var random := RandomNumberGenerator.new()
 	if supplied_seed >= 0:
 		random.seed = supplied_seed
@@ -169,10 +169,8 @@ static func start_battle(deck: Array, player_hp: int, encounter: Dictionary = {}
 	if editions.has("roomy"):
 		state["piles"].append([])
 	if editions.has("sunkenLegend"):
-		var legend: Dictionary = CardCatalog.LEGENDARY_CARDS[setup_random.randi_range(0, CardCatalog.LEGENDARY_CARDS.size() - 1)].duplicate(true)
-		legend["id"] = int(state["next_generated_card_id"])
+		var legend := CardCatalog.create_random_legendary_token(int(state["next_generated_card_id"]), setup_random)
 		state["next_generated_card_id"] = int(state["next_generated_card_id"]) - 1
-		legend["token"] = true
 		legend["revealed"] = false
 		_place_at_first_file_bottom(state["piles"], legend)
 	if editions.has("prism"):
@@ -184,7 +182,7 @@ static func start_battle(deck: Array, player_hp: int, encounter: Dictionary = {}
 			if str(state["hand"][index].get("effect", "")) == "radiance":
 				state["hand"][index] = CardStickers.with_random_sticker(state["hand"][index], 1.0, setup_random)
 	_add_encounter_start_cards(state)
-	_confiscate_rare_cards(state, setup_random)
+	_confiscate_rare_cards(state, setup_random, confiscation_view)
 	_prepare_enemy_pile_seals(state, setup_random)
 	_apply_enemy_turn_start(state)
 	if defer_opening_draw:
@@ -212,6 +210,7 @@ static func _resolve_opening_draw(state: Dictionary, draw_view: Variant) -> void
 		_draw_random_cards(state, 3)
 	if editions.has("openingRoll"):
 		DiceRules.gain_dice(state, 3)
+		DiceRules.discard_lowest(state)
 	_prepare_enemy_discard_targets(state)
 	_add_enemy_intent_tokens_to_files(state)
 	_refresh_enemy_intent(state)
@@ -457,7 +456,7 @@ static func can_draw_from_file(state: Dictionary, file_index: int) -> bool:
 	var files: Array = state.get("piles", [])
 	if file_index < 0 or file_index >= files.size() or files[file_index].is_empty():
 		return false
-	return not _blocked_pile_indexes(state).has(file_index)
+	return not sealed_file_indexes(state).has(file_index)
 
 
 static func draw_from_file(state: Dictionary, file_index: int) -> Dictionary:
@@ -466,7 +465,7 @@ static func draw_from_file(state: Dictionary, file_index: int) -> Dictionary:
 	var files: Array = next.get("piles", [])
 	if file_index < 0 or file_index >= files.size():
 		return _with_message(next, "드로우할 파일을 선택하세요.")
-	if _blocked_pile_indexes(next).has(file_index):
+	if sealed_file_indexes(next).has(file_index):
 		return _with_message(next, "봉인된 파일에서는 카드를 뽑을 수 없습니다.")
 	var pile: Array = files[file_index]
 	if pile.is_empty():
@@ -1270,6 +1269,7 @@ static func _resolve_card_play(state: Dictionary, card_id: int, play_view: Varia
 	var hand_before_play: Array = prep["hand_before_play"]
 	var cost: int = int(prep["cost"])
 	var effect: String = str(prep["effect"])
+	var was_confused := int(next.get("player_confusion", 0)) > 0
 	next["energy"] = int(next["energy"]) - cost
 	var contracts: Array = next.get("free_card_contracts", [])
 	if not contracts.is_empty():
@@ -1297,7 +1297,7 @@ static func _resolve_card_play(state: Dictionary, card_id: int, play_view: Varia
 		var attack_totals := _resolve_card_attack_phase(next, card, effect, hit_count, play_view)
 		var total_damage: int = int(attack_totals["total_damage"])
 		thorn_damage_total += int(attack_totals["thorn_damage_total"])
-		_apply_card_defense_and_resistance(next, card, effect, hit_count, total_damage, enemy_hp_before_attack)
+		_apply_card_defense_and_resistance(next, card, effect, total_damage, enemy_hp_before_attack)
 		_apply_card_play_effect(next, card, card_id, effect, hand_before_play)
 		if effect == "breakthrough_finish" and enemy_hp_before_attack > 0 and int(next["enemy_hp"]) <= 0:
 			next["energy"] = int(next["energy"]) + 3
@@ -1310,7 +1310,7 @@ static func _resolve_card_play(state: Dictionary, card_id: int, play_view: Varia
 	if giant_triggered:
 		next["message"] += " · 거인: 에너지 2 반환"
 	var parachute_pending := _finalize_card_destination_and_draws(next, card, card_index, effect, hit_count, maxi(1, completed_runs))
-	return _resolve_post_play_outcomes(next, card, card_id, effect, thorn_damage_total, parachute_pending, play_view)
+	return _resolve_post_play_outcomes(next, card, card_id, effect, thorn_damage_total, parachute_pending, was_confused, play_view)
 
 
 static func _prepare_card_play(next: Dictionary, card_id: int) -> Dictionary:
@@ -1473,7 +1473,7 @@ static func _resolve_card_attack_phase(next: Dictionary, card: Dictionary, effec
 	var target_indexes: Array[int] = [selected_enemy_index]
 	if randomized_targeting:
 		target_indexes.clear()
-	elif effect in ["sweep", "odin_spear", "iron_rampage"] or bool(card.get("all_targets", false)) \
+	elif effect in ["sweep", "odin_spear"] or bool(card.get("all_targets", false)) \
 		or (effect == "spinning_slash" and bool(card.get("forged", card.get("upgraded", false)))):
 		target_indexes.clear()
 		for target_index in range(next.get("enemies", []).size()):
@@ -1549,7 +1549,7 @@ static func _resolve_direct_card_damage(state: Dictionary, card: Dictionary, eff
 	return {"total_damage": total, "thorn_damage_total": 0}
 
 
-static func _apply_card_defense_and_resistance(next: Dictionary, card: Dictionary, effect: String, hit_count: int, total_damage: int, enemy_hp_before_attack: int) -> void:
+static func _apply_card_defense_and_resistance(next: Dictionary, card: Dictionary, effect: String, total_damage: int, enemy_hp_before_attack: int) -> void:
 	var gains_block := bool(card.get("grants_block", false)) or effect in ["defend", "scale_armor", "deflect", "star_guard", "iron_song", "iron_wave", "water_wave"]
 	var defense := 0
 	if gains_block:
@@ -1563,11 +1563,6 @@ static func _apply_card_defense_and_resistance(next: Dictionary, card: Dictionar
 		next["message"] += " · 방어 %d 획득" % defense
 	if effect == "suppression":
 		defense = maxi(0, mini(total_damage, enemy_hp_before_attack) + int(next.get("agility", 0)))
-		next["player_block"] = int(next.get("player_block", 0)) + defense
-		next["message"] += " · 방어 %d 획득" % defense
-	elif effect == "iron_rampage":
-		# This retired debug card keeps fixed 8 defense even if its attack value changes.
-		defense = maxi(0, (8 + int(next.get("agility", 0))) * hit_count)
 		next["player_block"] = int(next.get("player_block", 0)) + defense
 		next["message"] += " · 방어 %d 획득" % defense
 	next["magic_resistance"] = int(next.get("magic_resistance", 0)) + int(card.get("magic_resistance", 0))
@@ -1993,7 +1988,7 @@ static func _finalize_card_destination_and_draws(next: Dictionary, card: Diction
 	return parachute_pending
 
 
-static func _resolve_post_play_outcomes(next: Dictionary, card: Dictionary, card_id: int, effect: String, thorn_damage_total: int, parachute_pending: bool, play_view: Variant) -> Dictionary:
+static func _resolve_post_play_outcomes(next: Dictionary, card: Dictionary, card_id: int, effect: String, thorn_damage_total: int, parachute_pending: bool, was_confused: bool, play_view: Variant) -> Dictionary:
 	if thorn_damage_total > 0:
 		if int(next.get("player_invulnerability_turns", 0)) > 0:
 			next["message"] += " · 가시 피해 무적"
@@ -2028,7 +2023,7 @@ static func _resolve_post_play_outcomes(next: Dictionary, card: Dictionary, card
 		next["message"] = "승리! 모든 적을 쓰러뜨렸습니다."
 	else:
 		_refresh_enemy_intent(next)
-	next["pending_after_play_card_id"] = card_id
+	next["pending_after_play_card_id"] = card_id if was_confused else -1
 	next = _auto_resolve_forced_pile_discard(next)
 	next = _finish_card_effects(next)
 	if play_view is Dictionary:
@@ -2173,7 +2168,7 @@ static func _draw_from_files(state: Dictionary, draw_view: Variant = null) -> vo
 		draw_view["before"] = before_draw
 	var hand: Array = state["hand"]
 	var files: Array = state["piles"]
-	var blocked := _blocked_pile_indexes(state)
+	var blocked := sealed_file_indexes(state)
 	var empty_file_indexes: Array[int] = []
 	for file_index in range(files.size()):
 		var pile: Array = files[file_index]
@@ -2223,7 +2218,7 @@ static func _draw_from_file_indexes(state: Dictionary, file_indexes: Array[int],
 		_refresh_enemy_intent(before_draw)
 		draw_view["before"] = before_draw
 	var files: Array = state["piles"]
-	var blocked := _blocked_pile_indexes(state)
+	var blocked := sealed_file_indexes(state)
 	for file_index in file_indexes:
 		if file_index < 0 or file_index >= files.size() or blocked.has(file_index):
 			continue
@@ -2324,7 +2319,7 @@ static func _draw_random_cards(state: Dictionary, count: int) -> int:
 	for _draw_index in range(maxi(0, count)):
 		var files: Array = state["piles"]
 		var available_files: Array[int] = []
-		var blocked := _blocked_pile_indexes(state)
+		var blocked := sealed_file_indexes(state)
 		for file_index in range(files.size()):
 			if not files[file_index].is_empty() and not blocked.has(file_index):
 				available_files.append(file_index)
@@ -2343,7 +2338,7 @@ static func _draw_random_cards(state: Dictionary, count: int) -> int:
 static func _available_draw_card_count(state: Dictionary) -> int:
 	var count := 0
 	var files: Array = state.get("piles", [])
-	var blocked := _blocked_pile_indexes(state)
+	var blocked := sealed_file_indexes(state)
 	for file_index in range(files.size()):
 		if not blocked.has(file_index):
 			count += files[file_index].size()
@@ -2352,7 +2347,7 @@ static func _available_draw_card_count(state: Dictionary) -> int:
 
 static func _draw_from_each_file(state: Dictionary) -> int:
 	var drawn_count := 0
-	var blocked := _blocked_pile_indexes(state)
+	var blocked := sealed_file_indexes(state)
 	for file_index in range(state["piles"].size()):
 		var pile: Array = state["piles"][file_index]
 		if blocked.has(file_index):
@@ -2446,7 +2441,6 @@ static func _apply_turn_start_effects(state: Dictionary) -> void:
 	var turn_start_librarian_draws := 0
 	var turn_start_radiance := 0
 	var turn_start_evolution := 0
-	var turn_start_dice := 0
 	for rule_card in state.get("active_rule_cards", []):
 		var rule_effect := str(rule_card.get("effect", ""))
 		if rule_effect == "osiris_sun":
@@ -2460,10 +2454,9 @@ static func _apply_turn_start_effects(state: Dictionary) -> void:
 		elif rule_effect == "evolution_theory":
 			turn_start_evolution += int(rule_card.get("value", 1))
 		elif rule_effect == "dice_wheel":
-			turn_start_dice += int(rule_card.get("value", 1))
-	if turn_start_dice > 0:
-		DiceRules.gain_dice(state, turn_start_dice)
-		state["message"] = "수레바퀴: 주사위 %d개 획득" % turn_start_dice
+			var boost := int(rule_card.get("value", 3))
+			if DiceRules.boost_random(state, boost):
+				state["message"] = "수레바퀴: 무작위 주사위 눈 +%d" % boost
 	if turn_start_stars > 0:
 		state["stars"] = int(state.get("stars", 0)) + turn_start_stars
 		if star_spring_bonus > 0:
@@ -2598,7 +2591,7 @@ static func _add_encounter_start_cards(state: Dictionary) -> void:
 	state["toxic_slime_added"] = toxic_added
 
 
-static func _confiscate_rare_cards(state: Dictionary, random: RandomNumberGenerator) -> void:
+static func _confiscate_rare_cards(state: Dictionary, random: RandomNumberGenerator, confiscation_view: Variant) -> void:
 	var enemies: Array = state.get("enemies", [])
 	var piles: Array = state.get("piles", [])
 	for enemy_index in range(enemies.size()):
@@ -2616,6 +2609,9 @@ static func _confiscate_rare_cards(state: Dictionary, random: RandomNumberGenera
 		var selected_pile: Array = piles[int(selected["pile"])]
 		var confiscated: Dictionary = selected_pile.pop_at(int(selected["card"]))
 		confiscated["revealed"] = true
+		if confiscation_view is Array:
+			confiscation_view.append({"card": confiscated, "pile_index": selected["pile"],
+				"card_index": selected["card"], "enemy_index": enemy_index})
 		_reveal_file_top(selected_pile)
 		piles[int(selected["pile"])] = selected_pile
 		enemy["confiscated_cards"] = [confiscated]
@@ -2646,7 +2642,7 @@ static func _prepare_enemy_pile_seals(state: Dictionary, supplied_random: Random
 	state["enemies"] = enemies
 
 
-static func _blocked_pile_indexes(state: Dictionary) -> Array[int]:
+static func sealed_file_indexes(state: Dictionary) -> Array[int]:
 	var blocked: Array[int] = []
 	for enemy in state.get("enemies", []):
 		var file_index := int(enemy.get("sealed_pile_index", -1))

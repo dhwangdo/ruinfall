@@ -77,9 +77,21 @@ func _check_region_entry_and_save(game: Game) -> void:
 	saved.gods_lament_charges = 2
 	saved.max_hp = 60
 	saved.player_hp = 58
+	saved.inventory_cards.append({"id": 99999, "name": "과감한 회피", "effect": "defend", "cost": 1, "discard_cost": 2})
+	var retired := {"id": 99998, "name": "무쇠 난동", "effect": "iron_rampage"}
+	saved.deck.append(retired)
+	saved.owned_decks[0].cards.append(retired)
+	saved.floor_cards.append({"card": retired})
+	saved.inventory_cards.append({"id": 99997, "name": "약점 보완", "effect": "cover_weakness", "value": 6})
+	saved.inventory_cards.append({"id": 99996, "name": "수레바퀴", "effect": "dice_wheel", "value": 1})
 	RunSave.normalize_loaded_run(saved, fallback_name)
 	assert(saved.gods_lament_charges == 0, "Old saved charges are cleared")
 	assert(saved.max_hp == 50 and saved.player_hp == 50, "Old saves are capped at 50 HP")
+	var inventory: Array = saved.inventory_cards
+	assert(inventory[-3].cost == 0 and inventory[-3].discard_cost == 2)
+	assert(inventory[-2].value == 8 and inventory[-1].value == 3)
+	assert(retired not in saved.deck and retired not in saved.owned_decks[0].cards)
+	assert(not saved.floor_cards.any(func(drop): return drop.get("card") == retired))
 	saved.erase("gods_lament_charges")
 	saved.player_hp = 32
 	RunSave.normalize_loaded_run(saved, fallback_name)

@@ -105,7 +105,49 @@ func run() -> void:
 		game.queue_free()
 		await process_frame
 	assert(results[0] == results[1] and results[1] == results[2])
+	await _check_opening_enemy_effects()
 	Speed.select("invalid")
 	assert(Speed.preset == "normal")
 	print("PASS: defaults, selector, settings roundtrip, 1x/1.5x/2x flight timing, FIFO combat results and unchanged input grace")
 	quit()
+
+
+func _check_opening_enemy_effects() -> void:
+	var game := Game.new()
+	root.add_child(game)
+	game.size = Vector2(1280, 820)
+	game.run_state = {"max_hp": 50, "player_name": "probe"}
+	var rare := {"id": 777, "name": "희귀 카드", "rarity": "rare", "effect": "strike", "cost": 1, "value": 8}
+	var filler: Dictionary = PlainCards.CARDS[0].duplicate(true)
+	filler["id"] = 778
+	var confiscations: Array = []
+	game.battle_state = Rules.start_battle([rare, filler], 50, {"enemies": [
+		{"name": "압수관", "hp": 100, "confiscates_rare": true, "actions": [{"damage": 0}]},
+		{"name": "봉인 파수꾼", "hp": 100, "seals_pile": true, "actions": [{"damage": 0}]},
+	]}, 50, [], 5, null, 123456, true, confiscations)
+	assert(confiscations.size() == 1 and confiscations[0].card.id == 777)
+	assert(game.battle_state.enemies[0].confiscated_cards[0].id == 777)
+	assert(game.battle_state.piles[0].size() == 1 and Rules.sealed_file_indexes(game.battle_state) == [0])
+	game.battle_draw_presentation.begin_confiscations(game, confiscations, 0.89)
+	assert(game.battle_draw_presentation.active and not game._battle_drop_available())
+	var saw_flight := false
+	for _frame in range(180):
+		await process_frame
+		var layer = game.battle_draw_presentation.active_flights
+		if is_instance_valid(layer) and not layer._flights.is_empty():
+			var flight: Dictionary = layer._flights[0]
+			var target: Control = game.battle_enemy_widgets[0]
+			var center: Vector2 = layer.get_global_transform_with_canvas() * (flight.to * (flight.ghost.size * 0.5))
+			assert(center.is_equal_approx(target.get_global_rect().get_center()))
+			saw_flight = true
+		if not game.battle_draw_presentation.active:
+			break
+	assert(saw_flight and not game.battle_draw_presentation.active)
+	assert(game.battle_state.opening_draw_pending and game._battle_drop_available())
+	var marker = game.battle_pile_widgets[0].get_node("BattleFileDiscardWarning")
+	assert(marker.sealed and marker.discard_count == 0)
+	game.battle_state.enemies[1].hp = 0
+	game._show_battle()
+	assert(not game.battle_pile_widgets[0].has_node("BattleFileDiscardWarning"))
+	game.queue_free()
+	await process_frame

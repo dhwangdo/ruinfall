@@ -1,16 +1,18 @@
 extends Control
 
 var discard_count := 0
+var sealed := false
 var badge_style := StyleBoxFlat.new()
 var badge_font: Font = preload("res://scripts/game_fonts.gd").make(800)
 
 
-func configure(count: int) -> void:
+func configure(count: int, is_sealed := false) -> void:
 	discard_count = maxi(0, count)
+	sealed = is_sealed
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	z_index = 12
 	badge_font = _web_font(800)
-	badge_style.bg_color = Color("#8d2525")
+	badge_style.bg_color = Color("#523d7c") if sealed else Color("#8d2525")
 	badge_style.corner_radius_top_left = 9
 	badge_style.corner_radius_top_right = 9
 	badge_style.corner_radius_bottom_left = 9
@@ -34,9 +36,9 @@ func _web_font(weight: int) -> FontVariation:
 
 
 func _draw() -> void:
-	if discard_count <= 0:
+	if discard_count <= 0 and not sealed:
 		return
-	var outline := Color("#df5353")
+	var outline := Color("#c4a6fa") if sealed else Color("#df5353")
 	var left := -4.0
 	var top := -4.0
 	var right := size.x + 4.0
@@ -45,7 +47,12 @@ func _draw() -> void:
 	draw_dashed_line(Vector2(right, top), Vector2(right, bottom), outline, 3.0, 6.0)
 	draw_dashed_line(Vector2(right, bottom), Vector2(left, bottom), outline, 3.0, 6.0)
 	draw_dashed_line(Vector2(left, bottom), Vector2(left, top), outline, 3.0, 6.0)
-	var text := "버리기 %d" % discard_count
+	var labels := PackedStringArray()
+	if sealed:
+		labels.append("봉인")
+	if discard_count > 0:
+		labels.append("버리기 %d" % discard_count)
+	var text := " · ".join(labels)
 	var text_size := badge_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 11)
 	var badge_size := text_size + Vector2(14, 4)
 	var badge_rect := Rect2(Vector2((size.x - badge_size.x) * 0.5, size.y + 3), badge_size)

@@ -8,10 +8,10 @@ const LEGACY_UNPLAYABLE_EFFECTS := [
 	"slime", "soil", "rock", "combat_manual", "grimoire", "wolf_talisman", "turtle_talisman", "saeongjima",
 ]
 const ATTACK_EFFECTS := [
-	"radiance", "sweep", "double_hit", "iron_rampage", "magic_strike", "shockwave", "meteor", "hydra",
+	"radiance", "sweep", "double_hit", "magic_strike", "shockwave", "meteor", "hydra",
 ]
 const UNTARGETED_ATTACK_EFFECTS := [
-	"iron_rampage", "shockwave", "sweep", "odin_spear", "meteor", "hydra", "magic_strike", "dice_all_in",
+	"shockwave", "sweep", "odin_spear", "meteor", "hydra", "magic_strike", "dice_all_in",
 ]
 
 

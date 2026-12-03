@@ -1,4 +1,4 @@
-# DCSS altar artwork
+# DCSS map artwork
 
 makhleb_flame1.png is an unmodified PNG from the official CC0-cleared export.
 
@@ -6,21 +6,21 @@ makhleb_flame1.png is an unmodified PNG from the official CC0-cleared export.
 - Revision: a6ea1655db5c044829d9eea19a232fa6fcac87b0
 - Original path: releases/Nov-2015/dngn/altars/makhleb_flame1.png
 - License: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
-- Artists and source license notes: ../../enemies/dcss/ARTISTS.md and SOURCE_LICENSE.md.
+- [Artists](../../enemies/dcss/ARTISTS.md) and [source license notes](../../enemies/dcss/SOURCE_LICENSE.md).
 
-Used for the sticker altar on the map and in search previews.
+`makhleb_flame1.png` is used for the sticker altar on the map. Current terrain textures are defined in [`map_tile_appearance.gd`](../../../scripts/map_tile_appearance.gd).
 
 ru.png (card transmuter): releases/Nov-2015/dngn/altars/ru.png
-zig_portal.png (portal and safe portal): releases/Nov-2015/dngn/gateways/zig_portal.png
+zig_portal.png (portal, safe portal and time room return portal): releases/Nov-2015/dngn/gateways/zig_portal.png
 Both are unmodified CC0 PNGs from the same pinned repository revision above.
 
 blue_fountain.png (30% healing): releases/Nov-2015/dngn/blue_fountain.png
 sparkling_fountain2.png (100% healing): releases/Nov-2015/dngn/sparkling_fountain2.png
-elyvilon.png (healing sanctuary): releases/Nov-2015/dngn/altars/elyvilon.png
+elyvilon.png (retained healing sanctuary artwork): releases/Nov-2015/dngn/altars/elyvilon.png
 kikubaaqudgha.png (demolition site): releases/Nov-2015/dngn/altars/kikubaaqudgha.png
 cheibriados.png (time room gate): releases/Nov-2015/dngn/altars/cheibriados.png
 hepliaklqana.png (wayfinder): crawl-ref/source/rltiles/dngn/altars/hep0.png
-runed_door.png (gate alt): crawl-ref/source/rltiles/dngn/doors/runed_door.png
+runed_door.png (retained alternate gate artwork): crawl-ref/source/rltiles/dngn/doors/runed_door.png
 runed_clear_door.png (gate): crawl-ref/source/rltiles/dngn/doors/runed_clear_door.png
 xom.png (leap of faith): crawl-ref/source/rltiles/dngn/altars/xom2.png
 All are unmodified CC0 PNGs from the official DCSS tiles repository.

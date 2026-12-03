@@ -3,62 +3,6 @@ extends RefCounted
 const BAG_MULTIPLIER := 1.33
 const FILLER_RATIOS := [5.0 / 12.0, 3.0 / 12.0, 4.0 / 12.0] # Basic, special, empty.
 
-# Keys are catalogue names because multiple cards can share an effect.
-# Cards absent from the table have a slope of zero.
-const SPECIAL_DECK_SLOPES := {
-	"일점 돌파": -0.75,
-	"전투 교본": -0.50,
-	"돌격!!": -0.50,
-	"백스텝": -0.50,
-	"묵직한 한 방": -0.50,
-	"치환 합금": -0.50,
-	"회전 베기": -0.50,
-	"던지기": -0.50,
-	"황동 주사위": -0.50,
-	"빛무리": -0.25,
-	"철의 노래": -0.25,
-	"휩쓸기": -0.25,
-	"재주넘기": -0.25,
-	"돌파구": -0.25,
-	"과감한 돌진": -0.25,
-	"대형 프리즘": -0.25,
-	"진압": -0.25,
-	"늑대 부적": -0.25,
-	"거북이 부적": -0.25,
-	"은검": -0.25,
-	"얼음 방패": -0.25,
-	"용맹한 일격": -0.25,
-	"무리한 방어": -0.25,
-	"혈투": -0.25,
-	"빈틈 찌르기": -0.25,
-	"대담한 일격": -0.25,
-	"되치기": -0.25,
-	"안전책": -0.25,
-	"승부수": -0.25,
-	"보물 주머니": -0.25,
-	"수레바퀴": -0.25,
-	"모래 뿌리기": 0.25,
-	"탁월수": 0.25,
-	"과감한 결단": 0.25,
-	"과감한 회피": 0.25,
-	"사서의 특권": 0.25,
-	"질주": 0.25,
-	"축전지": 0.25,
-	"갬블링": 0.25,
-	"융합": 0.25,
-	"황금 주사위": 0.25,
-	"운명 조작": 0.25,
-	"천운": 0.25,
-	"이계의 힘": 0.50,
-	"버림수": 0.50,
-	"양극화": 0.50,
-	"크리티컬": 0.50,
-	"법학 연구": 0.75,
-	"낡은 노심": 0.75,
-	"산사태": 0.75,
-	"파국": 0.75,
-}
-
 
 static func roll_filler_counts(slot_count: int, random: RandomNumberGenerator) -> Dictionary:
 	assert(slot_count >= 0)
@@ -152,47 +96,36 @@ static func basic_cards(pool: Array, count: int, capacity: int, random: RandomNu
 	return _draw_card_copies(selected_attacks, extra_copies, count, random)
 
 
-static func special_cards(pool: Array, count: int, capacity: int, random: RandomNumberGenerator, region: int = 4) -> Array[Dictionary]:
+static func special_cards(pool: Array, count: int, capacity: int, random: RandomNumberGenerator) -> Array[Dictionary]:
 	if count == 0:
 		return []
 	var kinds := roll_kind_count(capacity, 1, mini(count, pool.size()), random)
-	var region_offset := clampi(region, 1, 7) - 4
-	var selected := _pick_kinds(pool, kinds, random) if region_offset == 0 \
-		else _pick_regional_special_kinds(pool, kinds, random, region_offset)
+	var selected := _pick_kinds(pool, kinds, random)
 	var bag_size := roundi(float(count) * BAG_MULTIPLIER)
 	var extra_copies: Array[Dictionary] = []
 	_append_extra_copies(extra_copies, selected, bag_size, random)
 	return _draw_card_copies(selected, extra_copies, count, random)
 
 
-static func _pick_regional_special_kinds(pool: Array, count: int, random: RandomNumberGenerator, region_offset: int) -> Array[Dictionary]:
-	var remaining := pool.duplicate()
-	var weights: Array[float] = []
-	var total_weight := 0.0
-	for card in remaining:
-		var weight := 4.0 + float(SPECIAL_DECK_SLOPES.get(card.name, 0.0)) * region_offset
-		weights.append(weight)
-		total_weight += weight
-
-	var result: Array[Dictionary] = []
-	for _kind in range(count):
-		var ticket := float(random.randi()) / 4294967296.0 * total_weight
-		var chosen := weights.size() - 1
-		for index in range(weights.size()):
-			ticket -= weights[index]
-			if ticket < 0.0:
-				chosen = index
-				break
-		total_weight -= weights.pop_at(chosen)
-		result.append(remaining.pop_at(chosen))
-	return result
+static func weighted_card_index(pool: Array, random: RandomNumberGenerator) -> int:
+	var weights := PackedFloat32Array()
+	var uniform := true
+	weights.resize(pool.size())
+	for index in range(pool.size()):
+		var weight := float(pool[index].get("spawn_weight", 1.0))
+		assert(weight > 0.0, "Card spawn weights must be positive")
+		weights[index] = weight
+		uniform = uniform and weights[index] == weights[0]
+	if uniform:
+		return random.randi_range(0, pool.size() - 1)
+	return random.rand_weighted(weights)
 
 
 static func _pick_kinds(pool: Array, count: int, random: RandomNumberGenerator) -> Array[Dictionary]:
 	var remaining := pool.duplicate()
 	var result: Array[Dictionary] = []
-	for index in range(count):
-		result.append(remaining.pop_at(random.randi_range(0, remaining.size() - 1)))
+	for _index in range(count):
+		result.append(remaining.pop_at(weighted_card_index(remaining, random)))
 	return result
 
 
@@ -207,7 +140,9 @@ static func _append_extra_copies(bag: Array[Dictionary], selected: Array[Diction
 			bag.append(card)
 	var remainder := slots % kinds
 	if remainder > 0:
-		bag.append_array(_pick_kinds(selected, remainder, random))
+		var remaining := selected.duplicate()
+		for _copy in range(remainder):
+			bag.append(remaining.pop_at(random.randi_range(0, remaining.size() - 1)))
 
 
 static func _draw_card_copies(guaranteed: Array[Dictionary], bag: Array[Dictionary], count: int, random: RandomNumberGenerator) -> Array[Dictionary]:
