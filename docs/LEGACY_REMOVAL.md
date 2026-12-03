@@ -11,7 +11,7 @@
 | 클래식 외 HUD 테마 | map_hud_style.gd의 obsidian_glass / iron_engrave / monolith_flat / dungeon_stone 분기와 전용 생성기 | 클래식 스타일 유지 |
 | 게이트 호버 설명 | map_view.gd의 gate_hover 신호와 main.gd의 툴팁 | 실제 게이트 상호작용 창 유지 |
 
-일반 바닥 덱 생성의 밀도 보정은 FLOOR_DECK_COUNT_BONUS=2로 명시했다. 세트피스 모양과 배치를 계산해서 개수만 가져오던 의존을 제거했다. 두 시드의 1·4·7지역에서 지형·적·게이트·골드·바닥 덱 배치의 정리 전후 해시가 같음을 검사한다. 모든 시드가 같다는 보증은 아니다.
+정리 당시 일반 바닥 덱의 기존 밀도를 보존하기 위해 `FLOOR_DECK_COUNT_BONUS = 2`를 사용했다. 세트피스의 모양과 배치를 계산해 개수만 가져오던 의존을 제거했다. 현행 생성은 일반 지역당 바닥 덱 목표를 15~20개 중 직접 뽑는다. `legacy_cleanup_generation_probe.gd`는 두 시드의 1·4·7지역 지형·적·게이트·골드·바닥 덱 배치가 현행 기준 해시와 일치하는지 검사한다.
 
 0지역은 현재 건너뛰지만 향후 복귀 여부가 확정되지 않아 삭제하지 않았다. 0지역 보상용 region_zero_vault_presets라는 과거 이름은 일반 지역 금고 기능과 무관하다. 적·플레이어 그림의 DCSS vault_guard / vault_sentinel 등 원본 이름도 게임 자산 이름이므로 유지했다.
 

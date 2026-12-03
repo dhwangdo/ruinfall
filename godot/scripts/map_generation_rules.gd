@@ -62,7 +62,7 @@ static func safe_area_center(seed_value: int, region_index: int, width: int, reg
 
 static func roll_region_location_counts(seed_value: int, region_index: int) -> Dictionary:
 	var rng := create_rng(seed_value ^ _imul(region_index + 1, 0x127ae39))
-	var floor_decks := 16 + floori(next_random(rng) * 7.0)
+	var floor_decks := 15 + floori(next_random(rng) * 6.0)
 	# Reserve two draws to preserve existing seeded location counts.
 	next_random(rng)
 	next_random(rng)

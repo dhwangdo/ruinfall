@@ -1,6 +1,13 @@
 extends SceneTree
 const Rules = preload("res://scripts/map_rules.gd")
-const EXPECTED = ["e9b88a4cf3256e53a4a87b8064ba6cf3c39920013f4b72854a48580bb9b0d3c3", "9b8f608d7dc9ccc1687e4981a6d87056d4443e8c3011d18d8320467240d48cdc", "050cf598d7c2a276799c1289bf6b01587d8bf06db410832eaf0a9251133e71b9", "ad86f609387d6d80968a436d9d1ac9da0dcc6a0f9d4343b5775be61d61488453", "bedc5ef948e75204c2333719702f40d0ba99e7a42fe1c5d03048e61b16eec414", "69dabe2202c453497a3b47154c5548d5fe63473f13902e76273d0cb5243df97f"]
+const EXPECTED = [
+	"095b298caf195b338ae467c203a7ccafe12e7f2339eff559977abf2d52d44920",
+	"3f77336e73c54b92230c69f341716aacaddbba094083ad3c6fa20cdf406185d0",
+	"b1004bfde9c716d87520a9dcf3acdbd0f9adf2864f3a31fea402e898e57d7a51",
+	"8e507d7bc2c68421e67e66410770dec485eddf6e564cc27b093dc7595a5e2326",
+	"8c1774647ead31024802f9fd98947919e7b8697e77b381349d4f91925b82dced",
+	"9df49fc39eaa887d03861b1205ae73ae1b04cf2fc95f632f93778f7d3a485f1a",
+]
 func _initialize() -> void:
 	var hashes := []
 	for seed_value in [123456, 20261118]:
@@ -11,6 +18,6 @@ func _initialize() -> void:
 			for key in ["walkable", "room_types", "enemy_positions", "gates", "gold_piles", "floor_deck_spawn_positions"]:
 				result[key] = map.get(key)
 			hashes.append(JSON.stringify(result, "", true).sha256_text())
-	assert(hashes == EXPECTED, "Cleanup must preserve seeded terrain, enemy placement, gates and loot")
-	print("PASS: six seeded regions preserve terrain, enemies, gates and loot after legacy removal")
+	assert(hashes == EXPECTED, "Seeded terrain, enemy placement, gates and loot must match the current baseline")
+	print("PASS: six seeded regions match the current generation baseline")
 	quit()

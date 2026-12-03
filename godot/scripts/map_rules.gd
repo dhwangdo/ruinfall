@@ -19,7 +19,6 @@ const REGION_COMPONENT_MAX_TILES := 152
 const PRUNE_MERGE_MAX_TILES := 195
 const MIN_SPLIT_FRAGMENT_TILES := 16
 const LOOSE_CARD_STICKER_CHANCE := 0.10
-const FLOOR_DECK_COUNT_BONUS := 2 # Preserve the existing density allowance independently of retired setpieces.
 const CHOICE_ALTAR_COUNT_PER_REGION := 3
 const CHOICE_ALTAR_RARE_CHANCE := 0.20
 const REGION_LOOSE_CARD_COUNTS := [
@@ -173,7 +172,6 @@ static func generate_region(map_data: Dictionary, region_index: int, map_seed: i
 		safe_area_blocked, budget))
 	if budget != null and budget.cancelled:
 		return
-	location_counts["floorDeckSpawn"] = roundi(float(int(location_counts["floorDeckSpawn"]) + FLOOR_DECK_COUNT_BONUS) * 1.17)
 	for local_y in range(REGION_HEIGHT):
 		if budget != null and budget.should_yield():
 			await budget.next_frame()

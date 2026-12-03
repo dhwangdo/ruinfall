@@ -71,6 +71,6 @@ godot/tests/에는 독립 실행 probe가 있다. probe 파일 수나 과거 일
 
 게이트는 map_gate_rules.gd가 판정한다. evaluate_option의 region_index 및 apply_option의 네 번째 인수는 게이트가 있는 지역을 전달한다. 신뢰의 도약은 special_terrain_controller.gd에서 성공한 도약만 지역별로 기록하고 run_save.gd가 저장 복원 시 빈 사전을 기본값으로 보완한다. map_view.gd의 게이트 호버 신호는 발견한 닫힌 게이트의 위치를 전달한다. main.gd는 호버 툴팁과 상호작용 창에 같은 조건 표시를 사용한다. gate_region_proof_probe.gd는 지역 간 분리, 실패 제외, 저장 왕복, 호버 및 상호작용 창, 공유 카드 그룹화를 검사한다.
 
-card_grouping.gd는 삭제된 지도 검색에서 분리한 현행 카드 묶음 기능이다. deck_card_view.gd는 현재 덱 카드 목록 표현이며 금고 기능이 아니다. legacy_cleanup_generation_probe.gd는 정리 전후 두 시드×세 지역의 지형·적·게이트·골드·바닥 덱 배치 해시가 같음을 검사한다.
+card_grouping.gd는 삭제된 지도 검색에서 분리한 현행 카드 묶음 기능이다. deck_card_view.gd는 현재 덱 카드 목록을 표시한다. `legacy_cleanup_generation_probe.gd`는 두 시드×세 지역의 지형·적·게이트·골드·바닥 덱 배치를 현행 기준 해시와 대조한다.
 
 전투 연출 속도는 battle_animation_speed.gd의 공유 설정(normal=1, fast=1.5, very_fast=2)이다. main.gd가 ConfigFile의 game/battle_animation_speed를 로드·저장하고 map_settings_panel.gd가 선택 UI를 제공한다. 카드 이동·드로우·연타 이벤트·턴 대기·적 공격/버프·재련·HP와 피해 팝업·사용 큐 이동의 시간만 조절한다. Engine.time_scale과 숫자키 유예 및 입력 판정에는 적용하지 않는다. battle_animation_speed_probe.gd는 기본값·설정 왕복·세 속도의 동일 비행 경로·FIFO 순서·동일 전투 결과를 검사한다.
