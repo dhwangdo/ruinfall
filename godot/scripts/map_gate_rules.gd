@@ -159,7 +159,7 @@ static func option_display_parts(option: Dictionary, eval: Dictionary = {}) -> D
 		"proof_deck_edition_count":
 			return {"tag": tag, "before": "에디션 %d개 이상 덱%s" % [int(option.get("threshold", 1)), deck_suffix], "sticker_id": "", "after": ""}
 		"proof_deck_keyword":
-			return {"tag": tag, "before": "%s 관련 카드 %d장 이상 덱%s" % [str(option.get("keyword_label", "")), int(option.get("threshold", 2)), deck_suffix], "sticker_id": "", "after": ""}
+			return {"tag": tag, "before": "%s 관련 카드가 %d종 이상 든 덱%s" % [str(option.get("keyword_label", "")), int(option.get("threshold", 2)), deck_suffix], "sticker_id": "", "after": ""}
 		"proof_region_wins":
 			return {"tag": tag, "before": "이번 지역 전투 %d승 이상" % int(option.get("threshold", 4)), "sticker_id": "", "after": ""}
 		"proof_kill_enemy":
@@ -304,14 +304,17 @@ static func evaluate_option(run_state: Dictionary, option: Dictionary, region_in
 			var best_kw := 0
 			var matched_name := ""
 			for deck in _owned_decks(run_state):
-				var count := 0
+				var matching_names := {}
 				for raw_card in deck.get("cards", []):
 					if raw_card is Dictionary and card_matches_keyword(raw_card as Dictionary, kw):
-						count += 1
+						var card_name := str(raw_card.get("name", ""))
+						if not card_name.is_empty():
+							matching_names[card_name] = true
+				var count := matching_names.size()
 				best_kw = maxi(best_kw, count)
 				if count >= threshold and matched_name.is_empty():
 					matched_name = str(deck.get("name", ""))
-			return {"ok": not matched_name.is_empty(), "matched_deck_name": matched_name, "status": "최대 %d장 / 기준 %d장" % [best_kw, threshold]}
+			return {"ok": best_kw >= threshold, "matched_deck_name": matched_name, "status": "최대 %d종 / 기준 %d종" % [best_kw, threshold]}
 		"proof_region_wins":
 			var wins := int(run_state.get("region_battle_wins", 0))
 			var threshold := int(option.get("threshold", 4))

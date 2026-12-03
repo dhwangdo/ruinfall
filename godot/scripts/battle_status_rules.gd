@@ -42,6 +42,7 @@ static func decay(state: Dictionary) -> void:
 static func begin_turn(state: Dictionary) -> void:
 	state["cards_played_this_turn"] = 0
 	state["cycle_used"] = false
+	state["giant_used"] = false
 
 
 static func describe_badge(text: String) -> String:

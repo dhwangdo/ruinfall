@@ -124,7 +124,7 @@ func _initialize() -> void:
 	after = Rules.move_hand_card_to_file(before, forge_card.id, 0)
 	assert(after.hand.size() == 1 and after.hand[0].id == forge_card.id and after.hand[0].forged)
 	assert(after.piles[0].size() == 1 and after.forge_count == 1)
-	# Giant refunds 1 energy whenever a card played costs 3 or more effective energy.
+	# Giant refunds 2 energy for the first play per turn that costs 3 or more effective energy.
 	before = state(["giant"])
 	var costly := {"id": 9101, "name": "고비용", "kind": "skill", "effect": "defend", "use_mode": "untargeted", "cost": 3, "value": 5, "revealed": true}
 	var moonstone_costly := {"id": 9102, "name": "할인됨", "kind": "skill", "effect": "defend", "use_mode": "untargeted", "cost": 3, "value": 5, "stickers": ["moonstone"], "revealed": true}
@@ -134,16 +134,24 @@ func _initialize() -> void:
 	before.hand = [costly.duplicate(true)]
 	after = Rules.play_card(before, 9101)
 	assert(after.hand.size() == 1 and after.energy == 2, "Giant cannot discount card affordability below 3")
-	before.energy = 3
-	before.hand = [costly.duplicate(true), moonstone_costly.duplicate(true)]
-	after = Rules.play_card(before, 9101)
-	assert(after.energy == 1 and after.player_block == 5, "Playing 3+ cost card grants +1 energy")
-	after = Rules.play_card(after, 9102)
-	assert(after.hand.size() == 1 and after.energy == 1, "Remaining 1 energy cannot afford 2-cost card")
+	assert(not after.get("giant_used", false))
 	before.energy = 3
 	before.hand = [moonstone_costly.duplicate(true)]
 	after = Rules.play_card(before, 9102)
-	assert(after.energy == 1, "Moonstone-discounted 2-cost play does not trigger Giant")
+	assert(after.energy == 1 and not after.get("giant_used", false), "A discounted 2-cost play does not consume Giant")
+	var other_costly := costly.duplicate(true)
+	other_costly.id = 9103
+	after.energy = 6
+	after.hand = [costly.duplicate(true), other_costly]
+	after = Rules.play_card(after, 9101)
+	assert(after.energy == 5 and after.giant_used, "The first 3+ cost play returns 2 energy")
+	after = Rules.play_card(after, 9103)
+	assert(after.energy == 2 and after.hand.is_empty(), "A second 3+ cost play in the same turn gets no refund")
+	after = Rules.end_turn(after)
+	assert(after.energy == 3 and not after.giant_used, "Giant resets at the next turn start")
+	after.hand = [costly.duplicate(true)]
+	after = Rules.play_card(after, 9101)
+	assert(after.energy == 2 and after.giant_used)
 	var odin := card("odin_spear")
 	before.forge_count = 2
 	assert(Rules.effective_card_cost(before, odin) == int(odin.cost) - 2)

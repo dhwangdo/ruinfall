@@ -20,7 +20,23 @@ class Game extends "res://scripts/main.gd":
 		pass
 func _initialize() -> void:
 	run.call_deferred()
+func _check_keyword_proof() -> void:
+	var option := {"category": "condition", "kind": "proof_deck_keyword", "keyword": "dice", "keyword_label": "주사위", "threshold": 2}
+	var first_card := {"id": 1, "name": "던지기", "effect": "dice_throw", "cost": 1}
+	var modified_copy := {"id": 2, "name": "던지기", "effect": "dice_throw", "cost": 0, "forged": true, "stickers": ["moonstone"]}
+	var second_card := {"id": 3, "name": "운 시험", "effect": "dice_luck_test"}
+	var first_deck := {"name": "첫 덱", "cards": [first_card, modified_copy]}
+	var state := {"owned_decks": [first_deck, {"name": "둘째 덱", "cards": [second_card]}]}
+	var result := Gate.evaluate_option(state, option)
+	assert(not result.ok and result.status == "최대 1종 / 기준 2종", "Copies and cards in other decks cannot satisfy a type count")
+	assert(not Gate.apply_option(state, option))
+	first_deck.cards.append(second_card)
+	result = Gate.evaluate_option(state, option)
+	assert(result.ok and result.matched_deck_name == "첫 덱")
+	assert(Gate.option_display_parts(option, result).before == "주사위 관련 카드가 2종 이상 든 덱 (덱 첫 덱)")
+	assert(Gate.apply_option(state, option))
 func run() -> void:
+	_check_keyword_proof()
 	var option := {"category": "condition", "kind": "proof_leap_of_faith", "threshold": 1}
 	assert(Gate.option_display_parts(option).before == "이번 지역에서 ")
 	var host := Host.new()
@@ -93,5 +109,5 @@ func run() -> void:
 	game.queue_free()
 	host.free()
 	await process_frame
-	print("PASS: regional leap proof, saved counts, gate hover visibility and interaction, shared card grouping")
+	print("PASS: regional leap proof, unique keyword card types, saved counts, gate hover and interaction")
 	quit()

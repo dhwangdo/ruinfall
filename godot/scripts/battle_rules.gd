@@ -1274,9 +1274,11 @@ static func _resolve_card_play(state: Dictionary, card_id: int, play_view: Varia
 	var contracts: Array = next.get("free_card_contracts", [])
 	if not contracts.is_empty():
 		contracts.pop_front()
-	var giant_triggered: bool = cost >= 3 and next.get("deck_editions", []).has("giant")
+	var giant_triggered: bool = cost >= 3 and not bool(next.get("giant_used", false)) \
+		and next.get("deck_editions", []).has("giant")
 	if giant_triggered:
-		next["energy"] = int(next["energy"]) + 1
+		next["giant_used"] = true
+		next["energy"] = int(next["energy"]) + 2
 	next["cards_played_this_turn"] = int(next.get("cards_played_this_turn", 0)) + 1
 	# Cleansing on Brave Strike must occur before damage is calculated.
 	StatusRules.cleanse(next, card.get("remove_player_debuffs", {}))
@@ -1306,7 +1308,7 @@ static func _resolve_card_play(state: Dictionary, card_id: int, play_view: Varia
 			StatusRules.apply_player_debuff(next, str(kind), int(card["self_debuffs"][kind]))
 		completed_runs += 1
 	if giant_triggered:
-		next["message"] += " · 거인: 에너지 1 획득"
+		next["message"] += " · 거인: 에너지 2 반환"
 	var parachute_pending := _finalize_card_destination_and_draws(next, card, card_index, effect, hit_count, maxi(1, completed_runs))
 	return _resolve_post_play_outcomes(next, card, card_id, effect, thorn_damage_total, parachute_pending, play_view)
 
