@@ -1,5 +1,8 @@
 extends SceneTree
 
+const Rules := preload("res://scripts/map_rules.gd")
+const RunSave := preload("res://scripts/run_save.gd")
+
 class Game extends "res://scripts/main.gd":
 	func _ready() -> void:
 		set_process(false)
@@ -29,7 +32,7 @@ func run() -> void:
 	# Floor-card materialization also advances the shared ID counter.
 	assert(deck.cards.size() == 12 and game.run_state.next_card_id >= 13)
 	assert(game.run_state.deck == deck.cards and game.run_state.active_deck_id == deck.id)
-	assert(game.run_state.player_hp == 60 and game.run_state.max_hp == 60)
+	assert(game.run_state.player_hp == 50 and game.run_state.max_hp == 50)
 	assert(game.run_state.gods_lament_charges == 0)
 	var attacks := {}
 	var defenses := {}
@@ -48,7 +51,37 @@ func run() -> void:
 		else:
 			defenses[card.name] = true
 	assert(attacks.size() == 2 and defenses.size() == 2 and solar_count == 2)
+	await _check_region_entry_and_save(game)
 	game.queue_free()
 	await process_frame
-	print("PASS: new run has 60 HP, no Lament, and one 20-slot deck with 10 basics and 2 Solar Fragments")
+	print("PASS: starter deck, health, region entry and save restoration without Lament")
 	quit()
+
+
+func _check_region_entry_and_save(game: Game) -> void:
+	var map: Dictionary = game.run_state.map
+	Rules.generate_region(map, 2, game.run_state.map_seed)
+	game.run_state.skip_safe_leave_warning = true
+	game.run_state.position = map.safe_portals[1]
+	game._use_current_map_tile()
+	assert(Rules.region_index_at(game.run_state.position) == 2)
+	assert(game.run_state.gods_lament_charges == 0, "Entering a ready region grants no Lament")
+	game.run_state.position = map.safe_portals[2]
+	game._use_current_map_tile()
+	while game.screen_name == "runLoading":
+		await process_frame
+	assert(Rules.region_index_at(game.run_state.position) == 3)
+	assert(game.run_state.gods_lament_charges == 0, "Entering after region generation grants no Lament")
+	var saved: Dictionary = game.run_state.duplicate(true)
+	var fallback_name := func() -> String: return "탐험가"
+	saved.gods_lament_charges = 2
+	saved.max_hp = 60
+	saved.player_hp = 58
+	RunSave.normalize_loaded_run(saved, fallback_name)
+	assert(saved.gods_lament_charges == 0, "Old saved charges are cleared")
+	assert(saved.max_hp == 50 and saved.player_hp == 50, "Old saves are capped at 50 HP")
+	saved.erase("gods_lament_charges")
+	saved.player_hp = 32
+	RunSave.normalize_loaded_run(saved, fallback_name)
+	assert(saved.gods_lament_charges == 0, "Old saves with no charge field get zero")
+	assert(saved.player_hp == 32, "Updating maximum HP preserves existing damage below the cap")

@@ -81,7 +81,7 @@ static func roll_region_location_counts(seed_value: int, region_index: int) -> D
 		"tinkerer": 1,
 		"cardTransmuter": 1,
 		"wayfinder": 3,
-		"demolitionSite": 1,
+		"demolitionSite": 3,
 		"leapOfFaith": 2,
 		"timeRoomGate": (1 if region_index < 5 else 0) if TIME_ROOM_GATE_ENABLED else 0,
 	}

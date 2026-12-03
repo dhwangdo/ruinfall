@@ -1320,7 +1320,7 @@ func _wait_for_region_and_enter_portal(target_region: int) -> void:
 		return
 	run_state["position"] = Vector2i(MapRules.START.x, target_region * MapRules.REGION_STRIDE)
 	safe_area_unlock_pending_animation = false
-	run_state["gods_lament_charges"] = 0 if target_region == 1 else 2
+	run_state["gods_lament_charges"] = 0
 	run_state["region_battle_wins"] = 0
 	run_state["gate_vision_penalty"] = 0
 	MapRules.reveal_visible(run_state["map"], run_state["position"], _player_vision_radius())
@@ -2252,7 +2252,7 @@ func _use_current_map_tile() -> void:
 			return
 		run_state["position"] = Vector2i(MapRules.START.x, target_region * MapRules.REGION_STRIDE)
 		safe_area_unlock_pending_animation = false
-		run_state["gods_lament_charges"] = 0 if target_region == 1 else 2
+		run_state["gods_lament_charges"] = 0
 		run_state["region_battle_wins"] = 0
 		run_state["gate_vision_penalty"] = 0
 	else:

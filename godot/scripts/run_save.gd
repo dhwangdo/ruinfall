@@ -5,7 +5,7 @@ const MapRules = preload("res://scripts/map_rules.gd")
 const PlayerTileArt = preload("res://scripts/player_tile_art.gd")
 const CardCatalog = preload("res://scripts/card_catalog.gd")
 const CardStickers = preload("res://scripts/stickers.gd")
-const PLAYER_MAX_HP := 60
+const PLAYER_MAX_HP := 50
 
 
 static func read_saved_run(save_path: String) -> Dictionary:
@@ -50,8 +50,8 @@ static func normalize_loaded_run(run_state: Dictionary, random_player_name: Call
 	for key in defaults:
 		if not run_state.has(key):
 			run_state[key] = defaults[key]
-	if not run_state.has("gods_lament_charges"):
-		run_state["gods_lament_charges"] = 0 if (MapRules.is_gateway_tile(run_state["map"], run_state["position"]) or MapRules.region_index_at(run_state["position"]) <= 1) else 2
+	# Clear charges granted by region entry in older saves.
+	run_state["gods_lament_charges"] = 0
 	if not run_state.has("owned_decks") or typeof(run_state["owned_decks"]) != TYPE_ARRAY:
 		run_state["active_deck_id"] = "starter"
 		run_state["owned_decks"] = [{"id": "starter", "name": "시작 덱", "capacity": 20,

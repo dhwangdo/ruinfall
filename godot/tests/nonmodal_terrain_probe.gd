@@ -7,13 +7,12 @@ const StickerServices = preload("res://scripts/sticker_services.gd")
 
 
 func _initialize() -> void:
-	# 1. Verify 1x2 and 3x2 T-shape footprints across 3 seeds x 3 regions.
+	# 1. Verify service footprints and demolition site counts across three seeds.
 	var counts := {"cardTransmuter": 0, "tinkerer": 0, "stickerAltar": 0, "demolitionSite": 0}
 	for raw_seed in [101, 2026, 7777]:
 		var seed_val := int(raw_seed)
 		var map_data := MapRules.create_empty_map(seed_val)
-		for raw_r in [1, 2, 3]:
-			var region := int(raw_r)
+		for region in range(1, MapRules.REGION_COUNT):
 			MapRules.generate_region(map_data, region, seed_val)
 			var start_y := region * MapRules.REGION_STRIDE
 			var end_y := start_y + MapRules.REGION_HEIGHT - 1
@@ -21,6 +20,7 @@ func _initialize() -> void:
 			var slots: Dictionary = map_data["service_slot_tiles"]
 			var walkable: Dictionary = map_data["walkable"]
 			var gold_piles: Dictionary = map_data["gold_piles"]
+			var demolition_sites := 0
 			for raw_pos in room_types.keys():
 				var pos: Vector2i = raw_pos
 				if pos.y < start_y or pos.y > end_y:
@@ -29,6 +29,8 @@ func _initialize() -> void:
 				if not NonmodalRules.is_nonmodal_kind(rt):
 					continue
 				counts[rt] = int(counts[rt]) + 1
+				if rt == "demolitionSite":
+					demolition_sites += 1
 				assert(walkable.has(pos), "Terrain anchor must be walkable")
 				var defs := NonmodalRules.slot_defs_for(rt)
 				for sd in defs:
@@ -38,9 +40,10 @@ func _initialize() -> void:
 					assert((slots[sp] as Dictionary).get("terrain_pos") == pos, "Slot back-reference mismatch")
 					assert(not gold_piles.has(sp), "Gold pile spawned on altar slot %s" % str(sp))
 					assert(NonmodalRules.terrain_for_tile(map_data, sp) == pos, "terrain_for_tile mismatch")
+			assert(demolition_sites == 3, "Expected three demolition sites in region %d" % region)
 
 	for kind in counts.keys():
-		assert(int(counts[kind]) >= 9, "Expected %s in every region, got %d" % [kind, int(counts[kind])])
+		assert(int(counts[kind]) >= 3 * (MapRules.REGION_COUNT - 1), "Expected %s in every tested region, got %d" % [kind, int(counts[kind])])
 
 	# 2. Functional unit tests for all 4 non-modal terrains.
 	var rng := RandomNumberGenerator.new()
