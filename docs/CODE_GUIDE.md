@@ -47,7 +47,7 @@ deck_card_variety_probe.gd는 용량별 종류 수 분포, 특별 사본 조합,
 
 map_deck_preview.gd는 DeckCardView.create(deck, false)로 일반 빈 슬롯만 숨기고 최대 폭 620으로 배치한다. 기본 create(deck)는 편집기의 빈 슬롯을 계속 표시한다. map_deck_preview_probe.gd는 빈 희귀 슬롯 유지와 여러 화면 폭에서의 배치를, debug_deck_limit_probe.gd는 일반 모드 4개/디버그 100개 소지 한도와 선택기를 검사한다.
 
-생성 스티커는 특별 이상에만 붙이고 목표 평균은 0.25+지역/4다. build_deck_maxent.py는 최소 기초 두 자리와 스티커 부착 대상이 함께 확보되는 영역에서 분포를 다시 보정한다. 모델 데이터와 docs/data/deck-maxent-validation.json은 함께 재생성한다. deck_sticker_generation_probe.gd는 실제 생성 덱의 스티커 평균·등급 제한·예산 소진 및 수동 부착의 기존 허용을 검사하고, deck_maxent_probe.gd는 나머지 목표 평균·가치 및 용량 편차를 검사한다.
+생성 스티커는 특별 이상에만 붙이고 목표 평균은 0.25+지역/4다. build_deck_maxent.py는 최소 기초 두 자리와 스티커 부착 대상이 함께 확보되는 영역에서 분포를 다시 보정한다. 모델 데이터와 docs/data/deck-maxent-validation.json은 함께 재생성한다. deck_sticker_generation_probe.gd는 실제 생성 덱의 스티커 평균·등급 제한·예산 소진 및 수동 부착의 기존 허용을 검사하고, deck_maxent_probe.gd는 목표 평균과 총점·용량·찬 희귀 슬롯·전체 희귀 슬롯의 편차를 검사한다. 점수 추첨에서는 찬 칸과 빈 칸의 조합을 하나의 단계로 묶고, 그 단계에 배정된 점수에 맞춰 두 칸 수를 뽑는다.
 
 deck_startup_probe.gd는 실제 새 탐험 시작 함수를 호출해 A덱 하나·용량 20·기초 10장과 태양의 파편 2장·공격 2종/수비 2종, 체력 60, 시작 비탄 제외, 카드 띠 색상을 확인한다. 이 검사는 저장 함수와 화면 표시를 대체해 플레이어 세이브를 쓰지 않는다. 2026-12-01 검사에서 기존 dice_cards_probe.gd의 양극화 기대값과 battle_hand_input_probe.gd의 즉시 키 해제 기대값은 변경 전 HEAD를 별도 프로젝트로 실행해도 실패했다. 이번 개편의 검사 통과 여부와 이 두 기존 실패를 구분한다.
 

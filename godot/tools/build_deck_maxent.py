@@ -19,11 +19,13 @@ from scipy.special import logsumexp
 ROOT = Path(__file__).resolve().parents[2]
 A = np.array([12., 8., 6., 15., 5.])
 A_INT = [12, 8, 6, 15, 5]
-MEAN_BASE = np.array([1.0, 1.125, .375, .5, .5])
-MEAN_GROWTH = np.array([.5, .375, .125, .5, .25])
+MEAN_BASE = np.array([1.0, 1.125, .375, .3, .5])
+MEAN_GROWTH = np.array([.5, .375, .125, .3, .25])
 MINIMUM_BASIC_CARDS = 2
 SIGMA_BASE, SIGMA_GROWTH = 6., 2.
 CAP_SIGMA_BASE, CAP_SIGMA_GROWTH = 3.5, .35
+FILLED_RARE_SIGMA_BASE, FILLED_RARE_SIGMA_GROWTH = .81685, .2108
+TOTAL_RARE_SIGMA_BASE, TOTAL_RARE_SIGMA_GROWTH = .7701, .1921
 EDITION_SOURCE = (ROOT / "godot/scripts/deck_editions.gd").read_text(encoding="utf-8")
 EDITION_IDS = re.findall(r'"([^"]+)"', re.search(r"const IDS: Array\[String\] = \[(.*?)\]", EDITION_SOURCE, re.S)[1])
 EDITION_SCORE_MAP = {
@@ -44,7 +46,9 @@ def fit(region):
     mean = MEAN_BASE + MEAN_GROWTH * (region - 1)
     sigma = SIGMA_BASE + SIGMA_GROWTH * (region - 1)
     cap_sigma = CAP_SIGMA_BASE + CAP_SIGMA_GROWTH * (region - 1)
-    x_sigma = cap_sigma / 5.0
+    filled_rare_sigma = FILLED_RARE_SIGMA_BASE + FILLED_RARE_SIGMA_GROWTH * (region - 1)
+    total_rare_sigma = TOTAL_RARE_SIGMA_BASE + TOTAL_RARE_SIGMA_GROWTH * (region - 1)
+    constrained_variances = np.square([cap_sigma / 5.0, filled_rare_sigma, total_rare_sigma])
     score_mean = float(mean @ A)
     score_cap = int(math.ceil(score_mean + 7.0 * sigma))
     upper = [min(int(score_cap // A_INT[i]), EDITION_TOTAL if i == 3 else 100) for i in range(5)]
@@ -78,12 +82,13 @@ def fit(region):
 
     v = np.array(states, dtype=np.int16)
     s_centered = v @ A - score_mean
-    x_centered = v[:, 0] - mean[0]
-    # True 7-constraint MaxEnt: exact means E[v] = mean, exact Var(A.v) = sigma^2, exact Var(5*x) = cap_sigma^2.
+    x_delta, filled_delta, empty_delta = (v[:, :3] - mean[:3]).T
+    constrained_deltas = np.column_stack([x_delta, filled_delta, filled_delta + empty_delta])
+    # Fit the means and the variances of score, capacity, filled rare slots and total rare slots.
     f = np.column_stack([
         v - mean,
         (s_centered * s_centered - sigma * sigma) / (sigma * sigma),
-        (x_centered * x_centered - x_sigma * x_sigma) / (x_sigma * x_sigma),
+        (constrained_deltas ** 2 - constrained_variances) / constrained_variances,
     ])
 
     def objective(theta):
@@ -94,7 +99,7 @@ def fit(region):
 
     opt = minimize(
         objective,
-        np.array([0., 0., 0., 0., 0., -0.5, -0.5]),
+        np.array([0., 0., 0., 0., 0., -.5, -.5, -.5, -.5]),
         jac=True,
         method="L-BFGS-B",
         options={"maxiter": 1000, "gtol": 1e-10, "ftol": 1e-15, "maxcor": 25},
@@ -111,29 +116,40 @@ def fit(region):
 
     h = opt.x[:5]
     gamma = float(-opt.x[5] / (sigma * sigma))
-    beta_x = float(-opt.x[6] / (x_sigma * x_sigma))
-    assert beta_x >= 0.0, f"Expected non-negative beta_x for region {region}, got {beta_x}"
-    # Shift linear weights by c_shift * A so every shifted h_s[i] <= 0 (guarantees overflow-free DP in runtime).
-    c_shift = float(np.max(h / A))
-    h_s = h - c_shift * A
+    cap_beta, filled_rare_beta, total_rare_beta = -opt.x[6:] / constrained_variances
+
+    filled, empty = np.indices((upper[1] + 1, upper[2] + 1))
+    rare_scores = A_INT[1] * filled + A_INT[2] * empty
+    allowed_rare = rare_scores <= score_cap
+    rare_logs = (h[1] * filled + h[2] * empty
+                 - filled_rare_beta * (filled - mean[1]) ** 2
+                 - total_rare_beta * (filled + empty - mean[1] - mean[2]) ** 2)
+    capacity_steps = np.arange(upper[0] + 1)
+    editions = np.arange(upper[3] + 1)
+    stickers = np.arange(upper[4] + 1)
+    groups = [
+        (A_INT[0] * capacity_steps, h[0] * capacity_steps - cap_beta * (capacity_steps - mean[0]) ** 2),
+        (rare_scores[allowed_rare], rare_logs[allowed_rare]),
+        (A_INT[3] * editions, h[3] * editions),
+        (A_INT[4] * stickers, h[4] * stickers),
+    ]
 
     # Measure exact validity acceptance rate of the unconstrained 1D score-DP proposal.
     dp = np.zeros(score_cap + 1, dtype=np.float64)
     dp[0] = 1.0
-    for i in range(5):
+    log_shift = 0.0
+    for group_scores, log_weights in groups:
         ndp = np.zeros(score_cap + 1, dtype=np.float64)
-        ai = A_INT[i]
-        for val in range(upper[i] + 1):
-            log_wt = h_s[i] * val - (beta_x * (val - mean[0]) ** 2 if i == 0 else 0.0)
-            wt = math.exp(log_wt)
-            shift = ai * val
-            if shift <= score_cap:
-                ndp[shift:] += dp[:score_cap + 1 - shift] * wt
+        max_log_weight = log_weights.max()
+        log_shift += max_log_weight
+        score_weights = np.bincount(group_scores, weights=np.exp(log_weights - max_log_weight))
+        for shift in np.flatnonzero(score_weights):
+            ndp[shift:] += dp[:score_cap + 1 - shift] * score_weights[shift]
         dp = ndp
     s_grid = np.arange(score_cap + 1, dtype=np.float64)
-    log_uncon = np.where(dp > 0.0, np.log(np.maximum(dp, 1e-300)) + c_shift * s_grid - gamma * (s_grid - score_mean) ** 2, -1e30)
-    log_z_uncon = float(logsumexp(log_uncon))
-    log_z_con = float(logsumexp(v @ h - gamma * (v @ A - score_mean) ** 2 - beta_x * (v[:, 0] - mean[0]) ** 2))
+    log_uncon = np.where(dp > 0.0, np.log(np.maximum(dp, 1e-300)) - gamma * (s_grid - score_mean) ** 2, -1e30)
+    log_z_uncon = float(logsumexp(log_uncon)) + log_shift
+    log_z_con = value + float(mean @ h + opt.x[5:].sum())
     acceptance = math.exp(log_z_con - log_z_uncon)
 
     boundary = [float(p[v[:, i] == upper[i]].sum()) for i in range(5)]
@@ -143,12 +159,15 @@ def fit(region):
         score_mean=score_mean,
         score_sigma=sigma,
         cap_sigma=cap_sigma,
+        filled_rare_sigma=filled_rare_sigma,
+        total_rare_sigma=total_rare_sigma,
         score_cap=score_cap,
         upper=upper,
         linear=h.tolist(),
         gamma=gamma,
-        beta_x=beta_x,
-        c_shift=c_shift,
+        cap_beta=float(cap_beta),
+        filled_rare_beta=float(filled_rare_beta),
+        total_rare_beta=float(total_rare_beta),
     )
     report = dict(
         region=region,
@@ -189,7 +208,7 @@ if __name__ == "__main__":
         json.dumps(
             dict(
                 model="maxent-v2",
-                sampler="score-dp",
+                sampler="score-dp-rare-pair",
                 weights=A.tolist(),
                 edition_ids=EDITION_IDS,
                 edition_scores=EDITION_SCORE_MAP,

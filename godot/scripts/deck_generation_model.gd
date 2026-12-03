@@ -2,6 +2,9 @@ extends RefCounted
 
 const Editions = preload("res://scripts/deck_editions.gd")
 const VALUES := [12, 8, 6, 15, 5]
+# Filled and empty rare slots share one DP stage. Both of their point costs are even.
+const SCORE_GROUPS := [0, 1, 3, 4]
+const RARE_SCORE_STEP := 2
 const TABLE_PATH := "res://assets/data/deck_maxent.json"
 const PERMANENT_TABLE_PATH := "res://assets/data/permanent_deck_counts.json"
 const PERMANENT_POINTS := [6, 9, 15]
@@ -17,6 +20,7 @@ static func _prepare() -> void:
 		return
 	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(TABLE_PATH))
 	assert(data.get("model", "") == "maxent-v2", "Missing maximum entropy deck coefficients")
+	assert(data.get("sampler", "") == "score-dp-rare-pair", "Rebuild deck_maxent.json for rare slot constraints")
 	assert(int(data.get("minimum_basic_cards", -1)) == 2, "Rebuild deck_maxent.json for sticker host constraints")
 	for i in range(5):
 		assert(int(data.weights[i]) == VALUES[i], "Deck values changed: rebuild deck_maxent.json")
@@ -117,7 +121,7 @@ static func _fallback_roll(region: int, random: RandomNumberGenerator) -> Dictio
 	var edition_total := 0
 	for value in Editions.SCORES.values():
 		edition_total += int(value)
-	var means := [0.7 + r / 2.0, 0.75 + 0.375 * r, 0.25 + 0.125 * r, minf(float(edition_total - 1), r / 2.0), 0.25 + r / 4.0]
+	var means := [0.7 + r / 2.0, 0.75 + 0.375 * r, 0.25 + 0.125 * r, minf(float(edition_total - 1), 0.3 * r), 0.25 + r / 4.0]
 	var v: Array = []
 	while true:
 		v = []
@@ -142,6 +146,42 @@ static func _sample_cdf(cdf: Array, random: RandomNumberGenerator) -> int:
 	return low
 
 
+static func _rare_score_options(fit: Dictionary) -> Dictionary:
+	var score_cap := int(fit.score_cap)
+	var filled_mean := float(fit.mean[1])
+	var total_mean := filled_mean + float(fit.mean[2])
+	var filled_beta := float(fit.filled_rare_beta)
+	var total_beta := float(fit.total_rare_beta)
+	var buckets: Array = []
+	buckets.resize(score_cap / RARE_SCORE_STEP + 1)
+	var max_log_weight := -INF
+	for filled in range(int(fit.upper[1]) + 1):
+		var filled_score := int(VALUES[1]) * filled
+		var filled_delta := float(filled) - filled_mean
+		var filled_log := float(fit.linear[1]) * filled - filled_beta * filled_delta * filled_delta
+		for empty in range(int(fit.upper[2]) + 1):
+			var rare_score := filled_score + int(VALUES[2]) * empty
+			if rare_score > score_cap:
+				break
+			var total_delta := float(filled + empty) - total_mean
+			var log_weight := filled_log + float(fit.linear[2]) * empty - total_beta * total_delta * total_delta
+			var index := rare_score / RARE_SCORE_STEP
+			if buckets[index] == null:
+				buckets[index] = []
+			buckets[index].append([filled, empty, log_weight])
+			max_log_weight = maxf(max_log_weight, log_weight)
+	var weights := PackedFloat64Array()
+	weights.resize(buckets.size())
+	for i in range(buckets.size()):
+		if buckets[i] == null:
+			continue
+		for choice in buckets[i]:
+			var weight := exp(float(choice[2]) - max_log_weight)
+			weights[i] += weight
+			choice[2] = weights[i]
+	return {"weights": weights, "splits": buckets}
+
+
 static func _get_score_dp_sampler(region: int) -> Dictionary:
 	if _samplers.has(region):
 		return _samplers[region]
@@ -149,47 +189,52 @@ static func _get_score_dp_sampler(region: int) -> Dictionary:
 	var s_cap := int(fit.score_cap)
 	var s_mean := float(fit.score_mean)
 	var gamma := float(fit.gamma)
-	var beta_x := float(fit.get("beta_x", 0.0))
+	var cap_beta := float(fit.cap_beta)
 	var mean_x := float(fit.mean[0])
-	var c_shift := float(fit.c_shift)
 	var upper: Array = fit.upper
 	var linear: Array = fit.linear
+	var rare := _rare_score_options(fit)
 
-	# Build shifted per-coordinate weights exp((h_i - c_shift * A_i) * val) <= 1.0 (overflow-free).
+	# The rare stage sums all filled/empty combinations that have the same point cost.
 	var wts: Array = []
 	var dp: Array = []
 	var dp0 := PackedFloat64Array()
 	dp0.resize(s_cap + 1)
 	dp0[0] = 1.0
 	dp.append(dp0)
-	for i in range(5):
-		var ai: int = VALUES[i]
-		var ui := int(upper[i])
-		var hs: float = float(linear[i]) - c_shift * float(ai)
+	for stage in range(SCORE_GROUPS.size()):
+		var i: int = SCORE_GROUPS[stage]
+		var ai: int = RARE_SCORE_STEP if i == 1 else VALUES[i]
 		var wi := PackedFloat64Array()
-		wi.resize(ui + 1)
-		for val in range(ui + 1):
-			var log_wt := hs * float(val)
-			if i == 0 and beta_x != 0.0:
-				var dx := float(val) - mean_x
-				log_wt -= beta_x * dx * dx
-			wi[val] = exp(log_wt)
+		if i == 1:
+			wi = rare.weights
+		else:
+			wi.resize(int(upper[i]) + 1)
+			var max_log_weight := -INF
+			for val in range(wi.size()):
+				wi[val] = float(linear[i]) * val
+				if i == 0:
+					var delta := float(val) - mean_x
+					wi[val] -= cap_beta * delta * delta
+				max_log_weight = maxf(max_log_weight, wi[val])
+			for val in range(wi.size()):
+				wi[val] = exp(wi[val] - max_log_weight)
 		wts.append(wi)
-		var prev: PackedFloat64Array = dp[i]
+		var prev: PackedFloat64Array = dp[stage]
 		var next_dp := PackedFloat64Array()
 		next_dp.resize(s_cap + 1)
 		for s in range(s_cap + 1):
 			var pv := prev[s]
 			if pv == 0.0:
 				continue
-			for val in range(ui + 1):
+			for val in range(wi.size()):
 				var ns := s + ai * val
 				if ns > s_cap:
 					break
 				next_dp[ns] += pv * wi[val]
 		dp.append(next_dp)
 
-	var total_dp: PackedFloat64Array = dp[5]
+	var total_dp: PackedFloat64Array = dp.back()
 	var log_w := PackedFloat64Array()
 	log_w.resize(s_cap + 1)
 	var max_log := -1e30
@@ -197,7 +242,7 @@ static func _get_score_dp_sampler(region: int) -> Dictionary:
 		var cnt := total_dp[s]
 		if cnt > 0.0:
 			var diff := float(s) - s_mean
-			var lw := log(cnt) + c_shift * float(s) - gamma * diff * diff
+			var lw := log(cnt) - gamma * diff * diff
 			log_w[s] = lw
 			if lw > max_log:
 				max_log = lw
@@ -215,7 +260,7 @@ static func _get_score_dp_sampler(region: int) -> Dictionary:
 		score_cdf[s] = float(score_cdf[s]) / acc
 	score_cdf[s_cap] = 1.0
 
-	var sampler := {"dp": dp, "wts": wts, "upper": upper, "score_cdf": score_cdf}
+	var sampler := {"dp": dp, "wts": wts, "rare_splits": rare.splits, "score_cdf": score_cdf}
 	_samplers[region] = sampler
 	return sampler
 
@@ -223,21 +268,20 @@ static func _get_score_dp_sampler(region: int) -> Dictionary:
 static func _draw_shape_at_score(total_score: int, sampler: Dictionary, random: RandomNumberGenerator) -> Array:
 	var dp: Array = sampler["dp"]
 	var wts: Array = sampler["wts"]
-	var upper: Array = sampler["upper"]
-	var available: PackedFloat64Array = dp[5]
+	var available: PackedFloat64Array = dp.back()
 	if total_score < 0 or total_score >= available.size() or available[total_score] <= 0.0:
 		return []
 	var rem_s := total_score
 	var v := [0, 0, 0, 0, 0]
-	for i in range(4, -1, -1):
-		var ai: int = VALUES[i]
-		var ui := int(upper[i])
-		var prev: PackedFloat64Array = dp[i]
-		var wi: PackedFloat64Array = wts[i]
-		var target := random.randf() * float((dp[i + 1] as PackedFloat64Array)[rem_s])
+	for stage in range(SCORE_GROUPS.size() - 1, -1, -1):
+		var i: int = SCORE_GROUPS[stage]
+		var ai: int = RARE_SCORE_STEP if i == 1 else VALUES[i]
+		var prev: PackedFloat64Array = dp[stage]
+		var wi: PackedFloat64Array = wts[stage]
+		var target := random.randf() * float((dp[stage + 1] as PackedFloat64Array)[rem_s])
 		var acc := 0.0
 		var chosen := 0
-		for val in range(ui + 1):
+		for val in range(wi.size()):
 			var ps := rem_s - ai * val
 			if ps < 0:
 				break
@@ -247,8 +291,19 @@ static func _draw_shape_at_score(total_score: int, sampler: Dictionary, random: 
 				acc += term
 				if acc >= target:
 					break
-		v[i] = chosen
 		rem_s -= ai * chosen
+		if i == 1:
+			var split_target := random.randf() * wi[chosen]
+			var choices: Array = sampler.rare_splits[chosen]
+			var split: Array = choices.back()
+			for choice in choices:
+				if split_target < float(choice[2]):
+					split = choice
+					break
+			v[1] = split[0]
+			v[2] = split[1]
+		else:
+			v[i] = chosen
 	return v
 
 
