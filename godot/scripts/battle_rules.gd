@@ -8,6 +8,7 @@ const DiceRules = preload("res://scripts/battle_dice_rules.gd")
 
 const STARTING_ENERGY := 3
 const CARDS_PER_FILE := 5
+const MAX_OBSIDIAN_FORGES := 99
 const EnemyCatalog = preload("res://scripts/enemy_catalog.gd")
 const CardCatalog = preload("res://scripts/card_catalog.gd")
 const CardStickers = preload("res://scripts/stickers.gd")
@@ -600,13 +601,10 @@ static func _resolve_forge_placement(state: Dictionary, moving_card: Dictionary,
 		return {"applied": false, "card": moving_card, "target": target_card}
 	if str(moving_card.get("effect", "")) == "obsidian_dagger":
 		var completed_forges: Array = moving_card.get("forge_costs_completed", [])
-		if completed_forges.size() >= 99 or str(target_card.get("kind", "")) != "strike":
+		if completed_forges.size() >= MAX_OBSIDIAN_FORGES or str(target_card.get("kind", "")) != "strike":
 			return {"applied": false, "card": moving_card, "target": target_card}
 		var dagger := moving_card.duplicate(true)
-		var next_completed_forges: Array = completed_forges.duplicate()
-		next_completed_forges.append(completed_forges.size() + 1)
-		dagger["forge_costs_completed"] = next_completed_forges
-		dagger["forged"] = true
+		_add_obsidian_forge(dagger)
 		state["forge_count"] = int(state.get("forge_count", 0)) + 1
 		return {"applied": true, "card": dagger, "target": {}, "consumes_target": true}
 	if bool(moving_card.get("forged", false)):
@@ -641,20 +639,35 @@ static func _resolve_forge_placement(state: Dictionary, moving_card: Dictionary,
 	return {"applied": true, "card": forged_card, "target": updated_target}
 
 
+static func _add_obsidian_forge(card: Dictionary) -> void:
+	var completed: Array = card.get("forge_costs_completed", [])
+	completed.append(completed.size() + 1)
+	card["forge_costs_completed"] = completed
+	card["forged"] = true
+
+
 static func _apply_quick_hammer(cards: Array, random: RandomNumberGenerator) -> int:
 	var candidates: Array[int] = []
 	for index in range(cards.size()):
 		var card: Dictionary = cards[index]
-		if bool(card.get("forged", false)) or str(card.get("effect", "")) in ["exchange", "obsidian_dagger"]:
+		var effect := str(card.get("effect", ""))
+		if bool(card.get("forged", false)) or effect == "exchange":
 			continue
-		if card.has("forge_cost") or card.has("forge_costs") or card.has("forge_target_name") or bool(card.get("forge_any", false)):
+		if effect == "obsidian_dagger":
+			if (card.get("forge_costs_completed", []) as Array).size() < MAX_OBSIDIAN_FORGES:
+				candidates.append(index)
+		elif card.has("forge_cost") or card.has("forge_costs") or card.has("forge_target_name") or bool(card.get("forge_any", false)):
 			candidates.append(index)
 	if candidates.is_empty():
 		return -1
 	var selected: int = candidates[random.randi_range(0, candidates.size() - 1)]
-	cards[selected]["forged"] = true
-	if str(cards[selected].get("effect", "")) == "spinning_slash":
-		cards[selected]["use_mode"] = "untargeted"
+	var forged_card: Dictionary = cards[selected]
+	if str(forged_card.get("effect", "")) == "obsidian_dagger":
+		_add_obsidian_forge(forged_card)
+	else:
+		forged_card["forged"] = true
+		if str(forged_card.get("effect", "")) == "spinning_slash":
+			forged_card["use_mode"] = "untargeted"
 	return selected
 
 
@@ -1893,10 +1906,10 @@ static func _apply_card_play_effect(next: Dictionary, card: Dictionary, card_id:
 		"dice_palm_reading":
 			var palm_res := DiceRules.consume_qualifying(next, 10)
 			if bool(palm_res.get("consumed", false)):
-				var avail := _available_draw_card_count(next)
-				next["pending_draws"] = mini(int(next.get("pending_draws", 0)) + 3, avail)
 				next["stars"] = int(next.get("stars", 0)) + 1
-				next["message"] += " · 주사위(%d) 소모 · 3장 드로우 · ★ 1 획득" % int(palm_res.get("effective", 0))
+				var palm_drawn := _draw_random_cards(next, 3)
+				next["message"] += " · 주사위(%d) 소모 · 무작위로 %d장 뽑음 · ★ 1 획득" % [
+					int(palm_res.get("effective", 0)), palm_drawn]
 		"dice_refracted_ray":
 			var ray_count := 1
 			var ray_res := DiceRules.consume_qualifying(next, 15)

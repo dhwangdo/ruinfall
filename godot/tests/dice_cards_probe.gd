@@ -172,9 +172,23 @@ func _initialize() -> void:
 
 	s = make_state()
 	s["piles"] = [[make_card("strike"), make_card("strike"), make_card("strike"), make_card("strike")]]
+	var palm_stars := int(s["stars"])
+	s["dice"] = [9]
+	s = play_effect(s, "dice_palm_reading")
+	assert(s["dice"] == [9] and s["hand"].is_empty() and s["stars"] == palm_stars)
 	s["dice"] = [10]
 	s = play_effect(s, "dice_palm_reading")
-	assert(int(s["pending_draws"]) == 3 and s["dice"].is_empty())
+	assert(s["pending_draws"] == 0 and s["hand"].size() == 3 and s["dice"].is_empty())
+	assert(s["piles"][0].size() == 1 and s["stars"] == palm_stars + 1)
+	assert(Formatter.format(make_card("dice_palm_reading")).contains("카드를 무작위로 3장 뽑고"))
+
+	s = make_state()
+	s["piles"] = [[make_card("strike"), make_card("strike")], [make_card("strike")]]
+	s["enemies"][0].merge({"seals_pile": true, "sealed_turn": s["turn"], "sealed_pile_index": 0}, true)
+	s["dice"] = [10]
+	s = play_effect(s, "dice_palm_reading")
+	assert(s["hand"].size() == 1 and s["pending_draws"] == 0)
+	assert(s["piles"][0].size() == 2 and s["piles"][1].is_empty())
 
 	s = make_state()
 	s["dice"] = [15]

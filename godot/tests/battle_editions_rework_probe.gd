@@ -107,6 +107,20 @@ func _initialize() -> void:
 	assert(forged == 2 and after.forge_count == 2)
 	for value in forge_deck:
 		assert(not value.get("forged", false), "battle forging must not mutate saved deck")
+	var dagger := card("obsidian_dagger")
+	var substrate := card("strike")
+	var opening := Rules.start_battle([dagger, substrate], 1000, {"hp": 100, "actions": [{}]},
+		1000, ["quickHammer", "metallurgy"], 2, null, 17, true)
+	assert(opening.forge_count == 1 and opening.hand.size() == 1 and opening.hand[0].id == dagger.id)
+	assert(opening.hand[0].forge_costs_completed == [1] and opening.hand[0].forged)
+	assert(opening.piles[0].size() == 1 and opening.piles[0][0].id == substrate.id and opening.exhausted.is_empty())
+	assert(not dagger.has("forge_costs_completed") and not dagger.has("forged"))
+	var trace := {}
+	var stabbed := Rules.play_card(Rules.draw_opening_hand(opening), dagger.id, trace)
+	assert(trace.hits.size() == 2 and stabbed.enemies[0].hp == 80)
+	var forged_again := Rules.move_hand_card_to_file(opening, dagger.id, 0)
+	assert(forged_again.forge_count == 2 and forged_again.hand[0].forge_costs_completed == [1, 2])
+	assert(forged_again.exhausted.size() == 1 and forged_again.exhausted[0].id == substrate.id)
 	# Metallurgy retrieves both automatic forges and ordinary Solitaire forges.
 	after = state(["quickHammer", "metallurgy"], forge_deck)
 	forged = 0
@@ -249,8 +263,9 @@ func _initialize() -> void:
 	# Self-vulnerability uses exactly the same resistance path as enemy effects.
 	var charge: Dictionary = {}
 	for blueprint in Catalog.SPECIAL_CARDS:
-		if blueprint.get("self_debuffs", {}).has("vulnerable"):
+		if blueprint.name == "돌격!!":
 			charge = blueprint.duplicate(true)
+			break
 	assert(charge.name == "돌격!!" and charge.cost == 0 and charge.rarity == "special")
 	charge.id = 900
 	for mode in ["none", "resistance"]:
