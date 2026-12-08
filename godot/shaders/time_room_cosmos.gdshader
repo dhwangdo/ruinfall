@@ -6,7 +6,6 @@ uniform float tile_size = 85.0;
 uniform vec2 viewport_size = vec2(1280.0, 820.0);
 uniform vec2 room_origin = vec2(0.0, 0.0);
 uniform float cosmos_time = 0.0;
-uniform float paradox_blend = 0.0;
 
 uint uhash(uint x) {
 	x ^= x >> 16u;
@@ -65,9 +64,7 @@ void fragment() {
 	vec2 p = (world_tile - (room_origin + vec2(0.5, 4.0))) * 0.085;
 
 	// Two-stage domain-warped FBM for irregular, non-periodic organic cosmic clouds.
-	// cosmos_time advances at 1x normally and 2x during Time Paradox without phase jumps.
-	// When cosmos_time < 0.0 (e.g. battle background), drives directly from GPU TIME.
-	float active_time = cosmos_time < 0.0 ? TIME * (1.0 + paradox_blend) : cosmos_time;
+	float active_time = cosmos_time;
 	float t = active_time * 0.13;
 	vec2 q = vec2(
 		fbm(p + vec2(t * 0.55, -t * 0.35)),
@@ -81,16 +78,15 @@ void fragment() {
 	float detail = fbm(p * 1.45 + 2.2 * r + vec2(-t * 0.22, t * 0.19));
 	float density = clamp(mix(macro, detail, 0.58), 0.0, 1.0);
 
-	// Calm deep-blue cosmos vs brighter ominous crimson Time Paradox cosmos.
-	vec3 c_black = mix(vec3(0.008, 0.011, 0.026), vec3(0.045, 0.010, 0.014), paradox_blend);
-	vec3 c_mid   = mix(vec3(0.025, 0.048, 0.132), vec3(0.215, 0.036, 0.048), paradox_blend);
-	vec3 c_high  = mix(vec3(0.072, 0.158, 0.348), vec3(0.490, 0.088, 0.108), paradox_blend);
-	vec3 c_glow  = mix(vec3(0.160, 0.325, 0.595), vec3(0.780, 0.210, 0.220), paradox_blend);
+	vec3 c_black = vec3(0.008, 0.011, 0.026);
+	vec3 c_mid   = vec3(0.025, 0.048, 0.132);
+	vec3 c_high  = vec3(0.072, 0.158, 0.348);
+	vec3 c_glow  = vec3(0.160, 0.325, 0.595);
 
-	vec3 col = mix(c_black, c_mid, smoothstep(mix(0.24, 0.16, paradox_blend), mix(0.54, 0.46, paradox_blend), density));
-	col = mix(col, c_high, smoothstep(mix(0.50, 0.42, paradox_blend), mix(0.78, 0.72, paradox_blend), density));
+	vec3 col = mix(c_black, c_mid, smoothstep(0.24, 0.54, density));
+	col = mix(col, c_high, smoothstep(0.50, 0.78, density));
 	float wisp = smoothstep(0.68, 0.92, density) * smoothstep(0.32, 0.78, length(r - vec2(0.5)));
-	col = mix(col, c_glow, clamp(wisp * mix(0.62, 0.78, paradox_blend), 0.0, 0.78));
+	col = mix(col, c_glow, clamp(wisp * 0.62, 0.0, 0.78));
 
 	// Multi-layer non-periodic world-space starfield (rotated irrational grids + true 32-bit integer hash).
 	mat2 star_rot1 = mat2(vec2(0.9171, 0.3986), vec2(-0.3986, 0.9171));
@@ -105,8 +101,7 @@ void fragment() {
 		float radius1 = mix(0.085, 0.165, r1b.x);
 		float twinkle1 = 0.42 + 0.58 * sin(active_time * (1.3 + r1b.y * 2.6) + r1b.z * 62.83);
 		float star1 = smoothstep(radius1, 0.015, d1) * twinkle1 * smoothstep(0.946, 0.996, r1.x);
-		vec3 cool_star = mix(vec3(0.64, 0.82, 1.0), vec3(0.96, 0.93, 0.84), smoothstep(0.62, 0.96, r1b.x));
-		vec3 star_col1 = mix(cool_star, vec3(1.0, 0.62, 0.58), paradox_blend);
+		vec3 star_col1 = mix(vec3(0.64, 0.82, 1.0), vec3(0.96, 0.93, 0.84), smoothstep(0.62, 0.96, r1b.x));
 		col += star_col1 * star1 * 0.56;
 	}
 
@@ -121,7 +116,7 @@ void fragment() {
 		vec3 r2b = hash23(cell2, 0x27d4eb2fu);
 		float twinkle2 = 0.35 + 0.65 * sin(active_time * (1.8 + r2b.x * 3.1) + r2b.y * 62.83);
 		float star2 = smoothstep(0.11, 0.02, d2) * twinkle2 * smoothstep(0.968, 0.998, r2.x);
-		vec3 star_col2 = mix(vec3(0.55, 0.74, 0.98), vec3(0.96, 0.58, 0.56), paradox_blend);
+		vec3 star_col2 = vec3(0.55, 0.74, 0.98);
 		col += star_col2 * star2 * 0.34;
 	}
 

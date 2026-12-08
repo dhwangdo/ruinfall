@@ -46,9 +46,9 @@ func _initialize() -> void:
 	assert(game.auto_travel_progress.threat_history.is_empty())
 	assert(game.auto_travel_progress.target == Travel.INVALID_POSITION)
 	assert(game.auto_travel_progress.surveyed_rooms.size() == 2)
-	# A surveyed tile remains a valid goal if it now contains gold.
+	# Retired gold on a surveyed tile does not create a new exploration goal.
 	map.gold_piles[Vector2i(103,1)] = 10
-	assert(Travel.find_safe_path(map, game.run_state.position, [], game.auto_travel_progress) == [Vector2i(103,1)])
+	assert(Travel.find_safe_path(map, game.run_state.position, [], game.auto_travel_progress).is_empty())
 	map.gold_piles.clear()
 	game._stop_auto_travel("manual")
 	game.run_state.map_seed = 8
@@ -58,5 +58,5 @@ func _initialize() -> void:
 	game._reset_auto_explore_capture()
 	assert(game.auto_explore_surveyed_rooms.is_empty())
 	game.free()
-	print("PASS: captured A/B stall stops across 6 O restarts; interruptions preserve surveys, threats/routes refresh, gold and new-map reset work")
+	print("PASS: captured A/B stall stops across 6 O restarts; interruptions preserve surveys, threats/routes refresh, retired gold is ignored")
 	quit()

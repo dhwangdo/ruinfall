@@ -2,14 +2,15 @@ extends RefCounted
 class_name PortNonmodalTerrainRules
 
 ## Berlin-Interpretation non-modal rules for the 4 crafting/extraction special terrains:
-##   - cardTransmuter (1x2): [below] 1 card -> transmute same rarity
-##   - tinkerer       (1x2): [below] 1 sticker-free compatible card -> attach fixed sticker
+##   - cardTransmuter (1x2): transmute 1 card, with a 50% chance to destroy the terrain.
+##   - tinkerer       (1x2): attach its fixed sticker to 1 compatible card, then destroy the terrain.
 ##   - stickerAltar   (3x2): [(-1,1) donor] [(0,1) target] [(1,1) result preview/output]
-##   - demolitionSite (3x2): [(-1,1) deck]  [(0,1) extract_0] [(1,1) extract_1] (100 gold, one use)
+##   - demolitionSite (3x2): one deck in any slot, extract onto the other slots from left to right.
 
 const CardStickers = preload("res://scripts/stickers.gd")
 const StickerServices = preload("res://scripts/sticker_services.gd")
 const DeckStorageService = preload("res://scripts/deck_storage_service.gd")
+const TRANSMUTER_BREAK_CHANCE := 0.5
 
 const NONMODAL_KINDS: Array[String] = [
 	"cardTransmuter",
@@ -141,7 +142,7 @@ static func evaluate_terrain(run_state: Dictionary, terrain_pos: Vector2i) -> Di
 	var fixed_sticker := StickerServices.tinkerer_sticker_at(terrain_pos, map_seed) if kind == "tinkerer" else ""
 	var price := StickerServices.service_price(kind, uses, fixed_sticker)
 	var gold := int(run_state.get("gold", 0))
-	var gold_ok := gold >= price
+	var gold_ok := price == 0 or gold >= price
 
 	var slot_lit: Dictionary = {}
 	var slot_preview_cards: Dictionary = {}
@@ -151,6 +152,7 @@ static func evaluate_terrain(run_state: Dictionary, terrain_pos: Vector2i) -> Di
 	var transmuter_source: Dictionary = {}
 	var deck_drop: Dictionary = {}
 	var extract_cards: Array[Dictionary] = []
+	var extract_slots: Array[Vector2i] = []
 
 	for sd in slot_defs_for(kind):
 		var sp: Vector2i = terrain_pos + (sd["offset"] as Vector2i)
@@ -191,7 +193,7 @@ static func evaluate_terrain(run_state: Dictionary, terrain_pos: Vector2i) -> Di
 				reason = "카드 1장만 올려놓으세요"
 				slot_errors[s0] = reason
 			elif cards.is_empty():
-				reason = "아래 제단에 스티커 없는 카드 1장을 내려놓으세요"
+				reason = "아래 제단에 카드 1장을 내려놓으세요"
 			elif cards.size() > 1:
 				reason = "제단에 카드 1장만 올려놓으세요"
 				slot_errors[s0] = reason
@@ -199,16 +201,13 @@ static func evaluate_terrain(run_state: Dictionary, terrain_pos: Vector2i) -> Di
 				reason = "카드를 주웠다가 다시 내려놓으세요"
 			else:
 				var card: Dictionary = cards[0].get("card", {})
-				if not CardStickers.card_sticker_ids(card).is_empty():
-					reason = "이미 스티커가 있는 카드입니다"
-					slot_errors[s0] = reason
-				elif fixed_sticker.is_empty() or not CardStickers.compatible_stickers(card).has(fixed_sticker):
+				var preview := CardStickers.preview_sticker_attachment(card, fixed_sticker)
+				if preview.is_empty():
 					reason = "이 카드에는 해당 스티커를 붙일 수 없습니다"
 					slot_errors[s0] = reason
 				else:
 					slot_lit[s0] = true
 					slots_ok = true
-					var preview := CardStickers.with_card_stickers(card.duplicate(true), [fixed_sticker])
 					slot_preview_cards[s0] = preview
 
 		"stickerAltar":
@@ -257,21 +256,16 @@ static func evaluate_terrain(run_state: Dictionary, terrain_pos: Vector2i) -> Di
 						target_ok = true
 						slot_lit[s_target] = true
 				else:
-					if not CardStickers.compatible_stickers(tc).is_empty():
-						target = tc
-						target_ok = true
-						slot_lit[s_target] = true
-					else:
-						slot_errors[s_target] = "스티커를 붙일 수 없는 카드입니다"
+					target = tc
+					target_ok = true
+					slot_lit[s_target] = true
 
 			if not result_empty:
 				slot_errors[s_result] = "오른쪽 결과 칸을 비워주세요"
 
 			if donor_ok and target_ok and result_empty:
 				var d_stk := CardStickers.card_sticker_ids(donor)
-				var merged_stickers := CardStickers.card_sticker_ids(target)
-				merged_stickers.append(d_stk[0])
-				var preview := CardStickers.with_card_stickers(target.duplicate(true), merged_stickers)
+				var preview := CardStickers.preview_sticker_attachment(target, d_stk[0])
 				slot_lit[s_result] = true
 				slot_preview_cards[s_result] = preview
 				slots_ok = true
@@ -290,41 +284,39 @@ static func evaluate_terrain(run_state: Dictionary, terrain_pos: Vector2i) -> Di
 					reason = "중앙 제단에 스티커를 받을 카드 1장을 내려놓으세요"
 
 		"demolitionSite":
-			var s_deck := terrain_pos + Vector2i(-1, 1)
-			var s_ex0 := terrain_pos + Vector2i(0, 1)
-			var s_ex1 := terrain_pos + Vector2i(1, 1)
-
-			var decks := _floor_decks_at(run_state, s_deck)
-			var deck_other := not _floor_cards_at(run_state, s_deck).is_empty() or not _floor_consumables_at(run_state, s_deck).is_empty()
-			var ex0_empty := _floor_cards_at(run_state, s_ex0).is_empty() and _floor_decks_at(run_state, s_ex0).is_empty()
-			var ex1_empty := _floor_cards_at(run_state, s_ex1).is_empty() and _floor_decks_at(run_state, s_ex1).is_empty()
-
-			if deck_other or decks.size() > 1:
-				reason = "좌측 제단에 덱 1개만 내려놓으세요"
-				slot_errors[s_deck] = reason
-			elif decks.is_empty():
-				reason = "좌측 제단에 파괴할 덱을 내려놓으세요"
+			var decks: Array[Dictionary] = []
+			# Slot definitions are inserted from left to right.
+			for slot: Vector2i in slot_lit:
+				decks.append_array(_floor_decks_at(run_state, slot))
+			if decks.is_empty():
+				reason = "세 칸 중 한 곳에 파괴할 덱을 내려놓으세요"
+			elif decks.size() > 1:
+				reason = "파괴소에 덱을 하나만 남겨주세요"
+				for drop in decks:
+					slot_errors[Vector2i(int(drop.x), int(drop.y))] = reason
 			else:
 				deck_drop = decks[0]
-				var deck: Dictionary = deck_drop.get("deck", {})
-				extract_cards = demolition_extract_preview(deck)
-				slot_lit[s_deck] = true
-				var need_ex0 := extract_cards.size() >= 1
-				var need_ex1 := extract_cards.size() >= 2
-				if need_ex0 and not ex0_empty:
-					reason = "중앙 추출 칸을 비워주세요"
-					slot_errors[s_ex0] = reason
-				elif need_ex1 and not ex1_empty:
-					reason = "우측 추출 칸을 비워주세요"
-					slot_errors[s_ex1] = reason
+				var deck_slot := Vector2i(int(deck_drop.x), int(deck_drop.y))
+				if not _floor_cards_at(run_state, deck_slot).is_empty() or not _floor_consumables_at(run_state, deck_slot).is_empty():
+					reason = "덱이 있는 칸에서 다른 물건을 치워주세요"
+					slot_errors[deck_slot] = reason
 				else:
-					if need_ex0:
-						slot_lit[s_ex0] = true
-						slot_preview_cards[s_ex0] = extract_cards[0]
-					if need_ex1:
-						slot_lit[s_ex1] = true
-						slot_preview_cards[s_ex1] = extract_cards[1]
-					slots_ok = true
+					slot_lit[deck_slot] = true
+					for slot: Vector2i in slot_lit:
+						if slot != deck_slot:
+							extract_slots.append(slot)
+					extract_cards = demolition_extract_preview(deck_drop.get("deck", {}))
+					for index in range(extract_cards.size()):
+						var slot := extract_slots[index]
+						if not _floor_cards_at(run_state, slot).is_empty() or not _floor_consumables_at(run_state, slot).is_empty():
+							reason = "추출할 칸을 비워주세요"
+							slot_errors[slot] = reason
+					slots_ok = slot_errors.is_empty()
+					if slots_ok:
+						for index in range(extract_cards.size()):
+							var slot := extract_slots[index]
+							slot_lit[slot] = true
+							slot_preview_cards[slot] = extract_cards[index]
 
 	var ready := slots_ok and gold_ok
 	if slots_ok and not gold_ok:
@@ -347,13 +339,17 @@ static func evaluate_terrain(run_state: Dictionary, terrain_pos: Vector2i) -> Di
 		"transmuter_source": transmuter_source,
 		"deck_drop": deck_drop,
 		"extract_cards": extract_cards,
+		"extract_slots": extract_slots,
 	}
 
 
 static func execute_terrain(run_state: Dictionary, terrain_pos: Vector2i, rng: RandomNumberGenerator) -> Dictionary:
 	var eval := evaluate_terrain(run_state, terrain_pos)
 	if not bool(eval.get("ready", false)):
-		return {"ok": false, "reason": str(eval.get("reason", "조건이 맞지 않습니다."))}
+		var failure := {"ok": false, "reason": str(eval.get("reason", "조건이 맞지 않습니다."))}
+		if bool(eval.get("slots_ok", false)) and not bool(eval["gold_ok"]):
+			failure["insufficient_gold"] = true
+		return failure
 
 	var kind := str(eval["kind"])
 	var price := int(eval["price"])
@@ -382,9 +378,19 @@ static func execute_terrain(run_state: Dictionary, terrain_pos: Vector2i, rng: R
 			updated_entry["service_latched"] = true
 			floor_cards[entry_idx] = updated_entry
 			run_state["floor_cards"] = floor_cards
-			run_state["gold"] = maxi(0, int(run_state.get("gold", 0)) - price)
+			if price > 0:
+				run_state["gold"] = maxi(0, int(run_state.get("gold", 0)) - price)
 			_increment_service_uses(run_state, terrain_pos)
-			return {"ok": true, "kind": kind, "affected_positions": [terrain_pos, s0], "after_card": after_card}
+			var result := {"ok": true, "kind": kind, "affected_positions": [terrain_pos, s0], "after_card": after_card}
+			if kind == "tinkerer" or rng.randf() < TRANSMUTER_BREAK_CHANCE:
+				var map_data: Dictionary = run_state["map"]
+				map_data["room_types"][terrain_pos] = "empty"
+				var service_slots: Dictionary = map_data.get("service_slot_tiles", {})
+				service_slots.erase(s0)
+				result["destruction"] = {"position": terrain_pos}
+				if kind == "cardTransmuter":
+					result["destruction"]["terrain_kind"] = kind
+			return result
 
 		"stickerAltar":
 			var s_donor := terrain_pos + Vector2i(-1, 1)
@@ -416,40 +422,41 @@ static func execute_terrain(run_state: Dictionary, terrain_pos: Vector2i, rng: R
 			floor_cards.remove_at(remove_lo)
 			floor_cards.append({"x": s_result.x, "y": s_result.y, "card": after_card})
 			run_state["floor_cards"] = floor_cards
-			run_state["gold"] = maxi(0, int(run_state.get("gold", 0)) - price)
+			if price > 0:
+				run_state["gold"] = maxi(0, int(run_state.get("gold", 0)) - price)
 			_increment_service_uses(run_state, terrain_pos)
-			return {"ok": true, "kind": kind, "affected_positions": [terrain_pos, s_donor, s_target, s_result], "after_card": after_card}
+			return {"ok": true, "kind": kind, "affected_positions": [terrain_pos, s_donor, s_target, s_result],
+				"after_card": after_card, "destruction": {"position": s_donor, "card": donor_card}}
 
 		"demolitionSite":
-			var s_deck := terrain_pos + Vector2i(-1, 1)
-			var s_ex0 := terrain_pos + Vector2i(0, 1)
-			var s_ex1 := terrain_pos + Vector2i(1, 1)
 			var drops: Array = run_state.get("floor_deck_drops", [])
-			var deck_idx := -1
-			for i in range(drops.size()):
-				var d: Dictionary = drops[i]
-				if int(d.get("x", -9999)) == s_deck.x and int(d.get("y", -9999)) == s_deck.y:
-					deck_idx = i
-					break
+			var deck_drop: Dictionary = eval["deck_drop"]
+			var deck_idx := drops.find(deck_drop)
 			if deck_idx < 0:
 				return {"ok": false, "reason": "파괴할 덱을 찾을 수 없습니다."}
-			var extracted: Array = eval.get("extract_cards", [])
+			var extracted: Array = eval["extract_cards"]
+			var extract_slots: Array[Vector2i] = eval["extract_slots"]
 			drops.remove_at(deck_idx)
 			run_state["floor_deck_drops"] = drops
 			var next_id := int(run_state.get("next_card_id", 1))
-			for idx in range(mini(2, extracted.size())):
+			for idx in range(extracted.size()):
 				var card_copy: Dictionary = (extracted[idx] as Dictionary).duplicate(true)
 				if int(card_copy.get("id", -1)) <= 0:
 					card_copy["id"] = next_id
 					next_id += 1
-				var target_slot := s_ex0 if idx == 0 else s_ex1
+				var target_slot := extract_slots[idx]
 				floor_cards.append({"x": target_slot.x, "y": target_slot.y, "card": card_copy})
 			run_state["next_card_id"] = next_id
 			run_state["floor_cards"] = floor_cards
-			run_state["gold"] = int(run_state.get("gold", 0)) - price
+			if price > 0:
+				run_state["gold"] = int(run_state.get("gold", 0)) - price
 			var map_data: Dictionary = run_state.get("map", {})
 			map_data["room_types"][terrain_pos] = "empty"
-			return {"ok": true, "kind": kind, "affected_positions": [terrain_pos, s_deck, s_ex0, s_ex1], "extracted_count": extracted.size()}
+			var deck_pos := Vector2i(int(deck_drop.x), int(deck_drop.y))
+			var affected_positions: Array[Vector2i] = [terrain_pos, deck_pos]
+			affected_positions.append_array(extract_slots)
+			return {"ok": true, "kind": kind, "affected_positions": affected_positions,
+				"extracted_count": extracted.size(), "destruction": {"position": deck_pos, "deck": deck_drop["deck"]}}
 
 	return {"ok": false, "reason": "알 수 없는 지형입니다."}
 

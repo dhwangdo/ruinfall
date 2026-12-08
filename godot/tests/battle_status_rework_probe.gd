@@ -5,7 +5,10 @@ const PlainCards = preload("res://tests/fixtures/plain_battle_cards.gd")
 const Rules = preload("res://scripts/battle_rules.gd")
 const Status = preload("res://scripts/battle_status_rules.gd")
 const Catalog = preload("res://scripts/card_catalog.gd")
+const RunSave = preload("res://scripts/run_save.gd")
 const Preview = preload("res://scripts/battle_card_preview.gd")
+const StatusText = preload("res://scripts/battle_status_text.gd")
+const Keywords = preload("res://scripts/card_keywords.gd")
 var serial := 100
 
 
@@ -34,6 +37,15 @@ func play(before: Dictionary, effect: String) -> Dictionary:
 
 
 func _initialize() -> void:
+	assert(Status.attack_damage(7, 1) == 4)
+	assert(Status.attack_damage(7, 1, 1) == 7)
+	assert(Status.attack_damage(7, 1, 0, true) == 9)
+	assert(Status.attack_damage(7, 1, 1, true) == 14)
+	var weakness_text := "가하는 공격 피해가 1/3 감소합니다."
+	assert(StatusText.battle_status_tooltip("약화 2") == weakness_text)
+	assert(StatusText.enemy_status_tooltip({}, "약화 2") == weakness_text)
+	assert(Keywords.DESCRIPTIONS["약화"] == weakness_text)
+
 	var before := state()
 	before.magic_resistance = 2
 	for kind in Status.DEBUFFS:
@@ -98,15 +110,21 @@ func _initialize() -> void:
 	assert(after.strength == 1 and after.pending_strength_loss == 0)
 
 	# Corrosion halves first, then enemy attacks, then Sturdy Stance preserves remaining block.
-	before = state({"damage": 4})
+	before = play(state({"damage": 4}), "sturdy_stance")
 	before.player_corrosion = 1
 	before.player_block = 19
-	before.preserve_block_on_turn_end = true
 	var trace := {}
 	after = Rules.end_turn(before, {}, trace)
 	assert(trace.corrosion.player_block == 9)
 	assert(trace.steps[0].player_block == 5)
-	assert(after.player_block == 2 and after.player_hp == 1000 and after.player_corrosion == 0)
+	assert(after.player_block == 5 and after.player_hp == 1000 and after.player_corrosion == 0)
+	before = play(state(), "sturdy_stance")
+	before.player_block = 38
+	assert(Rules.end_turn(before).player_block == 15)
+	before = play(before, "sturdy_stance")
+	assert(Rules.end_turn(before).player_block == 30)
+	before.pending_extra_turns = 1
+	assert(Rules.end_turn(before).player_block == 30)
 
 	before = state()
 	before.player_paralysis = 2
@@ -134,6 +152,23 @@ func _initialize() -> void:
 	after = Rules.draw_from_file(after, 0)
 	assert(after.confusion_sequence == 1 and after.hand.size() == 2)
 	assert(after.last_confusion_discard_id != draw.id and after.pending_after_play_card_id == -1)
+	var risky_defense: Dictionary = Catalog.SPECIAL_CARDS.filter(func(entry): return entry.name == "무리한 방어")[0].duplicate(true)
+	risky_defense["id"] = 8999
+	risky_defense["self_debuffs"] = {"weak": 1}
+	draw.merge({"draw": 3, "upgraded_draw": 4, "forge_cost": 3, "forged": true}, true)
+	RunSave._update_saved_cards({"deck": [draw, risky_defense]})
+	assert(draw["draw"] == 2 and not draw.has("upgraded_draw") and not draw.has("forge_cost") and not draw.has("forged"))
+	before = state()
+	before.hand = [risky_defense]
+	after = Rules.play_card(before, risky_defense.id)
+	assert(after.player_block == 9 and after.player_vulnerable == 1 and after.player_weak == 0)
+	var blood_struggle := card("blood_struggle")
+	blood_struggle["value"] = 15
+	RunSave._update_saved_cards({"deck": [blood_struggle]})
+	before = state()
+	before.hand = [blood_struggle]
+	after = Rules.play_card(before, blood_struggle.id)
+	assert(after.player_hp == before.player_hp - 1 and after.enemy_hp == before.enemy_hp - 12)
 	# Frenzied Strike adds confusion for subsequent plays.
 	for initial_confusion in [0, 1]:
 		before = state()

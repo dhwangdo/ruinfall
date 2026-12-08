@@ -19,13 +19,6 @@ static func has_arcana(state: Dictionary) -> bool:
 	return state.get("deck_editions", []).has("arcana")
 
 
-static func has_advantage(state: Dictionary) -> bool:
-	for rule_card in state.get("active_rule_cards", []):
-		if str(rule_card.get("effect", "")) == "dice_rig_fate":
-			return true
-	return false
-
-
 static func effective_value(state: Dictionary, raw_value: int) -> int:
 	if raw_value == MIN_FACE and has_ace(state):
 		return MAX_FACE
@@ -42,12 +35,13 @@ static func _next_rng(state: Dictionary) -> RandomNumberGenerator:
 
 static func roll_die_value(state: Dictionary) -> int:
 	var rng := _next_rng(state)
-	var first := rng.randi_range(MIN_FACE, MAX_FACE)
-	var chosen := first
-	if has_advantage(state):
-		var second := rng.randi_range(MIN_FACE, MAX_FACE)
-		if effective_value(state, second) > effective_value(state, first):
-			chosen = second
+	var chosen := rng.randi_range(MIN_FACE, MAX_FACE)
+	for rule_card in state.get("active_rule_cards", []):
+		if rule_card.get("effect", "") != "dice_rig_fate":
+			continue
+		var rolled := rng.randi_range(MIN_FACE, MAX_FACE)
+		if effective_value(state, rolled) > effective_value(state, chosen):
+			chosen = rolled
 	state["dice_random_state"] = rng.state
 	return chosen
 

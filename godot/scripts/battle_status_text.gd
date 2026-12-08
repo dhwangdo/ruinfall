@@ -95,9 +95,9 @@ static func enemy_status_tooltip(enemy: Dictionary, status_text: String) -> Stri
 		var countdown := enemy_self_destruct_countdown(enemy)
 		return "이번 공격 후 자폭합니다." if countdown == 0 else "공격을 %d번 더 한 뒤, 다음 공격 후 자폭합니다." % countdown
 	if status_text.begins_with("취약 "):
-		return "받는 공격 피해가 50% 증가합니다."
+		return BattleRules.StatusRules.DESCRIPTIONS.vulnerable
 	if status_text.begins_with("약화 "):
-		return "가하는 공격 피해가 50% 감소합니다."
+		return BattleRules.StatusRules.DESCRIPTIONS.weak
 	if status_text.begins_with("힘 "):
 		return "공격의 각 타격에 피해를 %d만큼 추가합니다." % status_text.get_slice(" ", 1).to_int()
 	if status_text.begins_with("임시 힘 "):
@@ -136,10 +136,6 @@ static func battle_status_tooltip(status_text: String) -> String:
 	var shared_status := BattleRules.StatusRules.describe_badge(status_text)
 	if shared_status != "":
 		return shared_status
-	if status_text.begins_with("취약 "):
-		return "받는 공격 피해가 50% 증가합니다."
-	if status_text.begins_with("약화 "):
-		return "가하는 공격 피해가 50% 감소합니다."
 	if status_text.begins_with("강인함 "):
 		var status_parts: PackedStringArray = status_text.split(" ")
 		var agility := int(status_parts[status_parts.size() - 1])

@@ -67,7 +67,7 @@ static func _damage_per_hit_for_base(card: Dictionary, state: Dictionary, base_d
 		return BattleRules.preview_attack_hit(state, selected_index, base_damage, player_weak)
 	var strength := int(state.get("strength", 0)) + BattleRules.hand_stat_bonus_delta(state)
 	var raw_damage := base_damage + strength
-	return BattleRules._calculate_attack_damage(
+	return BattleRules.StatusRules.attack_damage(
 		raw_damage,
 		player_weak,
 		0,
@@ -90,13 +90,15 @@ static func _preview_defense_text(card: Dictionary, source: String, state: Dicti
 	var matches := _defense_pattern.search_all(source)
 	if matches.is_empty():
 		return source
+	var additional_defense := defense
 	if effect == "dice_safety_net":
-		var first_match: RegExMatch = matches[0]
-		var first_prefix := str(first_match.get_string(1))
-		return source.substr(0, first_match.get_start()) + first_prefix + " " + str(defense) + source.substr(first_match.get_end())
+		var bonus := int(card.get("bonus_block", 0))
+		var total_defense := maxi(0, int(floor(float(base_value + agility + bonus) * multiplier)))
+		additional_defense = total_defense - defense
 	var result := source
 	for match_index in range(matches.size() - 1, -1, -1):
 		var matched: RegExMatch = matches[match_index]
 		var prefix := str(matched.get_string(1))
-		result = result.substr(0, matched.get_start()) + prefix + " " + str(defense) + result.substr(matched.get_end())
+		var amount := defense if match_index == 0 else additional_defense
+		result = result.substr(0, matched.get_start()) + prefix + " " + str(amount) + result.substr(matched.get_end())
 	return result

@@ -16,12 +16,15 @@ func _initialize() -> void:
 	var starter_signatures := {}
 	for sample in range(1000):
 		var starter := Catalog.create_region_one_starter_deck_a(100, random)
-		assert(starter.size() == 12)
+		assert(starter.size() == 14)
 		var basics := starter.filter(func(card): return card.rarity == "basic")
-		assert(basics.size() == 10 and starter.filter(func(card): return card.effect == "solar_fragment").size() == 2)
+		assert(basics.size() == 12 and starter.filter(func(card): return card.effect == "solar_fragment").size() == 2)
 		var names := _check_basics(basics)
-		assert(names.size() == 4)
-		starter_signatures[str(names.keys())] = true
+		assert(names.size() == 4 and names.has("개척 베기") and names.has("기회 창출"))
+		assert(names.values().all(func(count): return count == 3))
+		var signature := names.keys()
+		signature.sort()
+		starter_signatures[str(signature)] = true
 		for index in range(starter.size()):
 			assert(starter[index].id == 100 + index)
 	for capacity in [12, 20, 25, 27, 30, 40, 80]:
@@ -32,7 +35,7 @@ func _initialize() -> void:
 				_check_basics(basics)
 				var specials := Sampling.special_cards(Catalog.SPECIAL_CARDS, count, capacity, random)
 				assert(specials.size() == count)
-	assert(starter_signatures.size() > 10)
+	assert(starter_signatures.size() == 12)
 	_check_copy_distribution(random)
 	_check_basic_bag(random)
 	_check_generated_decks(random)
@@ -44,7 +47,7 @@ func _initialize() -> void:
 	a.seed = 91
 	b.seed = 91
 	assert(Catalog.create_region_one_starter_deck_a(12, a) == Catalog.create_region_one_starter_deck_a(12, b))
-	print("PASS: card pool, 12-card starter, capacity distributions, basic roles, 1.33x copy bags, editing and generated deck invariants")
+	print("PASS: card pool, 14-card starter, capacity distributions, basic roles, 1.33x copy bags, editing and generated deck invariants")
 	quit()
 
 
@@ -58,6 +61,10 @@ func _check_catalogue() -> void:
 	assert(manual.rarity == "special" and manual.value == 3)
 	assert(Formatter.format(manual).contains("힘과 강인함을 3"))
 	assert(Compact.rarity_band_color("basic") == Color("#555b60"))
+	var radiance := Catalog.create_radiance_card(1)
+	assert(Compact.rarity_frame_color(radiance) == Compact.NATIVE_TOKEN_COLOR)
+	var rare_token := Catalog.create_random_rare_token(2, RandomNumberGenerator.new())
+	assert(not Compact.is_native_token(rare_token) and Compact.rarity_frame_color(rare_token) == Color("#d5a928"))
 	for card in DebugDecks.create_all_cards_deck(1).deck.cards:
 		assert(card.name not in ["타격", "수비", "빈틈 메우기", "날 세우기"])
 	# A hand-edited deck may contain more kinds than a generated one.

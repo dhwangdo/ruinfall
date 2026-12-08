@@ -19,7 +19,7 @@ static func mode(card: Dictionary) -> String:
 	if card.is_empty():
 		return UNPLAYABLE
 	var effect := str(card.get("effect", ""))
-	if effect == "spinning_slash" and bool(card.get("forged", card.get("upgraded", false))):
+	if effect == "sand_toss" or (effect == "spinning_slash" and bool(card.get("forged", card.get("upgraded", false)))):
 		card["use_mode"] = UNTARGETED
 		return UNTARGETED
 	var stored := str(card.get("use_mode", ""))
@@ -29,7 +29,7 @@ static func mode(card: Dictionary) -> String:
 	var resolved := UNTARGETED
 	if not bool(card.get("playable", true)) or LEGACY_UNPLAYABLE_EFFECTS.has(effect):
 		resolved = UNPLAYABLE
-	elif effect in ["scale_armor", "sand_toss", "spinning_slash"]:
+	elif effect in ["scale_armor", "spinning_slash"]:
 		resolved = TARGETED
 	elif is_attack(card):
 		resolved = UNTARGETED if UNTARGETED_ATTACK_EFFECTS.has(effect) else TARGETED

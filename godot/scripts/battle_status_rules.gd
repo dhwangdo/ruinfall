@@ -3,13 +3,28 @@ extends RefCounted
 const DEBUFFS := ["weak", "vulnerable", "corrosion", "paralysis", "confusion"]
 const LABELS := {"weak": "약화", "vulnerable": "취약", "corrosion": "부식", "paralysis": "마비", "confusion": "혼란"}
 const DESCRIPTIONS := {
-	"weak": "가하는 공격 피해가 50% 감소합니다.",
+	"weak": "가하는 공격 피해가 1/3 감소합니다.",
 	"vulnerable": "받는 공격 피해가 50% 증가합니다.",
 	"corrosion": "내 턴 종료 시 방어가 절반이 됩니다.",
 	"paralysis": "한 턴에 카드를 3장까지만 사용할 수 있습니다.",
 	"confusion": "카드 효과 처리 후 손패의 카드 1장을 무작위로 버립니다.",
 	"magic_resistance": "해로운 효과를 얻을 때마다 이 수치만큼 덜 얻습니다.",
 }
+
+
+static func attack_damage(damage: int, weakness_turns: int = 0, vulnerable_turns: int = 0, double_damage: bool = false) -> int:
+	var numerator := damage
+	var denominator := 1
+	if weakness_turns > 0:
+		numerator *= 2
+		denominator *= 3
+	if vulnerable_turns > 0:
+		numerator *= 3
+		denominator *= 2
+	if double_damage:
+		numerator *= 2
+	@warning_ignore("integer_division")
+	return maxi(0, numerator / denominator)
 
 
 static func resistance(state: Dictionary) -> int:

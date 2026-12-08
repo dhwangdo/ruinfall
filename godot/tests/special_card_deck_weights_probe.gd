@@ -18,6 +18,8 @@ func _check_kind_weights() -> void:
 	for card in Catalog.SPECIAL_CARDS:
 		if card.name in DOUBLE_WEIGHT_NAMES:
 			assert(card.get("spawn_weight") == 2.0)
+		if card.name in ["질주", "퀵스텝"]:
+			assert(card.get("spawn_weight", 1.0) == 1.0)
 		if card.get("rule", false):
 			assert(card.get("spawn_weight") == 0.5)
 	for card in Catalog.RARE_CARDS + Catalog.LEGENDARY_CARDS:

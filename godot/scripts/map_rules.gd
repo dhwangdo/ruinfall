@@ -1,6 +1,7 @@
 extends RefCounted
 class_name PortMapRules
 
+const RunEconomy = preload("res://scripts/run_economy.gd")
 const WIDTH := 212
 const REGION_COUNT := 8
 const REGION_HEIGHT := 54
@@ -8,6 +9,7 @@ const ROCK_BARRIER_HEIGHT := 5
 const REGION_STRIDE := REGION_HEIGHT + ROCK_BARRIER_HEIGHT
 const HEIGHT := REGION_COUNT * REGION_HEIGHT + (REGION_COUNT - 1) * ROCK_BARRIER_HEIGHT
 const START := Vector2i(106, 23)
+const REGION_EXIT_ROOM_SIDE := 5
 const TIME_ROOM_ORIGIN := Vector2i(0, 0)
 const TIME_ROOM_LENGTH := 8
 const MAP_VERSION := 36
@@ -18,9 +20,10 @@ const START_COMPONENT_MAX_TILES := 96
 const REGION_COMPONENT_MAX_TILES := 152
 const PRUNE_MERGE_MAX_TILES := 195
 const MIN_SPLIT_FRAGMENT_TILES := 16
-const LOOSE_CARD_STICKER_CHANCE := 0.10
+const FIELD_CARD_STICKER_CHANCE := 0.20
 const CHOICE_ALTAR_COUNT_PER_REGION := 3
-const CHOICE_ALTAR_RARE_CHANCE := 0.20
+const CHOICE_ROOM_CHANCE := 0.05
+const CHOICE_ROOM_SIDE := 5
 const REGION_LOOSE_CARD_COUNTS := [
 	{"basic": 6, "special": 14, "rare": 2},
 	{"basic": 4, "special": 15, "rare": 3},
@@ -64,6 +67,8 @@ static func create_empty_map(seed_value: int) -> Dictionary:
 		"enemy_encounters": {},
 		"enemy_states": [],
 		"portal_positions": [],
+		"region_exit_rooms": {},
+		"gateway_centers": {},
 		"safe_area_entries": {},
 		"safe_portals": {},
 		"region_zero_vault_presets": {},
@@ -110,7 +115,8 @@ static func merge_region_chunk(target_map: Dictionary, chunk: Dictionary, region
 	if is_region_generated(target_map, region_index):
 		return
 	for dict_key in ["walkable", "chasms", "room_types", "protected_cells", "gold_piles",
-			"gates", "enemy_encounters", "safe_area_entries", "safe_portals", "region_zero_vault_presets",
+			"gates", "enemy_encounters", "region_exit_rooms", "gateway_centers", "safe_area_entries",
+			"safe_portals", "region_zero_vault_presets",
 			"choice_altar_tiles", "service_slot_tiles"]:
 		if not target_map.has(dict_key):
 			target_map[dict_key] = {}
@@ -155,21 +161,26 @@ static func generate_region(map_data: Dictionary, region_index: int, map_seed: i
 	var content_region := region_index - 1
 	var start_y := region_index * REGION_STRIDE
 	var safe_center_local := MapGenerationRules.safe_area_center(map_seed, content_region, WIDTH, REGION_HEIGHT)
-	var safe_center_x := safe_center_local.x
-	var safe_center_y := start_y + safe_center_local.y
 	var location_counts := MapGenerationRules.roll_region_location_counts(map_seed, content_region)
-	var safe_entry := Vector2i(safe_center_x - 15, safe_center_y)
-	var safe_area_blocked := MapGenerationRules.make_blocked_safe_area(WIDTH, REGION_HEIGHT, safe_center_local)
+	var reserved_cells := MapGenerationRules.make_blocked_safe_area(WIDTH, REGION_HEIGHT, safe_center_local)
+	var exit_room := Rect2i(
+		START.x - REGION_EXIT_ROOM_SIDE / 2, REGION_HEIGHT - REGION_EXIT_ROOM_SIDE - 1,
+		REGION_EXIT_ROOM_SIDE, REGION_EXIT_ROOM_SIDE)
+	var exit_reservation := exit_room.grow(1)
+	for y in range(exit_reservation.position.y, exit_reservation.end.y):
+		for x in range(exit_reservation.position.x, exit_reservation.end.x):
+			reserved_cells[y * WIDTH + x] = 1
 	var layout_seed := MapGenerationRules.region_layout_seed(map_seed, content_region + 1)
 	# Use the 4 band anchor points to ensure the organic dungeon spans all 4 horizontal bands.
-	var anchor_portals := MapGenerationRules.place_region_portals(
-		map_seed, content_region, WIDTH, REGION_HEIGHT, safe_area_blocked, int(location_counts["portal"])
+	var floor_anchors := MapGenerationRules.place_region_floor_anchors(
+		map_seed, content_region, WIDTH, REGION_HEIGHT, reserved_cells
 	)
+	floor_anchors.append(region_exit_room_entrance(exit_room) + Vector2i.UP)
 	if budget != null:
 		budget.begin_stage("floor_layout")
 	var layout := (await MapGenerationRules.generate_floor(
-		layout_seed, content_region + 1, WIDTH, REGION_HEIGHT, Vector2i(START.x, 0), anchor_portals,
-		safe_area_blocked, budget))
+		layout_seed, content_region + 1, WIDTH, REGION_HEIGHT, Vector2i(START.x, 0), floor_anchors,
+		reserved_cells, budget))
 	if budget != null and budget.cancelled:
 		return
 	for local_y in range(REGION_HEIGHT):
@@ -180,49 +191,7 @@ static func generate_region(map_data: Dictionary, region_index: int, map_seed: i
 		for x in range(WIDTH):
 			if layout["floor"][local_y * WIDTH + x]:
 				map_data["walkable"][Vector2i(x, start_y + local_y)] = true
-
-	map_data["safe_area_entries"][region_index] = safe_entry
-	# The portal teleports into the gateway chamber (관문); it has no walkable route back into the region.
-	# Layout: [safeEntry] - [3x3 safeArea] - [9-tile corridor: partialHeal at start, boss in center] - [3x3 reward/services w/ heal] - [safePortal]
-	_add_floor(map_data, safe_entry)
-	map_data["room_types"][safe_entry] = "safeEntry"
-	for dy in range(-1, 2):
-		if budget != null and budget.should_yield():
-			await budget.next_frame()
-			if budget.cancelled:
-				return
-		for dx in range(-14, -11):
-			var safe_pos := Vector2i(safe_center_x + dx, safe_center_y + dy)
-			_add_floor(map_data, safe_pos)
-			map_data["room_types"][safe_pos] = "safeArea"
-	for dx in range(-11, -2):
-		if budget != null and budget.should_yield():
-			await budget.next_frame()
-			if budget.cancelled:
-				return
-		var corridor_pos := Vector2i(safe_center_x + dx, safe_center_y)
-		_add_floor(map_data, corridor_pos)
-		map_data["room_types"][corridor_pos] = "empty"
-	for dy in range(-1, 2):
-		if budget != null and budget.should_yield():
-			await budget.next_frame()
-			if budget.cancelled:
-				return
-		for dx in range(-2, 1):
-			var right_pos := Vector2i(safe_center_x + dx, safe_center_y + dy)
-			_add_floor(map_data, right_pos)
-			map_data["room_types"][right_pos] = "empty"
-	map_data["room_types"][Vector2i(safe_center_x - 11, safe_center_y)] = "partialHeal"
-	map_data["room_types"][Vector2i(safe_center_x - 1, safe_center_y)] = "heal"
-	if content_region < 3:
-		map_data["room_types"][Vector2i(safe_center_x - 7, safe_center_y)] = "boss"
-	var safe_portal := Vector2i(safe_center_x + 1, safe_center_y)
-	_add_floor(map_data, safe_portal)
-	if region_index < REGION_COUNT - 1:
-		map_data["room_types"][safe_portal] = "safePortal"
-		map_data["safe_portals"][region_index] = safe_portal
-	else:
-		map_data["room_types"][safe_portal] = "empty"
+	_add_gateway_chamber(map_data, region_index, safe_center_local + Vector2i(0, start_y))
 
 	# 1. Partition the organic dungeon with clean chokepoint enemies (no conga-lines, true cycle cuts).
 	if budget != null:
@@ -230,20 +199,13 @@ static func generate_region(map_data: Dictionary, region_index: int, map_seed: i
 	var enemy_cells := (await _place_region_enemy_positions(map_data, map_seed, layout["main"], start_y, budget))
 	if budget != null and budget.cancelled:
 		return
-	# 2. Analyze the post-enemy zone graph to place 4 portals, 3 services, and floor decks intentionally.
+	# 2. Use the post-enemy zone graph to place services and floor decks.
 	if budget != null:
 		budget.begin_stage("features")
 	var post_features := (await _place_post_enemy_features(
 		map_data, layout["main"], start_y, enemy_cells, location_counts, map_seed, content_region, budget))
 	if budget != null and budget.cancelled:
 		return
-	for portal_pos in post_features["portals"]:
-		if budget != null and budget.should_yield():
-			await budget.next_frame()
-			if budget.cancelled:
-				return
-		map_data["room_types"][portal_pos] = "portal"
-		map_data["portal_positions"].append(portal_pos)
 	var ordinary_locations: Dictionary = post_features["locations"]
 	for pos_key in ordinary_locations.keys():
 		if budget != null and budget.should_yield():
@@ -255,7 +217,8 @@ static func generate_region(map_data: Dictionary, region_index: int, map_seed: i
 
 	if budget != null:
 		budget.begin_stage("gold_and_spawns")
-	(await _add_region_gold(map_data, region_index, map_seed, layout["main"], budget))
+	if RunEconomy.GOLD_ENABLED:
+		(await _add_region_gold(map_data, region_index, map_seed, layout["main"], budget))
 	if budget != null and budget.cancelled:
 		return
 	var floor_card_spawns: Array = map_data.get("floor_card_spawns", [])
@@ -301,18 +264,30 @@ static func generate_region(map_data: Dictionary, region_index: int, map_seed: i
 		if not map_data.has("gates"):
 			map_data["gates"] = {}
 		var gates_dict: Dictionary = map_data["gates"]
+		var region_encounters := {}
+		var encounter_counts := {}
+		for enemy_position in enemy_cells:
+			var encounter_id := seeded_region_encounter(enemy_position, map_seed)
+			region_encounters[enemy_position] = encounter_id
+			if not gate_positions.has(enemy_position):
+				encounter_counts[encounter_id] = int(encounter_counts.get(encounter_id, 0)) + 1
+		var kill_options := MapGateRules.kill_options_for_encounters(encounter_counts)
+		var candidate_cells := gate_positions.keys()
+		while kill_options.size() < gate_positions.size():
+			var restored: Vector2i = candidate_cells.pop_back()
+			gate_positions.erase(restored)
+			var encounter_id: int = region_encounters[restored]
+			encounter_counts[encounter_id] = int(encounter_counts.get(encounter_id, 0)) + 1
+			kill_options = MapGateRules.kill_options_for_encounters(encounter_counts)
 		for enemy_position in enemy_cells:
 			if gate_positions.has(enemy_position):
-				gates_dict[enemy_position] = MapGateRules.create_gate(enemy_position, region_index, map_seed)
+				var gate := MapGateRules.create_gate(enemy_position, region_index, map_seed, kill_options)
+				gates_dict[enemy_position] = gate
+				kill_options.erase(gate["options"][0])
 				gold_piles_ref.erase(enemy_position)
 				continue
 			map_data["enemy_positions"].append(enemy_position)
-			var browser_position := Vector2i(enemy_position.x - START.x, enemy_position.y)
-			var encounter_roll := MapGenerationRules.seeded_roll(browser_position, map_seed, 4001)
-			map_data["enemy_encounters"][enemy_position] = EnemyCatalog.pick_region_encounter_from_roll(content_region, encounter_roll)
-		var boss_position := Vector2i(safe_center_x - 7, safe_center_y)
-		map_data["enemy_positions"].append(boss_position)
-		map_data["enemy_encounters"][boss_position] = 14 + content_region
+			map_data["enemy_encounters"][enemy_position] = region_encounters[enemy_position]
 	var floor_spawns: Array = map_data.get("floor_deck_spawn_positions", [])
 	for pos_key in ordinary_locations.keys():
 		if budget != null and budget.should_yield():
@@ -326,12 +301,200 @@ static func generate_region(map_data: Dictionary, region_index: int, map_seed: i
 	map_data["floor_deck_spawn_positions"] = floor_spawns
 	if budget != null:
 		budget.begin_stage("chasms")
-	(await _place_region_chasms(map_data, start_y, safe_area_blocked, map_seed, content_region, post_features, enemy_cells, budget))
+	(await _place_region_chasms(map_data, start_y, reserved_cells, map_seed, content_region, post_features, enemy_cells, budget))
 	if budget != null and budget.cancelled:
 		return
+	if MapGenerationRules.seeded_roll(Vector2i(region_index, 0), map_seed, 84683) < CHOICE_ROOM_CHANCE:
+		await _place_choice_room(map_data, layout["main"], reserved_cells, region_index, map_seed, budget)
+		if budget != null and budget.cancelled:
+			return
+	await _open_diagonal_chasm_corners(map_data, start_y, reserved_cells, budget)
+	if budget != null and budget.cancelled:
+		return
+	_add_region_exit_room(map_data, region_index, Rect2i(exit_room.position + Vector2i(0, start_y), exit_room.size))
 	if not map_data.has("generated_regions"):
 		map_data["generated_regions"] = {}
 	map_data["generated_regions"][region_index] = true
+
+
+static func _add_gateway_chamber(map_data: Dictionary, region: int, center: Vector2i) -> void:
+	var centers: Dictionary = map_data.get("gateway_centers", {})
+	centers[region] = center
+	map_data["gateway_centers"] = centers
+	var radius := MapGenerationRules.GATEWAY_RADIUS
+	var chasm_width := MapGenerationRules.GATEWAY_CHASM_WIDTH
+	var edit_area := safe_area_bounds(map_data, region)
+	var room_types: Dictionary = map_data["room_types"]
+	var chasms: Dictionary = map_data["chasms"]
+	var extent := radius + chasm_width
+	for dy in range(-extent, extent + 1):
+		var half_width := MapGenerationRules.gateway_half_width(dy, chasm_width)
+		for dx in range(-half_width, half_width + 1):
+			var cell := center + Vector2i(dx, dy)
+			if absi(dx) + absi(dy) > radius:
+				chasms[cell] = true
+				continue
+			_add_floor(map_data, cell)
+			if edit_area.has_point(cell):
+				room_types[cell] = "safeArea"
+	var entry := center + Vector2i.LEFT * radius
+	map_data["safe_area_entries"][region] = entry
+	room_types[entry] = "safeEntry"
+	room_types[entry + Vector2i.RIGHT] = "heal"
+	if region < REGION_COUNT - 1:
+		var portal := center + Vector2i.RIGHT * radius
+		room_types[portal] = "safePortal"
+		map_data["safe_portals"][region] = portal
+
+
+static func region_exit_room_entrance(room: Rect2i) -> Vector2i:
+	return Vector2i(room.get_center().x, room.position.y - 1)
+
+
+static func _add_region_exit_room(map_data: Dictionary, region: int, room: Rect2i) -> void:
+	for y in range(room.position.y, room.end.y):
+		for x in range(room.position.x, room.end.x):
+			_add_floor(map_data, Vector2i(x, y))
+	var entrance := region_exit_room_entrance(room)
+	_add_floor(map_data, entrance)
+	if region <= 3:
+		map_data["room_types"][entrance] = "boss"
+		map_data["enemy_positions"].append(entrance)
+		map_data["enemy_encounters"][entrance] = 13 + region
+		var altar_center := Vector2i(room.get_center().x, room.position.y + 1)
+		var altar_tiles: Array[Vector2i] = [altar_center + Vector2i.LEFT, altar_center, altar_center + Vector2i.RIGHT]
+		_add_choice_altar(altar_tiles, region, "boss-room-altar-r%d" % region, "rare",
+			map_data["choice_altar_tiles"], map_data["floor_card_spawns"])
+	var portal := Vector2i(room.get_center().x, room.position.y + 3)
+	map_data["room_types"][portal] = "portal"
+	map_data["portal_positions"].append(portal)
+	var exit_rooms: Dictionary = map_data.get("region_exit_rooms", {})
+	exit_rooms[region] = room
+	map_data["region_exit_rooms"] = exit_rooms
+
+
+static func _add_choice_altar(tiles: Array[Vector2i], region: int, group_id: String, tier: String,
+		altar_tiles: Dictionary, card_spawns: Array) -> void:
+	for tile in tiles:
+		altar_tiles[tile] = {"group_id": group_id, "tier": tier}
+		card_spawns.append({
+			"pos": tile,
+			"region": region,
+			"rarity": tier,
+			"sticker_chance": 1.0,
+			"choice_group": group_id,
+			"altar_tier": tier,
+		})
+
+
+static func seeded_region_encounter(position: Vector2i, map_seed: int) -> int:
+	var browser_position := Vector2i(position.x - START.x, position.y)
+	var encounter_roll := MapGenerationRules.seeded_roll(browser_position, map_seed, 4001)
+	return EnemyCatalog.pick_region_encounter_from_roll(region_index_at(position) - 1, encounter_roll)
+
+
+static func _open_diagonal_chasm_corners(map_data: Dictionary, start_y: int,
+		blocked: PackedByteArray, budget: RefCounted) -> void:
+	var chasms: Dictionary = map_data["chasms"]
+	if chasms.is_empty():
+		return
+	var walkable: Dictionary = map_data["walkable"]
+	var open_cells := PackedByteArray()
+	open_cells.resize(WIDTH * REGION_HEIGHT)
+	for local_y in range(REGION_HEIGHT):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return
+		for x in range(WIDTH):
+			var cell := Vector2i(x, start_y + local_y)
+			open_cells[local_y * WIDTH + x] = int(walkable.has(cell) or chasms.has(cell))
+	var opened := (await MapGenerationRules.open_diagonal_wall_corners(open_cells, blocked, WIDTH, REGION_HEIGHT, budget))
+	if budget != null and budget.cancelled:
+		return
+	# Keep enemy and gate routes fixed after placement by extending the chasm.
+	for index in opened:
+		chasms[Vector2i(index % WIDTH, start_y + index / WIDTH)] = true
+
+
+static func _place_choice_room(map_data: Dictionary, main_floor: PackedByteArray,
+		safe_area_blocked: PackedByteArray, region: int, map_seed: int, budget: RefCounted) -> void:
+	var start_y := region * REGION_STRIDE
+	var walkable: Dictionary = map_data["walkable"]
+	var chasms: Dictionary = map_data["chasms"]
+	var reserved: Dictionary = map_data["room_types"].duplicate()
+	for cell in map_data["enemy_positions"]:
+		reserved[cell] = true
+	for cell in map_data["gates"]:
+		reserved[cell] = true
+	for spawn in map_data["floor_card_spawns"]:
+		reserved[spawn["pos"]] = true
+	for cell in map_data["service_slot_tiles"]:
+		reserved[cell] = true
+	var random := RandomNumberGenerator.new()
+	random.seed = (map_seed ^ (region * 2654435761) ^ 0x269ef733) & 0x7fffffffffffffff
+	var first_cell := random.randi_range(0, main_floor.size() - 1)
+	var directions: Array = MapGenerationRules.CARDINAL_DIRECTIONS
+	var first_direction := random.randi_range(0, directions.size() - 1)
+	for offset in range(main_floor.size()):
+		if budget != null and budget.should_yield():
+			await budget.next_frame()
+			if budget.cancelled:
+				return
+		var index := (first_cell + offset) % main_floor.size()
+		if main_floor[index] == 0:
+			continue
+		var anchor := Vector2i(index % WIDTH, start_y + (index / WIDTH))
+		if not walkable.has(anchor) or reserved.has(anchor):
+			continue
+		for direction_offset in range(directions.size()):
+			var step: Vector2i = directions[(first_direction + direction_offset) % directions.size()]
+			var across := Vector2i(-step.y, step.x)
+			var door := anchor + step
+			var far_corner := anchor + step * (CHOICE_ROOM_SIDE + 2)
+			if not _choice_room_inside_region(door - across * 3, start_y) \
+				or not _choice_room_inside_region(door + across * 3, start_y) \
+				or not _choice_room_inside_region(far_corner - across * 3, start_y) \
+				or not _choice_room_inside_region(far_corner + across * 3, start_y):
+				continue
+			var clear := true
+			# The rock rim leaves a single entrance and keeps other routes intact.
+			for depth in range(1, CHOICE_ROOM_SIDE + 3):
+				for lateral in range(-3, 4):
+					var cell := anchor + step * depth + across * lateral
+					if walkable.has(cell) or chasms.has(cell) \
+						or safe_area_blocked[(cell.y - start_y) * WIDTH + cell.x] != 0:
+						clear = false
+						break
+				if not clear:
+					break
+			if clear:
+				_add_choice_room(map_data, door, step, across, region)
+				return
+
+
+static func _choice_room_inside_region(cell: Vector2i, start_y: int) -> bool:
+	return cell.x >= 1 and cell.x < WIDTH - 1 and cell.y > start_y and cell.y < start_y + REGION_HEIGHT - 1
+
+
+static func choice_room_group_id(region: int) -> String:
+	return "choice-room-r%d" % region
+
+
+static func _add_choice_room(map_data: Dictionary, door: Vector2i, step: Vector2i, across: Vector2i, region: int) -> void:
+	var group_id := choice_room_group_id(region)
+	var walkable: Dictionary = map_data["walkable"]
+	var spawns: Array = map_data["floor_card_spawns"]
+	var altars: Dictionary = map_data["choice_altar_tiles"]
+	walkable[door] = true
+	map_data["room_types"][door] = "choiceRoomEntrance"
+	for depth in range(CHOICE_ROOM_SIDE):
+		for lateral in range(CHOICE_ROOM_SIDE):
+			var cell := door + step * (depth + 1) + across * (lateral - 2)
+			walkable[cell] = true
+			altars[cell] = {"group_id": group_id}
+			spawns.append({"pos": cell, "region": region, "rarity": "mixed",
+				"choice_group": group_id, "sticker_chance": FIELD_CARD_STICKER_CHANCE})
 
 
 static func _generate_region_zero(map_data: Dictionary, map_seed: int) -> void:
@@ -378,7 +541,7 @@ static func _generate_region_zero(map_data: Dictionary, map_seed: int) -> void:
 	map_data["room_types"][portal_pos] = "portal"
 	map_data["portal_positions"].append(portal_pos)
 
-	# Region 0 gateway chamber (관문): 3x3 safeArea - 9-tile corridor (partialHeal at start, boss in center) - 3x3 heal - portal
+	# Region 0 gateway chamber (관문): 3x3 safeArea - 9-tile corridor with boss - 3x3 heal - portal.
 	var safe_entry := Vector2i(133, cy)
 	map_data["safe_area_entries"][0] = safe_entry
 	_add_floor(map_data, safe_entry)
@@ -392,7 +555,6 @@ static func _generate_region_zero(map_data: Dictionary, map_seed: int) -> void:
 		var corridor_pos := Vector2i(x, cy)
 		_add_floor(map_data, corridor_pos)
 		map_data["room_types"][corridor_pos] = "empty"
-	map_data["room_types"][Vector2i(137, cy)] = "partialHeal"
 	var boss_pos := Vector2i(141, cy)
 	map_data["room_types"][boss_pos] = "boss"
 	map_data["enemy_positions"].append(boss_pos)
@@ -1174,55 +1336,6 @@ static func _place_post_enemy_features(
 				return {}
 		used_tiles[ep] = true
 
-	# 1. Place 4 portals in 4 horizontal bands, always at battle depth >= 3 (fallback >= 2, >= 1, never start_comp).
-	var portals: Array[Vector2i] = []
-	var portal_comps: Dictionary = {}
-	var portal_count := int(location_counts.get("portal", 4))
-	var band_width := float(WIDTH) / maxf(float(portal_count), 1.0)
-	for band in range(portal_count):
-		if budget != null and budget.should_yield():
-			await budget.next_frame()
-			if budget.cancelled:
-				return {}
-		var x_min := floori(float(band) * band_width)
-		var x_max := WIDTH - 1 if band == portal_count - 1 else floori(float(band + 1) * band_width) - 1
-		var best_c := -1
-		var best_score := -INF
-		for min_req_dist in [3, 2, 1]:
-			for c in range(comp_count):
-				if c == start_comp or portal_comps.has(c) or comp_dist[c] < min_req_dist:
-					continue
-				var tiles: Array = comp_tiles[c]
-				if tiles.size() < 8:
-					continue
-				var cx := comp_centroids[c].x
-				if cx < float(x_min) or cx > float(x_max):
-					continue
-				var score := float(comp_dist[c]) * 10.0 + comp_centroids[c].y * 0.9 + MapGenerationRules.next_random(rng) * 8.0
-				if (comp_adj[c] as Array).size() == 1:
-					score += 4.0
-				if score > best_score:
-					best_score = score
-					best_c = c
-			if best_c >= 0:
-				break
-		if best_c < 0:
-			for c in range(comp_count):
-				if c == start_comp or portal_comps.has(c) or comp_dist[c] < 1:
-					continue
-				var score := float(comp_dist[c]) * 10.0 + MapGenerationRules.next_random(rng) * 6.0
-				if score > best_score:
-					best_score = score
-					best_c = c
-		if best_c >= 0:
-			var tile := (await _pick_post_enemy_tile(comp_tiles[best_c], comp_centroids[best_c], start_y, used_tiles, {}, enemy_cells, 2, 0, budget))
-			if budget != null and budget.cancelled:
-				return {}
-			if tile.x >= 0:
-				used_tiles[tile] = true
-				portal_comps[best_c] = true
-				portals.append(tile)
-
 	var locations: Dictionary = {} # Vector2i -> kind
 
 	# 2. Place special terrains: 1 guaranteed wayfinder inside start_comp, plus remaining wayfinders and 5 distinct services across the region.
@@ -1278,7 +1391,7 @@ static func _place_post_enemy_features(
 			for c in range(comp_count):
 				if c == start_comp or comp_dist[c] < 1:
 					continue
-				if pass_idx == 0 and (service_comps.has(c) or portal_comps.has(c)):
+				if pass_idx == 0 and service_comps.has(c):
 					continue
 				if (comp_tiles[c] as Array).size() < (8 if pass_idx == 0 else 5):
 					continue
@@ -1337,7 +1450,7 @@ static func _place_post_enemy_features(
 			await budget.next_frame()
 			if budget.cancelled:
 				return {}
-		if c != start_comp and comp_dist[c] == 1 and not portal_comps.has(c) and (comp_tiles[c] as Array).size() >= 10:
+		if c != start_comp and comp_dist[c] == 1 and (comp_tiles[c] as Array).size() >= 10:
 			depth1_zones.append(c)
 	MapGenerationRules._shuffle_ints(depth1_zones, rng)
 	var d1_target := mini(2, depth1_zones.size())
@@ -1365,7 +1478,7 @@ static func _place_post_enemy_features(
 			await budget.next_frame()
 			if budget.cancelled:
 				return {}
-		if c != start_comp and comp_dist[c] >= 1 and not portal_comps.has(c) and decks_in_comp[c] == 0 \
+		if c != start_comp and comp_dist[c] >= 1 and decks_in_comp[c] == 0 \
 			and (comp_adj[c] as Array).size() == 1 and (comp_tiles[c] as Array).size() >= 10:
 			dead_ends.append(c)
 	MapGenerationRules._shuffle_ints(dead_ends, rng)
@@ -1400,7 +1513,7 @@ static func _place_post_enemy_features(
 			var sz := (comp_tiles[c] as Array).size()
 			if sz < 8:
 				continue
-			var cap := 1 if (c == start_comp or portal_comps.has(c) or sz < 28) else (3 if sz >= 95 else 2)
+			var cap := 1 if (c == start_comp or sz < 28) else (3 if sz >= 95 else 2)
 			if decks_in_comp[c] >= cap:
 				continue
 			var score := 0.0
@@ -1408,7 +1521,7 @@ static func _place_post_enemy_features(
 				score = -6.0
 			else:
 				score = minf(float(comp_dist[c]), 4.0) * 1.4
-				if (comp_adj[c] as Array).size() == 1 and not portal_comps.has(c):
+				if (comp_adj[c] as Array).size() == 1:
 					score += 6.0
 				if decks_in_comp[c] == 0:
 					score += 6.0
@@ -1416,8 +1529,6 @@ static func _place_post_enemy_features(
 					score += 3.0
 				if service_comps.has(c):
 					score -= 2.0
-				if portal_comps.has(c):
-					score -= 3.0
 			score += MapGenerationRules.next_random(rng) * 18.0
 			if score > best_score:
 				best_score = score
@@ -1435,7 +1546,7 @@ static func _place_post_enemy_features(
 		decks_in_comp[best_c] += 1
 		placed_decks += 1
 
-	# 4. Place Choice Altars (3 per region, each 20% rare / 80% special, 3 adjacent tiles, no stickers).
+	# 4. Place special choice altars. Rare choice altars are placed in boss rooms.
 	var floor_card_spawns: Array = []
 	var choice_altar_tiles: Dictionary = {}
 	var altar_comps: Dictionary = {}
@@ -1445,9 +1556,8 @@ static func _place_post_enemy_features(
 			await budget.next_frame()
 			if budget.cancelled:
 				return {}
-		var is_rare := MapGenerationRules.next_random(rng) < CHOICE_ALTAR_RARE_CHANCE
-		var tier := "rare" if is_rare else "special"
-		var rarity := tier
+		# Keep seeded placement stable after removing the rarity roll.
+		MapGenerationRules.next_random(rng)
 		var group_id := "altar-r%d-%d" % [content_region + 1, altar_idx + 1]
 		var chosen_c := -1
 		var chosen_trio: Array[Vector2i] = []
@@ -1456,9 +1566,9 @@ static func _place_post_enemy_features(
 			for c in range(comp_count):
 				if c == start_comp or comp_dist[c] < 1:
 					continue
-				if pass_idx == 0 and (altar_comps.has(c) or service_comps.has(c) or portal_comps.has(c)):
+				if pass_idx == 0 and (altar_comps.has(c) or service_comps.has(c)):
 					continue
-				if pass_idx == 1 and (altar_comps.has(c) or portal_comps.has(c)):
+				if pass_idx == 1 and altar_comps.has(c):
 					continue
 				if (comp_tiles[c] as Array).size() < 12:
 					continue
@@ -1487,17 +1597,9 @@ static func _place_post_enemy_features(
 			altar_centers.append(comp_centroids[chosen_c])
 			for tile in chosen_trio:
 				used_tiles[tile] = true
-				choice_altar_tiles[tile] = {"group_id": group_id, "tier": tier}
-				floor_card_spawns.append({
-					"pos": tile,
-					"region": content_region + 1,
-					"rarity": rarity,
-					"sticker_chance": 0.0,
-					"choice_group": group_id,
-					"altar_tier": tier,
-				})
+			_add_choice_altar(chosen_trio, content_region + 1, group_id, "special", choice_altar_tiles, floor_card_spawns)
 
-	# 5. Place Loose Floor Cards (fixed per-region basic/special/rare counts, 10% sticker chance).
+	# 5. Place loose floor cards using the region's fixed rarity counts.
 	var counts_cfg: Dictionary = REGION_LOOSE_CARD_COUNTS[mini(content_region, REGION_LOOSE_CARD_COUNTS.size() - 1)]
 	var loose_rarities: Array[String] = []
 	for _i in range(int(counts_cfg.get("rare", 0))):
@@ -1530,7 +1632,7 @@ static func _place_post_enemy_features(
 			await budget.next_frame()
 			if budget.cancelled:
 				return {}
-		if c != start_comp and comp_dist[c] == 1 and not portal_comps.has(c) and not altar_comps.has(c) and (comp_tiles[c] as Array).size() >= 10:
+		if c != start_comp and comp_dist[c] == 1 and not altar_comps.has(c) and (comp_tiles[c] as Array).size() >= 10:
 			depth1_card_comps.append(c)
 	MapGenerationRules._shuffle_ints(depth1_card_comps, rng)
 	var guaranteed_d1_remaining := mini(2, depth1_card_comps.size())
@@ -1553,7 +1655,7 @@ static func _place_post_enemy_features(
 				var sz := (comp_tiles[c] as Array).size()
 				if sz < 10:
 					continue
-				var cap := 1 if (portal_comps.has(c) or altar_comps.has(c) or sz < 32) else (3 if sz >= 110 else 2)
+				var cap := 1 if (altar_comps.has(c) or sz < 32) else (3 if sz >= 110 else 2)
 				if cards_in_comp[c] >= cap:
 					continue
 				var score := 0.0
@@ -1561,7 +1663,7 @@ static func _place_post_enemy_features(
 					score += 9.0
 				if rarity == "rare":
 					score += minf(float(comp_dist[c]), 4.0) * 2.5
-					if (comp_adj[c] as Array).size() == 1 and not portal_comps.has(c):
+					if (comp_adj[c] as Array).size() == 1:
 						score += 6.0
 				else:
 					score += minf(float(comp_dist[c]), 3.0) * 1.2
@@ -1569,8 +1671,6 @@ static func _place_post_enemy_features(
 					score -= 6.0
 				if service_comps.has(c):
 					score -= 2.0
-				if portal_comps.has(c):
-					score -= 4.0
 				score += MapGenerationRules.next_random(rng) * 16.0
 				if score > best_score:
 					best_score = score
@@ -1593,13 +1693,12 @@ static func _place_post_enemy_features(
 			"region": content_region + 1,
 			"rarity": rarity,
 			"permanent_tier": int(rarity.trim_prefix("permanent")) if rarity.begins_with("permanent") else 0,
-			"sticker_chance": LOOSE_CARD_STICKER_CHANCE,
+			"sticker_chance": FIELD_CARD_STICKER_CHANCE,
 			"choice_group": "",
 			"altar_tier": "",
 		})
 
 	return {
-		"portals": portals,
 		"locations": locations,
 		"floor_card_spawns": floor_card_spawns,
 		"choice_altar_tiles": choice_altar_tiles,
@@ -2880,26 +2979,9 @@ static func _select_non_bridge_gate_positions(
 	var enemy_set: Dictionary = {}
 	for ep in enemy_cells:
 		enemy_set[ep] = true
-	# Build 8-way connected components of walkable region floor excluding all chokepoints.
-	var comp_of: Dictionary = {}
-	var num_comps := 0
-	for raw_cell in region_cells.keys():
-		var cell: Vector2i = raw_cell
-		if comp_of.has(cell) or enemy_set.has(cell):
-			continue
-		var cid := num_comps
-		num_comps += 1
-		var q: Array[Vector2i] = [cell]
-		comp_of[cell] = cid
-		var qi := 0
-		while qi < q.size():
-			var cur := q[qi]
-			qi += 1
-			for dir in MOVE_EIGHT_DIRECTIONS:
-				var nxt: Vector2i = cur + dir
-				if region_cells.has(nxt) and not comp_of.has(nxt) and not enemy_set.has(nxt):
-					comp_of[nxt] = cid
-					q.append(nxt)
+	var components := walkable_components(region_cells, enemy_set)
+	var comp_of: Dictionary = components["by_tile"]
+	var num_comps: int = components["count"]
 	if num_comps <= 1:
 		return selected_gates
 
@@ -2942,6 +3024,28 @@ static func _select_non_bridge_gate_positions(
 			active[idx] = 0
 			selected_gates[enemy_cells[idx]] = true
 	return selected_gates
+
+
+static func walkable_components(walkable: Dictionary, blocked: Dictionary) -> Dictionary:
+	var by_tile: Dictionary = {}
+	var count := 0
+	for start: Vector2i in walkable:
+		if by_tile.has(start) or blocked.has(start):
+			continue
+		var component := count
+		count += 1
+		var queue: Array[Vector2i] = [start]
+		by_tile[start] = component
+		var head := 0
+		while head < queue.size():
+			var current := queue[head]
+			head += 1
+			for direction in MOVE_EIGHT_DIRECTIONS:
+				var next := current + direction
+				if walkable.has(next) and not by_tile.has(next) and not blocked.has(next):
+					by_tile[next] = component
+					queue.append(next)
+	return {"by_tile": by_tile, "count": count}
 
 
 static func _count_zone_graph_components(num_comps: int, edge_comps: Array, active: PackedByteArray, skip_idx: int) -> int:
@@ -3101,14 +3205,18 @@ static func room_type_at(map_data: Dictionary, position: Vector2i) -> String:
 
 
 static func is_safe_area_tile(map_data: Dictionary, position: Vector2i) -> bool:
-	var region_index := _region_index(position.y)
-	if region_index < 0:
-		return false
+	return safe_area_bounds(map_data, _region_index(position.y)).has_point(position)
+
+
+static func safe_area_bounds(map_data: Dictionary, region_index: int) -> Rect2i:
+	var centers: Dictionary = map_data.get("gateway_centers", {})
+	if centers.has(region_index):
+		return Rect2i(Vector2i(centers[region_index]) - Vector2i.ONE, Vector2i(3, 3))
 	var entries: Dictionary = map_data.get("safe_area_entries", {})
 	if not entries.has(region_index):
-		return false
+		return Rect2i()
 	var entry: Vector2i = entries[region_index]
-	return position.x >= entry.x + 1 and position.x <= entry.x + 3 and absi(position.y - entry.y) <= 1
+	return Rect2i(entry + Vector2i(1, -1), Vector2i(3, 3))
 
 
 static func is_gateway_tile(map_data: Dictionary, position: Vector2i) -> bool:
@@ -3119,12 +3227,49 @@ static func is_gateway_tile(map_data: Dictionary, position: Vector2i) -> bool:
 	if not entries.has(region_index):
 		return false
 	var entry: Vector2i = entries[region_index]
+	var centers: Dictionary = map_data.get("gateway_centers", {})
+	if centers.has(region_index):
+		var center: Vector2i = centers[region_index]
+		var offset := (position - center).abs()
+		return offset.x + offset.y <= center.x - entry.x
 	if position.y == entry.y and position.x >= entry.x and position.x <= entry.x + 16:
 		return true
 	if absi(position.y - entry.y) == 1:
 		return (position.x >= entry.x + 1 and position.x <= entry.x + 3) \
 			or (position.x >= entry.x + 13 and position.x <= entry.x + 15)
 	return false
+
+
+static func gateway_tile_regions(map_data: Dictionary) -> Dictionary:
+	var entries: Dictionary = map_data.get("safe_area_entries", {})
+	var centers: Dictionary = map_data.get("gateway_centers", {})
+	var walkable: Dictionary = map_data.get("walkable", {})
+	var tiles := {}
+	var queue: Array[Vector2i] = []
+	for region: int in entries:
+		var entry: Vector2i = entries[region]
+		var bounds := Rect2i(entry + Vector2i.UP, Vector2i(17, 3))
+		if centers.has(region):
+			var center: Vector2i = centers[region]
+			var radius := center.x - entry.x
+			bounds = Rect2i(center - Vector2i.ONE * radius, Vector2i.ONE * (2 * radius + 1))
+		for y in range(bounds.position.y, bounds.end.y):
+			for x in range(bounds.position.x, bounds.end.x):
+				var cell := Vector2i(x, y)
+				if walkable.has(cell) and is_gateway_tile(map_data, cell):
+					tiles[cell] = region
+					queue.append(cell)
+	var chasms: Dictionary = map_data.get("chasms", {})
+	var head := 0
+	while head < queue.size():
+		var cell := queue[head]
+		head += 1
+		for offset: Vector2i in MOVE_EIGHT_DIRECTIONS:
+			var neighbor := cell + offset
+			if chasms.has(neighbor) and not tiles.has(neighbor):
+				tiles[neighbor] = tiles[cell]
+				queue.append(neighbor)
+	return tiles
 
 
 static func _room_type(map_data: Dictionary, position: Vector2i) -> String:

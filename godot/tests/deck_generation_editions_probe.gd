@@ -126,8 +126,8 @@ func _initialize() -> void:
 	assert(not Services.can_altar_transfer(bound_card, target))
 	assert(Services.can_altar_transfer(Stickers.with_card_stickers(target, ["kite"]), Stickers.with_card_stickers(bound_card, [])))
 	var attached := Services.resolve("tinkerer", [bound_card], 1, -1, "kite", 0, random)
-	# Existing bookmark occupies the one sticker slot; a clean bound card can receive a sticker.
-	assert(not attached.ok)
+	assert(attached.ok and Editor.is_bound(attached.after))
+	assert(Stickers.card_sticker_ids(attached.after) == ["kite"])
 	bound_card = Stickers.with_card_stickers(bound_card, [])
 	attached = Services.resolve("tinkerer", [bound_card], 1, -1, "kite", 0, random)
 	assert(attached.ok and Editor.is_bound(attached.after))

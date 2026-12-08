@@ -41,9 +41,9 @@ func _initialize() -> void:
 	state = Rules.move_hand_card_to_file(state, book.id, 1)
 	assert(state.strength == 9 and state.agility == 10, "Moving a book to a file removes its real stats")
 	state.player_weak = 2
-	assert(Preview.describe(strike, strike.description, state).contains("피해를 7 줍니다."))
+	assert(Preview.describe(strike, strike.description, state).contains("피해를 10 줍니다."))
 	var attack := Rules.play_card(state, strike.id)
-	assert(attack.enemies[0].hp == 993, "Damage uses total strength once, then weakness")
+	assert(attack.enemies[0].hp == 990, "Damage uses total strength once, then weakness")
 	# A discarded manual must stop affecting the defense of the pending card.
 	state = fresh()
 	var block := card("defend")

@@ -9,6 +9,7 @@ class AuditedView extends "res://scripts/map_view.gd":
 	var fog_mask_checks := 0
 	var tracked_cell := Vector2i(-999, -999)
 	var tracked_mask := -1
+	var drawn_terrain_prices: Dictionary = {}
 
 	func _draw() -> void:
 		world_draws += 1
@@ -16,7 +17,12 @@ class AuditedView extends "res://scripts/map_view.gd":
 
 	func _draw_overlay_markers() -> void:
 		overlay_draws += 1
+		drawn_terrain_prices.clear()
 		super._draw_overlay_markers()
+
+	func _draw_terrain_price_badge(canvas: CanvasItem, terrain_position: Vector2i, rect: Rect2, price: int) -> void:
+		drawn_terrain_prices[terrain_position] = price
+		super._draw_terrain_price_badge(canvas, terrain_position, rect, price)
 
 	func _compute_unseen_fog_mask(position: Vector2i, is_rock: bool, walkable_cells: Dictionary,
 		chasm_cells: Dictionary, seen_cells: Dictionary) -> int:
@@ -121,6 +127,41 @@ func _run() -> void:
 	assert(map_view.gold_popup_remaining == 0.0 and map_view.misfire_popup_remaining == 0.0)
 	assert(map_view.world_draws == world_before)
 
+	overlay_before = map_view.overlay_draws
+	map_view.play_gate_opening(player)
+	map_view.set_process(false)
+	await process_frame
+	await process_frame
+	assert(map_view.overlay_draws > overlay_before and map_view.world_draws == world_before)
+	map_view._process(map_view.GATE_OPENING_DURATION)
+	await process_frame
+	assert(map_view._gate_openings.is_empty() and map_view.world_draws == world_before)
+
+	var strike_tile := player + Vector2i.DOWN
+	var transmuter_tile := player + Vector2i.RIGHT
+	var resting_position := map_view.position
+	overlay_before = map_view.overlay_draws
+	map_view.start_destruction_strike({"position": strike_tile, "card": {"name": "제물", "rarity": "basic"}})
+	map_view.start_destruction_strike({"position": transmuter_tile, "terrain_kind": "cardTransmuter"})
+	assert(map_view._destruction_strikes[transmuter_tile].target_layer == map_view._terrain_sprite_layer)
+	map_view.set_process(false)
+	await process_frame
+	await process_frame
+	assert(map_view.overlay_draws > overlay_before and map_view.world_draws == world_before)
+	map_view._process(map_view.DESTRUCTION_IMPACT_TIME * 0.5)
+	assert(map_view.position == resting_position)
+	map_view._process(0.5)
+	assert(map_view._destruction_strikes.has(strike_tile))
+	assert(map_view._destruction_strikes[strike_tile].elapsed == map_view.DESTRUCTION_IMPACT_TIME)
+	assert(map_view._destruction_strikes[transmuter_tile].elapsed == map_view.DESTRUCTION_IMPACT_TIME)
+	var shake_distance := map_view.position.distance_to(resting_position)
+	assert(shake_distance > 0.0 and shake_distance <= 3.0)
+	map_view._process(map_view.DESTRUCTION_SHAKE_DURATION)
+	assert(map_view.position == resting_position and map_view._destruction_strikes.has(strike_tile))
+	map_view._process(map_view.DESTRUCTION_STRIKE_DURATION)
+	await process_frame
+	assert(map_view._destruction_strikes.is_empty() and map_view.world_draws == world_before)
+
 	prior_checks = map_view.fog_mask_checks
 	var time_room := MapRules.create_time_room_map(717)
 	var time_tile := MapRules.time_room_tile_at(0)
@@ -132,6 +173,176 @@ func _run() -> void:
 	await process_frame
 	await process_frame
 	assert(map_view._fog_shroud_layer.visible and map_view.tracked_mask == 0)
-	print("PASS: fog reveal checked %d of %d seen cells; verified map switch, touch zoom, and overlay-only redraws."
+
+	var altar := player + Vector2i(2, 0)
+	var preview_slot := altar + Vector2i.DOWN
+	var input_slot := preview_slot + Vector2i.LEFT
+	map_data["room_types"] = {altar: "demolitionSite", player: "timeRoomGate"}
+	map_data["service_slot_tiles"] = {
+		input_slot: {"terrain_pos": altar}, preview_slot: {"terrain_pos": altar},
+	}
+	map_view.time_room_entry_price = 500
+	map_view.set_nonmodal_evals({altar: {"slots_ok": true, "price": 150,
+		"slot_lit": {input_slot: true, preview_slot: true},
+		"slot_preview_cards": {preview_slot: {"name": "테스트", "rarity": "rare"}},
+	}})
+	await process_frame
+	await process_frame
+	assert(map_view.drawn_terrain_prices == {altar: 150, player: 500})
+	assert(map_view._preview_card_group.visible and map_view._preview_card_layer.get_parent() == map_view._preview_card_group)
+	assert(map_view._preview_card_draws.size() == 1 and map_view._preview_card_draws[0].groove.pos == preview_slot)
+	assert(map_view._lit_altar_draws.size() == 1 and map_view._lit_altar_draws[0].pos == input_slot)
+	var previous_alpha: float = map_view._preview_card_group.self_modulate.a
+	world_before = map_view.world_draws
+	map_view.show_misfire_question_popup()
+	map_view.show_terrain_price_failure(altar)
+	assert(map_view.misfire_popup_remaining == 0.0 and map_view._terrain_price_failure_remaining > 0.0)
+	map_view._process(0.2)
+	assert(map_view._terrain_price_failure_remaining > 0.0 and map_view.world_draws == world_before)
+	assert(not is_equal_approx(map_view._preview_card_group.self_modulate.a, previous_alpha))
+	assert(is_equal_approx(map_view._preview_card_layer.modulate.a, 1.0), "Apply opacity after compositing the card and groove")
+	map_view._process(0.4)
+	assert(map_view._terrain_price_failure_remaining == 0.0)
+	map_view.time_room_entry_price = 0
+	map_view.set_nonmodal_evals({altar: {"slots_ok": false, "price": 150}})
+	await process_frame
+	await process_frame
+	assert(not map_view._preview_card_group.visible and map_view.drawn_terrain_prices.is_empty())
+	var tile_art = map_view.TileAppearance
+	var face_region := Rect2i(0, 0, 32, 24)
+	var pedestal: Rect2i = tile_art.LEAP_OF_FAITH_PEDESTAL
+	var gray_base: PackedByteArray = tile_art.LEAP_OF_FAITH_FACES[0].get_image().get_region(pedestal).get_data()
+	for index in range(tile_art.LEAP_OF_FAITH_FACES.size()):
+		var original: Image = tile_art.LEAP_OF_FAITH_FACES[index].get_image()
+		var displayed: Image = tile_art.room_art_texture("leapOfFaith", index).get_image()
+		assert(displayed.get_region(face_region).get_data() == original.get_region(face_region).get_data())
+		assert(displayed.get_region(pedestal).get_data() == gray_base)
+	var left_altar := player + Vector2i(-4, 0)
+	var right_altar := player + Vector2i(4, 0)
+	map_data["room_types"] = {left_altar: "leapOfFaith", right_altar: "leapOfFaith"}
+	var center := Vector2(player) + Vector2(0.5, 0.5)
+	map_view.configure(map_data, player, [], center, 85.0)
+	await process_frame
+	await process_frame
+	var first_left: int = map_view.leap_altar_appearances[left_altar].face
+	var first_right: int = map_view.leap_altar_appearances[right_altar].face
+	map_view.queue_redraw()
+	await process_frame
+	await process_frame
+	assert(map_view.leap_altar_appearances[left_altar].face == first_left)
+	assert(map_view.leap_altar_appearances[right_altar].face == first_right)
+	map_view.camera_center.x += 5.0
+	map_view.queue_redraw()
+	await process_frame
+	await process_frame
+	assert(not map_view.leap_altar_appearances[left_altar].on_screen)
+	assert(map_view.leap_altar_appearances[right_altar].on_screen)
+	map_view.camera_center = center
+	map_view.queue_redraw()
+	await process_frame
+	await process_frame
+	assert(map_view.leap_altar_appearances[left_altar].on_screen and map_view.leap_altar_appearances[left_altar].face != first_left)
+	assert(map_view.leap_altar_appearances[right_altar].face == first_right)
+	var closed_gate := player + Vector2i.UP * 4
+	var undiscovered_gate := player + Vector2i.DOWN * 4
+	var opened_gate := player + Vector2i.RIGHT * 3
+	map_data["gates"] = {closed_gate: {"opened": false}, undiscovered_gate: {"opened": false}, opened_gate: {"opened": true}}
+	var remembered_enemy := player + Vector2i(3, 2)
+	map_data["enemy_positions"] = [remembered_enemy]
+	map_data["enemy_states"] = [{"encounter_index": 1}]
+	map_data["enemy_memory"] = {0: remembered_enemy}
+	seen.erase(undiscovered_gate)
+	map_view.queue_redraw()
+	await process_frame
+	await process_frame
+	assert(map_view._gate_icon_draws.size() == 1)
+	assert(map_view._gate_icon_draws[0].rect == map_view._snapped_cell_rect(closed_gate))
+	assert(not map_view._gate_icon_draws[0].visible and not map_view._terrain_icon_draws[0].visible)
+	var deck_tile := player + Vector2i(-2, 3)
+	var decks := [{"x": deck_tile.x, "y": deck_tile.y}, {"x": undiscovered_gate.x, "y": undiscovered_gate.y}]
+	map_view.configure(map_data, player, [], center, map_view.MAP_TILE_SIZE_MIN, [], decks)
+	await process_frame
+	await process_frame
+	assert(map_view._gate_icon_draws.size() == 1 and map_view._gate_icon_draws[0].visible)
+	var gate_rect: Rect2 = map_view._gate_icon_draws[0].rect
+	assert(gate_rect.size == Vector2.ONE * 32.0 and gate_rect.get_center() == map_view._snapped_cell_rect(closed_gate).get_center())
+	assert(map_view._terrain_icon_draws.size() == 2)
+	for item in map_view._terrain_icon_draws:
+		assert(item.visible, "An enlarged landmark uses its in-sight colors")
+	assert(map_view._deck_icon_draws.size() == 1 and map_view._deck_icon_layer.get_index() > map_view._fog_shroud_layer.get_index())
+	assert(map_view._enemy_sprite_layer.get_index() < map_view._fog_shroud_layer.get_index())
+	assert(not map_view._enemy_sprite_draws.is_empty())
+	for enemy in map_view._enemy_sprite_draws:
+		assert(enemy.color != Color.WHITE, "Remembered enemies remain dimmed at minimum zoom")
+	assert(map_view._enemy_floor_draws.any(func(item): return item.pos == remembered_enemy and item.kind == "enemy_tile"))
+	map_data["room_types"][remembered_enemy] = "boss"
+	map_data["enemy_states"][0] = {"encounter_index": 14, "is_boss": true}
+	map_view.queue_redraw()
+	await process_frame
+	await process_frame
+	assert(map_view._enemy_floor_draws.any(func(item): return item.pos == remembered_enemy and item.kind == "boss_tile"))
+	var slab := Rect2i(map_view.VoidTileArt.get_special_atlas_rect(0, "boss_tile"))
+	var slab_image: Image = map_view.VoidTileArt._get_or_create_atlas(0)["image"]
+	var slab_color := slab_image.get_pixelv(slab.get_center())
+	assert(slab_color.b > slab_color.r and slab_color.r > slab_color.g)
+	map_view.debug_mode = true
+	map_view.configure(map_data, player, [], center, map_view.MAP_TILE_SIZE_DEBUG_MIN)
+	await process_frame
+	await process_frame
+	assert(map_view._debug_fast_draw_active and map_view._gate_icon_draws.size() == 2)
+	for gate_icon in map_view._gate_icon_draws:
+		assert(gate_icon.visible and gate_icon.rect.size == Vector2.ONE * 32.0)
+	await _check_gateway_views(map_view)
+	print("PASS: fog reveal checked %d of %d seen cells; verified map switch, touch zoom, overlays, altar faces, and gateway isolation."
 		% [reveal_checks, seen.size()])
 	quit()
+
+
+func _check_gateway_views(map_view: AuditedView) -> void:
+	var map := MapRules.create_empty_map(718)
+	MapRules.generate_region(map, 1, 718)
+	var center: Vector2i = map.gateway_centers[1]
+	var entry: Vector2i = map.safe_area_entries[1]
+	var heal := entry + Vector2i.RIGHT
+	var outside: Vector2i = map.portal_positions[0]
+	var near_chasm := entry + Vector2i.LEFT
+	var far_chasm := entry + Vector2i.LEFT * (MapRules.PLAYER_VISION_RADIUS + 1)
+	MapRules.reveal_visible(map, outside)
+	assert(not map.seen.has(near_chasm) and not map.seen.has(entry))
+	MapRules.reveal_visible(map, entry)
+	assert(map.seen.has(near_chasm) and not map.seen.has(far_chasm))
+	assert(MapRules.is_chasm(map, far_chasm))
+	var seen_before: Dictionary = map.seen.duplicate()
+	var camera := Vector2(center).lerp(Vector2(outside), 0.5) + Vector2(0.5, 0.5)
+	for debug_mode in [false, true]:
+		map_view.debug_mode = debug_mode
+		var zoom := map_view.MAP_TILE_SIZE_DEBUG_MIN if debug_mode else map_view.MAP_TILE_SIZE_MIN
+		map_view.configure(map, outside, [], camera, zoom)
+		await process_frame
+		await process_frame
+		var dungeon_topology: Dictionary = map_view._ensure_region_topology(1)
+		assert(dungeon_topology.chasms.all(func(cell): return cell[0] != near_chasm and cell[0] != far_chasm))
+		assert(not map_view._tile_in_view_scope(near_chasm))
+		assert(map_view._terrain_icon_draws.any(func(icon): return icon.position == outside))
+		assert(map_view._terrain_icon_draws.all(func(icon): return icon.room_type != "safePortal"))
+
+		map_view.configure(map, entry, [], camera, zoom)
+		await process_frame
+		await process_frame
+		var gateway_topology: Dictionary = map_view._ensure_region_topology(1)
+		assert(gateway_topology.walkable.size() == 25 and gateway_topology.chasms.size() > 32)
+		assert(gateway_topology.chasms.any(func(cell): return cell[0] == far_chasm))
+		assert(map_view._tile_in_view_scope(far_chasm))
+		assert(map_view._can_draw_tile(near_chasm, map.seen))
+		assert(map_view._can_draw_tile(far_chasm, map.seen) == debug_mode)
+		assert(map_view._terrain_icon_draws.any(func(icon): return icon.position == heal))
+		assert(map_view._terrain_icon_draws.all(func(icon): return MapRules.is_gateway_tile(map, icon.position)))
+		assert(map_view._gate_icon_draws.is_empty())
+		assert(map_view._fog_shroud_layer.visible == (not debug_mode))
+
+	map_view.debug_mode = false
+	map_view.configure(map, outside, [], camera, map_view.MAP_TILE_SIZE_MIN)
+	await process_frame
+	await process_frame
+	assert(map_view._terrain_icon_draws.any(func(icon): return icon.position == outside))
+	assert(map.seen == seen_before)

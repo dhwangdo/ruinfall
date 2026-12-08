@@ -2,6 +2,7 @@ extends RefCounted
 class_name PortMapTravel
 
 const MapRules = preload("res://scripts/map_rules.gd")
+const RunEconomy = preload("res://scripts/run_economy.gd")
 const VISION_RADIUS := MapRules.PLAYER_VISION_RADIUS
 const ALERT_RESET_DISTANCE := 5
 const INVALID_POSITION := Vector2i(-1, -1)
@@ -15,7 +16,8 @@ static func find_enemy_avoiding_route(
 	map_data: Dictionary,
 	start: Vector2i,
 	target: Vector2i,
-	defeated_enemies: Array
+	defeated_enemies: Array,
+	avoid_all_enemies: bool = false
 ) -> Array[Vector2i]:
 	var seen: Dictionary = map_data.get("seen", {})
 	if start == target:
@@ -31,8 +33,10 @@ static func find_enemy_avoiding_route(
 	walkable[start] = true
 
 	var enemy_cells: Dictionary = {}
-	for enemy_position in _known_travel_enemy_positions(map_data, defeated_enemies):
-		if walkable.has(enemy_position):
+	var enemies: Array = map_data.get("enemy_positions", []) if avoid_all_enemies \
+		else _known_travel_enemy_positions(map_data, defeated_enemies)
+	for enemy_position in enemies:
+		if walkable.has(enemy_position) and not defeated_enemies.has(enemy_position):
 			enemy_cells[enemy_position] = true
 	var gates: Dictionary = map_data.get("gates", {})
 	for raw_gate_pos in gates.keys():
@@ -85,6 +89,16 @@ static func find_enemy_avoiding_route(
 			best[route_neighbor] = next_node
 			_route_heap_push(heap, next_node)
 	return []
+
+
+static func find_gate_approach_route(map_data: Dictionary, start: Vector2i, gate_pos: Vector2i,
+	defeated_enemies: Array) -> Array[Vector2i]:
+	if not MapRules.is_closed_gate_tile(map_data, gate_pos):
+		return []
+	var route := find_enemy_avoiding_route(map_data, start, gate_pos, defeated_enemies, true)
+	if route.size() > 1:
+		route.pop_back()
+	return route
 
 
 static func _known_travel_enemy_positions(map_data: Dictionary, defeated_enemies: Array) -> Array[Vector2i]:
@@ -211,7 +225,7 @@ static func find_safe_path(map_data: Dictionary, start: Vector2i, defeated_enemi
 		progress["route"] = []
 		target = INVALID_POSITION
 	if target != INVALID_POSITION:
-		var gold_piles: Dictionary = map_data.get("gold_piles", {})
+		var gold_piles := RunEconomy.gold_piles(map_data)
 		if not gold_piles.has(target) and _count_unseen_boundary(map_data, seen, target) == 0:
 			progress["target"] = INVALID_POSITION
 			progress["route"] = []
@@ -241,7 +255,7 @@ static func find_safe_path(map_data: Dictionary, start: Vector2i, defeated_enemi
 	var best_distance := 1 << 30
 	var best_gain := -1
 	var best_is_gold := false
-	var gold_piles: Dictionary = map_data.get("gold_piles", {})
+	var gold_piles := RunEconomy.gold_piles(map_data)
 	var queue_index := 0
 	while queue_index < queue.size():
 		var position: Vector2i = queue[queue_index]
@@ -386,7 +400,7 @@ static func _count_unseen_boundary(map_data: Dictionary, seen: Dictionary, cente
 
 static func _has_blocked_frontier(map_data: Dictionary, start: Vector2i, safe_reachable: Dictionary) -> bool:
 	var seen: Dictionary = map_data.get("seen", {})
-	var gold_piles: Dictionary = map_data.get("gold_piles", {})
+	var gold_piles := RunEconomy.gold_piles(map_data)
 	var visited: Dictionary = {start: true}
 	var queue: Array[Vector2i] = [start]
 	var queue_index := 0

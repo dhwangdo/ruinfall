@@ -9,12 +9,23 @@ const PadlockGlyphArt = preload("res://scripts/padlock_glyph_art.gd")
 const ALTAR_TEXTURE = preload("res://assets/terrain/dcss/makhleb_flame1.png")
 const TRANSMUTER_TEXTURE = preload("res://assets/terrain/dcss/ru.png")
 const PORTAL_TEXTURE = preload("res://assets/terrain/dcss/zig_portal.png")
-const PARTIAL_HEAL_TEXTURE = preload("res://assets/terrain/dcss/blue_fountain.png")
 const HEAL_TEXTURE = preload("res://assets/terrain/dcss/sparkling_fountain2.png")
 const WAYFINDER_TEXTURE = preload("res://assets/terrain/dcss/hepliaklqana.png")
 const DEMOLITION_SITE_TEXTURE = preload("res://assets/terrain/dcss/kikubaaqudgha.png")
 const TIME_ROOM_GATE_TEXTURE = preload("res://assets/terrain/dcss/cheibriados.png")
+const CHOICE_ROOM_TEXTURE = preload("res://assets/terrain/dcss/elyvilon.png")
 const LEAP_OF_FAITH_TEXTURE = preload("res://assets/terrain/dcss/xom.png")
+const LEAP_OF_FAITH_FACES: Array[Texture2D] = [
+	preload("res://assets/terrain/dcss/xom0.png"),
+	preload("res://assets/terrain/dcss/xom1.png"),
+	LEAP_OF_FAITH_TEXTURE,
+	preload("res://assets/terrain/dcss/xom3.png"),
+	preload("res://assets/terrain/dcss/xom4.png"),
+	preload("res://assets/terrain/dcss/xom5.png"),
+	preload("res://assets/terrain/dcss/xom6.png"),
+	preload("res://assets/terrain/dcss/xom7.png"),
+]
+const LEAP_OF_FAITH_PEDESTAL := Rect2i(0, 24, 32, 8)
 const GATE_TEXTURE = preload("res://assets/terrain/dcss/runed_clear_door.png")
 const ROOM_TEXTURES := {
 	"stickerAltar": ALTAR_TEXTURE,
@@ -22,12 +33,12 @@ const ROOM_TEXTURES := {
 	"portal": PORTAL_TEXTURE,
 	"safePortal": PORTAL_TEXTURE,
 	"timeReturnPortal": PORTAL_TEXTURE,
-	"partialHeal": PARTIAL_HEAL_TEXTURE,
 	"heal": HEAL_TEXTURE,
 	"wayfinder": WAYFINDER_TEXTURE,
 	"demolitionSite": DEMOLITION_SITE_TEXTURE,
 	"leapOfFaith": LEAP_OF_FAITH_TEXTURE,
 	"timeRoomGate": TIME_ROOM_GATE_TEXTURE,
+	"choiceRoomEntrance": CHOICE_ROOM_TEXTURE,
 }
 
 const ROOM_BADGES := {
@@ -44,13 +55,13 @@ const ROOM_BADGES := {
 	"demolitionSite": "파괴소",
 	"leapOfFaith": "신뢰의 도약",
 	"timeRoomGate": "시간의 방 관문",
+	"choiceRoomEntrance": "25택 1의 방",
 	"boss": "보스",
 	"blessing": "축복",
 	"portal": "포탈",
 	"safePortal": "포탈",
 	"timeReturnPortal": "포탈",
 	"heal": "회복",
-	"partialHeal": "회복 30%",
 }
 
 const REGION_FLOOR_COLORS := [
@@ -127,6 +138,19 @@ static func draw_altar(canvas: CanvasItem, rect: Rect2) -> void:
 
 
 static var _room_used_rect_cache: Dictionary = {}
+static var _leap_altar_gray_faces: Dictionary = {}
+
+
+static func room_art_texture(room_type: String, leap_of_faith_face: int = -1) -> Texture2D:
+	if room_type != "leapOfFaith":
+		return ROOM_TEXTURES.get(room_type, null)
+	var face_index := 2 if leap_of_faith_face < 0 else leap_of_faith_face
+	if not _leap_altar_gray_faces.has(face_index):
+		var face := LEAP_OF_FAITH_FACES[face_index].get_image()
+		var gray_base := LEAP_OF_FAITH_FACES[0].get_image()
+		face.blit_rect(gray_base, LEAP_OF_FAITH_PEDESTAL, LEAP_OF_FAITH_PEDESTAL.position)
+		_leap_altar_gray_faces[face_index] = ImageTexture.create_from_image(face)
+	return _leap_altar_gray_faces[face_index]
 
 
 static func room_art_used_rect(room_type: String) -> Rect2:
@@ -145,23 +169,31 @@ static func room_art_used_rect(room_type: String) -> Rect2:
 	return full
 
 
-static func draw_room_art(canvas: CanvasItem, rect: Rect2, room_type: String, modulate: Color = Color.WHITE) -> void:
-	var tex: Texture2D = ROOM_TEXTURES.get(room_type, null)
-	if tex == null:
-		return
-	var src := room_art_used_rect(room_type)
+static func room_art_draw_rect(rect: Rect2, src: Rect2) -> Rect2:
 	if src.size.x <= 0.0 or src.size.y <= 0.0:
 		var fallback_side := minf(rect.size.x, rect.size.y) * 0.78
-		canvas.draw_texture_rect(tex, Rect2(rect.get_center() - Vector2.ONE * fallback_side * 0.5, Vector2.ONE * fallback_side), false, modulate)
-		return
+		return Rect2(rect.get_center() - Vector2.ONE * fallback_side * 0.5, Vector2.ONE * fallback_side)
 	var max_side := minf(rect.size.x, rect.size.y) * 0.72
 	var scale := max_side / maxf(src.size.x, src.size.y)
 	var draw_size := src.size * scale
 	# Center inside the usable tile interior (accounting for the 1px right/bottom mortar line).
 	var grid_offset := rect.size / float(32.0) * 0.5
 	var center := rect.get_center() - grid_offset
-	var dest := Rect2(Vector2(roundf(center.x - draw_size.x * 0.5), roundf(center.y - draw_size.y * 0.5)), draw_size)
-	canvas.draw_texture_rect_region(tex, dest, src, modulate)
+	return Rect2((center - draw_size * 0.5).round(), draw_size)
+
+
+static func draw_room_art(canvas: CanvasItem, rect: Rect2, room_type: String, modulate: Color = Color.WHITE,
+		leap_of_faith_face: int = -1) -> void:
+	var tex := room_art_texture(room_type, leap_of_faith_face)
+	if tex == null:
+		return
+	# The eight Xom sprites share the same nontransparent bounds.
+	var src := room_art_used_rect(room_type)
+	var dest := room_art_draw_rect(rect, src)
+	if src.has_area():
+		canvas.draw_texture_rect_region(tex, dest, src, modulate)
+	else:
+		canvas.draw_texture_rect(tex, dest, false, modulate)
 
 
 static var _gold_atlas_tex: ImageTexture
@@ -471,7 +503,7 @@ static func minimap_color(room_type: String) -> Color:
 			return MINIMAP_CHASM
 		"portal", "safePortal", "timeReturnPortal", "timeRoomGate":
 			return MINIMAP_PORTAL
-		"heal", "partialHeal", "recoveryShrine", "vitalityShrine":
+		"heal", "recoveryShrine", "vitalityShrine":
 			return MINIMAP_RECOVERY
 		"blessing":
 			return MINIMAP_BLESSING

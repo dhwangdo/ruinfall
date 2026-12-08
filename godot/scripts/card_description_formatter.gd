@@ -16,9 +16,11 @@ static func format_markup(card: Dictionary, battle_state: Dictionary = {}, use_b
 	var description := str(card.get("description", ""))
 	# Saved cards can retain old copy, so current catalog descriptions are normalized below.
 	var effect := str(card.get("effect", ""))
-	if effect in ["strategy_book", "obsidian_dagger", "dash", "combat_manual", "exchange"]:
+	if effect == "sulfur_quill":
+		description = CardCatalog.SULFUR_QUILL_DESCRIPTION
+	elif effect in ["strategy_book", "obsidian_dagger", "combat_manual", "exchange"]:
 		var source_cards: Array = CardCatalog.RARE_CARDS
-		if effect in ["dash", "exchange", "combat_manual"]:
+		if effect in ["exchange", "combat_manual"]:
 			source_cards = CardCatalog.SPECIAL_CARDS
 		for blueprint in source_cards:
 			if str(blueprint.get("effect", "")) == effect:
@@ -26,8 +28,8 @@ static func format_markup(card: Dictionary, battle_state: Dictionary = {}, use_b
 				break
 	if effect == "iron_song" and bool(card.get("forged", card.get("upgraded", false))):
 		description = description.replace("다음 턴[과 다다음 턴]", "다음 턴과 다다음 턴")
-	if effect == "dash" and bool(card.get("forged", card.get("upgraded", false))):
-		description = description.replace("2[3]장", "3장")
+	if card.has("upgraded_draw") and bool(card.get("forged", card.get("upgraded", false))):
+		description = description.replace("%d[%d]장" % [int(card["draw"]), int(card["upgraded_draw"])], "%d장" % int(card["upgraded_draw"]))
 	if effect == "obsidian_dagger":
 		var completed_forges: Array = card.get("forge_costs_completed", [])
 		var hits := 1 + completed_forges.size()

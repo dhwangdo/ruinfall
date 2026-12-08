@@ -116,7 +116,7 @@ func _initialize() -> void:
 
 	s = make_state()
 	s = play_effect(s, "dice_brass_die")
-	assert(s["player_block"] == 8 and s["dice"] == [12])
+	assert(s["player_block"] == 7 and s["dice"] == [12])
 
 	s = make_state()
 	s["piles"] = [[make_card("strike"), make_card("defend")]]
@@ -149,10 +149,20 @@ func _initialize() -> void:
 	s = make_state()
 	s["agility"] = 2
 	s["dice"] = [5]
-	s = play_effect(s, "dice_safety_net") # 6 + 6 + 2 = 14
-	assert(s["player_block"] == 14 and s["dice"].is_empty())
-	s = play_effect(s, "dice_safety_net") # no die -> 6 + 2 = 8 -> total 22
-	assert(s["player_block"] == 22)
+	var safety_net := make_card("dice_safety_net")
+	var text := Formatter.format(safety_net)
+	assert(text.contains("방어를 5 얻습니다.") and text.contains("방어를 5 더 얻습니다."))
+	var preview := Formatter.format(safety_net, s, true)
+	assert(preview.contains("방어를 7 얻습니다.") and preview.contains("방어를 5 더 얻습니다."))
+	s = play_effect(s, "dice_safety_net")
+	assert(s["player_block"] == 12 and s["dice"].is_empty())
+	s["dice"] = [4]
+	s = play_effect(s, "dice_safety_net")
+	assert(s["player_block"] == 19 and s["dice"] == [4])
+	s = make_state()
+	s["dice"] = [5]
+	s = play_effect(s, "dice_safety_net")
+	assert(s["player_block"] == 10 and s["dice"].is_empty())
 
 	s = make_state()
 	s["dice"] = [12]
@@ -246,9 +256,17 @@ func _initialize() -> void:
 	s = Rules.end_turn(s)
 	assert(s["dice"] == [20], "Wheel caps a boosted die at 20")
 
-	s = make_state()
-	s = play_effect(s, "dice_rig_fate")
-	assert(DiceRules.has_advantage(s))
+	for editions in [[], ["ace"]]:
+		s = make_state(editions)
+		for copies in range(4):
+			var reference := DiceRules._next_rng(s)
+			var highest := 0
+			for _roll in range(copies + 1):
+				highest = maxi(highest, DiceRules.effective_value(s, reference.randi_range(1, 20)))
+			var gain := DiceRules.gain_die(s)
+			assert(gain.effective == highest and s.dice.size() == copies + 1)
+			assert(s.dice_random_state == reference.state, "Each active copy adds exactly one roll")
+			s = play_effect(s, "dice_rig_fate")
 
 	# 12. 금과 은, 올인 (1코, 무작위 적), 기연 (0코), 메아리
 	s = make_state()
@@ -290,7 +308,7 @@ func _initialize() -> void:
 	assert(Keywords.tooltip_text(echo_card).contains("주사위"))
 	var rig_card := make_card("dice_rig_fate")
 	assert(Keywords.tooltip_text(rig_card).contains("주사위"))
-	assert(rig_card.description.contains("2번 굴려 더 높은 눈"))
+	assert(rig_card.description.contains("1개 더 굴려 가장 높은 눈 하나") and not rig_card.description.contains("중첩"))
 	var badge := Badge.create({"id": "dice", "category": "buff", "text": "주사위 20", "title": "주사위 20", "number": "20", "tooltip": "테스트", "tooltip_kind": "status"})
 	assert(badge.get_child_count() == 2)
 	badge.free()

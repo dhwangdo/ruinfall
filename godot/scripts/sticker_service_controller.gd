@@ -189,10 +189,8 @@ func _render_preview(host: Node) -> void:
 	var after: Dictionary = {}
 	var fixed_sticker := ""
 	if active_service_kind == "tinkerer":
-		var ids := CardStickers.card_sticker_ids(source)
 		fixed_sticker = StickerServices.tinkerer_sticker_at(active_service_position, int(host.run_state.get("map_seed", 0)))
-		ids.append(fixed_sticker)
-		after = CardStickers.with_card_stickers(source, ids)
+		after = CardStickers.preview_sticker_attachment(source, fixed_sticker)
 	else:
 		after = service_transmuter_preview
 	if after.is_empty():
@@ -265,11 +263,8 @@ func _render_altar_preview(host: Node) -> void:
 			var offering_stickers: Array[String] = []
 			if not offering.is_empty():
 				offering_stickers = CardStickers.card_sticker_ids(offering)
-			if not target.is_empty() and offering_stickers.size() == 1:
-				var result_stickers := CardStickers.card_sticker_ids(target)
-				if not result_stickers.has(offering_stickers[0]):
-					result_stickers.append(offering_stickers[0])
-					result_card = CardStickers.with_card_stickers(target, result_stickers)
+			if StickerServices.can_altar_transfer(offering, target):
+				result_card = CardStickers.preview_sticker_attachment(target, offering_stickers[0])
 			if result_card.is_empty():
 				slot_column.add_child(_result_placeholder(host))
 			else:
@@ -436,8 +431,7 @@ func _can_card_fill_slot(run_state: Dictionary, card_id: int, slot_index: int) -
 			return false
 		if active_service_kind == "tinkerer":
 			var fixed_sticker := StickerServices.tinkerer_sticker_at(active_service_position, int(run_state.get("map_seed", 0)))
-			return not CardStickers.card_sticker_ids(card).has(fixed_sticker) \
-				and CardStickers.compatible_stickers(card).has(fixed_sticker)
+			return CardStickers.can_attach_sticker(card, fixed_sticker)
 		if active_service_kind == "cardTransmuter":
 			return not StickerServices.transmuter_candidates(card).is_empty()
 		return false

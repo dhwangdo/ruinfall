@@ -58,7 +58,7 @@ func _run() -> void:
 	selector._on_selector_pressed()
 	assert(selector._menu.visible)
 	selector.close_menu()
-	# F5 creates a fresh zero-sized map surface before the containers finish layout.
+	# A rebuilt map surface can start at zero size before the containers finish layout.
 	surface.size = Vector2.ZERO
 	game._update_map_deck_selector_host()
 	assert(not host.visible, "Do not flash the selector at the origin before map layout")

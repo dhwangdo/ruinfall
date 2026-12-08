@@ -24,17 +24,10 @@ func configure(sticker_id: String, slot_size: float) -> void:
 	size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	mouse_filter = Control.MOUSE_FILTER_PASS
-	var info: Dictionary = CardStickers.STICKERS.get(sticker_id, {})
-	if info.is_empty():
+	var source := CardStickers.sticker_icon(sticker_id)
+	if source == null:
 		return
-	var atlas := load(CardStickers.STICKER_ATLAS_PATH) as Texture2D
-	var cell: Vector2i = info["cell"]
-	var cell_size := Vector2(atlas.get_width() / 5.0, atlas.get_height() / 2.0)
-	var source := AtlasTexture.new()
-	source.atlas = atlas
-	source.region = Rect2(Vector2(cell.x, cell.y) * cell_size, cell_size)
-	source.filter_clip = true
-	var adjustment: Vector2 = ART_ADJUSTMENT.get(sticker_id, Vector2.ONE)
+	var adjustment: Vector2 = ART_ADJUSTMENT.get(sticker_id, Vector2(1.0, 0.0))
 	var origin := Vector2.ONE * slot_size * 0.5
 	var x_translation := slot_size * adjustment.y / 100.0
 	if sticker_id == "parachute":

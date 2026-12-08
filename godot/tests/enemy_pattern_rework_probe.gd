@@ -53,10 +53,11 @@ func _initialize() -> void:
 	assert(dog.actions[2].player_vulnerable_gain == 2)
 	for action in dog.actions:
 		assert(action.random_no_repeat)
-	var toad: Dictionary = candidates[2]
-	assert(toad.name == "도깨비불" and toad.hp == 41)
-	before = state(Catalog._prepare_enemy(toad, 0, rng))
-	for damage in [5, 5, 26]:
+	var wisp: Dictionary = candidates[2]
+	assert(wisp.name == "도깨비불" and wisp.hp == 41)
+	before = state(Catalog._prepare_enemy(wisp, 0, rng))
+	for damage in [7, 7, 7, 20]:
+		assert(before.status == "playing" and before.enemies[0].hp > 0)
 		var hp: int = before.player_hp
 		after = Rules.end_turn(before)
 		assert(after.player_hp == hp - damage)

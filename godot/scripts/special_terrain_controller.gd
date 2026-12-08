@@ -7,10 +7,13 @@ const DeckEditions = preload("res://scripts/deck_editions.gd")
 const DeckEditorRules = preload("res://scripts/deck_editor_rules.gd")
 const DeckStorageService = preload("res://scripts/deck_storage_service.gd")
 const DeckCardView = preload("res://scripts/deck_card_view.gd")
-const EnemyCatalog = preload("res://scripts/enemy_catalog.gd")
 const MapRules = preload("res://scripts/map_rules.gd")
+const RunEconomy = preload("res://scripts/run_economy.gd")
 const StickerServices = preload("res://scripts/sticker_services.gd")
 const UI_FONT: FontFile = preload("res://assets/fonts/PretendardVariable.woff2")
+const TIME_ROOM_ENTRY_PRICE := 500
+const SPECIAL_TERRAIN_KINDS := ["stickerAltar", "tinkerer", "cardTransmuter", "demolitionSite",
+	"leapOfFaith", "timeRoomGate", "choiceRoomEntrance", "wayfinder"]
 
 var active_kind := ""
 var active_position := Vector2i(-1, -1)
@@ -24,80 +27,16 @@ func on_view_cleared() -> void:
 	overlay = null
 
 
-static func is_time_paradox_active(run_state: Dictionary) -> bool:
-	if not bool(run_state.get("time_room_generated", false)):
-		return false
-	var target_name := str(run_state.get("time_room_deck_name", "")).strip_edges()
-	if target_name.is_empty():
-		return false
-	var in_time_room := bool(run_state.get("in_time_room", false))
-	var tr_drops: Array = run_state.get("floor_deck_drops", []) if in_time_room \
-		else run_state.get("time_room_floor_deck_drops", [])
-	for drop in tr_drops:
-		var pos := Vector2i(int(drop.get("x", -1)), int(drop.get("y", -1)))
-		if not MapRules.is_time_room_tile(pos):
-			continue
-		var deck: Dictionary = drop.get("deck", {})
-		if str(deck.get("name", "")).strip_edges() == target_name:
-			return false
-	return true
+static func time_room_entry_price(run_state: Dictionary) -> int:
+	return TIME_ROOM_ENTRY_PRICE if RunEconomy.GOLD_ENABLED and not bool(run_state.get("time_room_generated", false)) else 0
 
 
-static func is_time_paradox_upgraded_enemy(run_state: Dictionary, enemy_position: Vector2i) -> bool:
-	var upgraded_map: Dictionary = run_state.get("time_paradox_upgraded_enemies", {})
-	return bool(upgraded_map.get("%d,%d" % [enemy_position.x, enemy_position.y], false))
-
-
-static func advance_time_paradox_track(run_state: Dictionary, enemy_position: Vector2i, is_boss: bool) -> void:
-	if is_boss or not is_time_paradox_active(run_state):
-		return
-	if MapRules.region_index_at(enemy_position) <= 0:
-		return
-	run_state["time_paradox_track_index"] = int(run_state.get("time_paradox_track_index", 0)) + 1
-
-
-static func apply_time_paradox_encounter(host: Node, enemy_position: Vector2i) -> void:
+func enter_time_room(host: Node, gate_position: Vector2i) -> bool:
 	var run_state: Dictionary = host.run_state
-	if not is_time_paradox_active(run_state):
-		return
-	var rolled: Dictionary = run_state.get("time_paradox_rolled_enemies", {})
-	var pos_key := "%d,%d" % [enemy_position.x, enemy_position.y]
-	if bool(rolled.get(pos_key, false)):
-		return
-	rolled[pos_key] = true
-	run_state["time_paradox_rolled_enemies"] = rolled
-	var map_data: Dictionary = run_state.get("map", {})
-	var encounters: Dictionary = map_data.get("enemy_encounters", {})
-	var encounter_index := int(encounters.get(enemy_position, 0))
-	if [14, 15, 16, 91].has(encounter_index) or MapRules.room_type_at(map_data, enemy_position) == "boss":
-		return
-	var region_index := MapRules.region_index_at(enemy_position)
-	if region_index <= 0:
-		return
-	var track_index := int(run_state.get("time_paradox_track_index", 0))
-	var rng := RandomNumberGenerator.new()
-	var map_seed := int(run_state.get("map_seed", map_data.get("seed", 0)))
-	rng.seed = (map_seed ^ ((track_index + 1) * 2654435761) ^ 0x6a09e667) & 0x7fffffffffffffff
-	if rng.randf() >= 0.25:
-		return
-	var content_region := maxi(0, region_index - 1)
-	var target_content_region := mini(2, content_region + 1)
-	var upgraded := EnemyCatalog.pick_region_encounter_from_roll(target_content_region, rng.randf())
-	encounters[enemy_position] = upgraded
-	map_data["enemy_encounters"] = encounters
-	var enemy_positions: Array = map_data.get("enemy_positions", [])
-	var enemy_states: Array = map_data.get("enemy_states", [])
-	for i in range(mini(enemy_positions.size(), enemy_states.size())):
-		if enemy_positions[i] == enemy_position and not bool(enemy_states[i].get("defeated", false)):
-			enemy_states[i]["encounter_index"] = upgraded
-			break
-	var upgraded_map: Dictionary = run_state.get("time_paradox_upgraded_enemies", {})
-	upgraded_map[pos_key] = true
-	run_state["time_paradox_upgraded_enemies"] = upgraded_map
-
-
-func enter_time_room(host: Node, gate_position: Vector2i) -> void:
-	var run_state: Dictionary = host.run_state
+	var price := time_room_entry_price(run_state)
+	var gold := int(run_state.get("gold", 0))
+	if bool(run_state.get("in_time_room", false)) or (price > 0 and gold < price):
+		return false
 	var overworld_map: Dictionary = run_state["map"]
 	var entry_region := maxi(1, MapRules.region_index_at(gate_position))
 	run_state["overworld_map"] = overworld_map
@@ -121,6 +60,8 @@ func enter_time_room(host: Node, gate_position: Vector2i) -> void:
 	run_state["floor_consumable_drops"] = run_state.get("time_room_floor_consumable_drops", [])
 	if not bool(run_state.get("time_room_generated", false)):
 		run_state["time_room_generated"] = true
+		if price > 0:
+			run_state["gold"] = gold - price
 		run_state["time_room_first_region"] = entry_region
 		var future_region := entry_region + 2
 		var rng := RandomNumberGenerator.new()
@@ -137,7 +78,6 @@ func enter_time_room(host: Node, gate_position: Vector2i) -> void:
 		future_deck["editions"] = editions
 		var deck_name := _ensure_unique_future_deck_name(run_state, str(future_deck.get("name", "미래 덱")))
 		future_deck["name"] = deck_name
-		run_state["time_room_deck_name"] = deck_name
 		var deck_tile := MapRules.time_room_tile_at(entry_region + 2)
 		var floor_drops: Array = run_state.get("floor_deck_drops", [])
 		floor_drops.append({"x": deck_tile.x, "y": deck_tile.y, "deck": future_deck})
@@ -145,6 +85,7 @@ func enter_time_room(host: Node, gate_position: Vector2i) -> void:
 		run_state["time_room_floor_deck_drops"] = floor_drops
 	host.safe_area_unlock_pending_animation = false
 	run_state["position"] = portal_tile
+	return true
 
 
 func leave_time_room(host: Node) -> void:
@@ -156,8 +97,8 @@ func leave_time_room(host: Node) -> void:
 	run_state["in_time_room"] = false
 	if run_state.get("overworld_map", null) is Dictionary and not (run_state["overworld_map"] as Dictionary).is_empty():
 		run_state["map"] = run_state["overworld_map"]
-	run_state["floor_cards"] = run_state.get("overworld_floor_cards", [])
-	run_state["floor_deck_drops"] = run_state.get("overworld_floor_deck_drops", [])
+		run_state["floor_cards"] = run_state.get("overworld_floor_cards", [])
+		run_state["floor_deck_drops"] = run_state.get("overworld_floor_deck_drops", [])
 	run_state["floor_consumable_drops"] = run_state.get("overworld_floor_consumable_drops", [])
 	var return_pos: Vector2i = run_state.get("time_room_return_position", MapRules.START)
 	host.safe_area_unlock_pending_animation = false
@@ -196,6 +137,15 @@ func use_wayfinder(host: Node, position: Vector2i) -> void:
 	var map_data: Dictionary = run_state["map"]
 	var seen: Dictionary = map_data.get("seen", {})
 	var region_index := MapRules.region_index_at(position)
+	var exit_room: Rect2i = map_data.get("region_exit_rooms", {}).get(region_index, Rect2i())
+	if exit_room.has_area():
+		var reveal_bounds := exit_room.grow(1)
+		for y in range(reveal_bounds.position.y, reveal_bounds.end.y):
+			for x in range(reveal_bounds.position.x, reveal_bounds.end.x):
+				var cell := Vector2i(x, y)
+				if MapRules.is_in_map_bounds(cell) \
+						and (exit_room.has_point(cell) or MapRules.room_type_at(map_data, cell) == "rock"):
+					seen[cell] = true
 	var deck_set: Dictionary = {}
 	var deck_candidates: Array[Vector2i] = []
 	for drop in run_state.get("floor_deck_drops", []):
@@ -211,7 +161,6 @@ func use_wayfinder(host: Node, position: Vector2i) -> void:
 				deck_candidates.append(pos)
 	var portal_candidates: Array[Vector2i] = []
 	var special_candidates: Array[Vector2i] = []
-	var special_kinds := ["stickerAltar", "tinkerer", "cardTransmuter", "demolitionSite", "leapOfFaith", "timeRoomGate", "wayfinder"]
 	var room_types: Dictionary = map_data.get("room_types", {})
 	for raw_pos in room_types.keys():
 		if not (raw_pos is Vector2i):
@@ -222,7 +171,7 @@ func use_wayfinder(host: Node, position: Vector2i) -> void:
 		var rt := MapRules.room_type_at(map_data, pos)
 		if rt == "portal":
 			portal_candidates.append(pos)
-		elif special_kinds.has(rt):
+		elif SPECIAL_TERRAIN_KINDS.has(rt):
 			special_candidates.append(pos)
 	var rng := RandomNumberGenerator.new()
 	var map_seed := int(run_state.get("map_seed", map_data.get("seed", 0)))
@@ -244,14 +193,12 @@ func use_wayfinder(host: Node, position: Vector2i) -> void:
 	map_data["room_types"][position] = "empty"
 
 
-## Leap of Faith (신뢰의 도약): teleports the player to an empty tile on the same region's
-## main continent (never isolated islands, never inside safe areas or closed gates),
-## preferring unseen tiles and weighted toward distant destinations; consumed on use.
-func use_leap_of_faith(host: Node, origin: Vector2i) -> Vector2i:
+## Consumed on use. Successful leaps count toward the current region's gate proof.
+func use_leap_of_faith(host: Node, origin: Vector2i, xom3_active: bool = false) -> Vector2i:
 	var run_state: Dictionary = host.run_state
 	var map_data: Dictionary = run_state.get("map", {})
 	var region_index := MapRules.region_index_at(origin)
-	var dest := pick_leap_of_faith_destination(run_state, origin)
+	var dest := pick_leap_of_faith_destination(run_state, origin, null, xom3_active)
 	map_data["room_types"][origin] = "empty"
 	if dest.x >= 0:
 		run_state["position"] = dest
@@ -261,59 +208,61 @@ func use_leap_of_faith(host: Node, origin: Vector2i) -> Vector2i:
 	return dest
 
 
-static func pick_leap_of_faith_destination(run_state: Dictionary, origin: Vector2i, rng_override: RandomNumberGenerator = null) -> Vector2i:
+static func pick_leap_of_faith_destination(run_state: Dictionary, origin: Vector2i,
+	rng_override: RandomNumberGenerator = null, xom3_active: bool = false) -> Vector2i:
 	var map_data: Dictionary = run_state.get("map", {})
 	var walkable: Dictionary = map_data.get("walkable", {})
 	var seen: Dictionary = map_data.get("seen", {})
-	var gold_piles: Dictionary = map_data.get("gold_piles", {})
+	var gold_piles := RunEconomy.gold_piles(map_data)
 	var choice_altars: Dictionary = map_data.get("choice_altar_tiles", {})
 	var service_slots: Dictionary = map_data.get("service_slot_tiles", {})
 	var region_index := MapRules.region_index_at(origin)
 	var start_y := region_index * MapRules.REGION_STRIDE
 	var end_y := start_y + MapRules.REGION_HEIGHT - 1
+	var exit_room: Rect2i = map_data.get("region_exit_rooms", {}).get(region_index, Rect2i())
 
-	# Collect live enemy positions and floor item positions to guarantee strictly empty landing tiles.
-	var blocked_items: Dictionary = {}
+	var live_enemies: Dictionary = {}
 	var defeated_set: Dictionary = {}
 	for raw_dp in run_state.get("defeated_enemies", []):
 		if raw_dp is Vector2i:
 			defeated_set[raw_dp] = true
 	for raw_ep in map_data.get("enemy_positions", []):
 		if raw_ep is Vector2i and not defeated_set.has(raw_ep):
-			blocked_items[raw_ep] = true
+			live_enemies[raw_ep] = true
+	var exit_entrance := MapRules.region_exit_room_entrance(exit_room) if exit_room.has_area() else Vector2i(-1, -1)
+	var boss_blocks_exit := live_enemies.has(exit_entrance)
+	var blocked_items: Dictionary = {}
 	for drop_key in ["floor_cards", "floor_deck_drops", "floor_consumable_drops"]:
 		for raw_d in run_state.get(drop_key, []):
 			if raw_d is Dictionary:
 				var d: Dictionary = raw_d
 				blocked_items[Vector2i(int(d.get("x", -9999)), int(d.get("y", -9999)))] = true
 
-	# 8-way BFS from origin restricted to the same region's main continent, refusing to cross
-	# closed gates or safe areas.
+	# Find the terrain the leap can cross. Enemies divide it into walking components below.
 	var visited: Dictionary = {origin: true}
 	var queue: Array[Vector2i] = [origin]
 	var head := 0
 	while head < queue.size():
 		var cur: Vector2i = queue[head]
 		head += 1
-		for dy in range(-1, 2):
-			for dx in range(-1, 2):
-				if dx == 0 and dy == 0:
-					continue
-				var nxt := Vector2i(cur.x + dx, cur.y + dy)
-				if visited.has(nxt) or nxt.y < start_y or nxt.y > end_y:
-					continue
-				if not walkable.has(nxt):
-					continue
-				if MapRules.is_closed_gate_tile(map_data, nxt):
-					continue
-				if MapRules.is_safe_area_tile(map_data, nxt):
-					continue
-				var nrt := MapRules.room_type_at(map_data, nxt)
-				if nrt in ["safeArea", "safeEntry"]:
-					continue
-				visited[nxt] = true
-				queue.append(nxt)
+		for direction in MapRules.MOVE_EIGHT_DIRECTIONS:
+			var nxt := cur + direction
+			if visited.has(nxt) or nxt.y < start_y or nxt.y > end_y or not walkable.has(nxt):
+				continue
+			if boss_blocks_exit and nxt == exit_entrance:
+				continue
+			if MapRules.is_closed_gate_tile(map_data, nxt) or MapRules.is_safe_area_tile(map_data, nxt):
+				continue
+			if MapRules.room_type_at(map_data, nxt) in ["safeArea", "safeEntry"]:
+				continue
+			visited[nxt] = true
+			queue.append(nxt)
 
+	var component_by_tile: Dictionary = {}
+	if not live_enemies.is_empty():
+		component_by_tile = MapRules.walkable_components(visited, live_enemies)["by_tile"]
+	var origin_component := int(component_by_tile.get(origin, -1))
+	var other_landings: Dictionary = {}
 	var unseen_candidates: Array[Vector2i] = []
 	var seen_candidates: Array[Vector2i] = []
 	for raw_p in visited.keys():
@@ -322,21 +271,33 @@ static func pick_leap_of_faith_destination(run_state: Dictionary, origin: Vector
 			continue
 		if MapRules.room_type_at(map_data, p) != "empty":
 			continue
-		if blocked_items.has(p) or gold_piles.has(p) or choice_altars.has(p) or service_slots.has(p):
+		if live_enemies.has(p) or blocked_items.has(p) or gold_piles.has(p) or choice_altars.has(p) or service_slots.has(p):
 			continue
-		if not seen.has(p):
+		var component := int(component_by_tile.get(p, origin_component))
+		if component != origin_component:
+			if not other_landings.has(component):
+				other_landings[component] = []
+			other_landings[component].append(p)
+		elif not seen.has(p):
 			unseen_candidates.append(p)
 		else:
 			seen_candidates.append(p)
 
 	var pool: Array[Vector2i] = unseen_candidates if not unseen_candidates.is_empty() else seen_candidates
-	if pool.is_empty():
+	if other_landings.is_empty() and pool.is_empty():
 		return Vector2i(-1, -1)
 
 	var rng := rng_override
 	if rng == null:
 		rng = RandomNumberGenerator.new()
 		rng.randomize()
+
+	if not other_landings.is_empty():
+		var components := other_landings.keys()
+		if xom3_active:
+			components = _best_leap_components(run_state, region_index, component_by_tile, components)
+		var landings: Array = other_landings[components[rng.randi_range(0, components.size() - 1)]]
+		return landings[rng.randi_range(0, landings.size() - 1)]
 
 	# Quadratic distance weighting so farther destinations are strongly favored.
 	var weights: Array[float] = []
@@ -354,6 +315,47 @@ static func pick_leap_of_faith_destination(run_state: Dictionary, origin: Vector
 		if roll <= acc:
 			return pool[i]
 	return pool[pool.size() - 1]
+
+
+static func _best_leap_components(run_state: Dictionary, region: int, component_by_tile: Dictionary,
+	components: Array) -> Array:
+	var map_data: Dictionary = run_state["map"]
+	var scores: Dictionary = {}
+	for component in components:
+		scores[component] = Vector3i.ZERO
+	for drop in run_state.get("floor_deck_drops", []):
+		if not (drop is Dictionary) or bool(drop.get("player_dropped", false)):
+			continue
+		var position := Vector2i(int(drop.get("x", -1)), int(drop.get("y", -1)))
+		var component := int(component_by_tile.get(position, -1))
+		if scores.has(component):
+			scores[component] += Vector3i(1, 0, 0)
+	var room_types: Dictionary = map_data.get("room_types", {})
+	var consumed_rooms: Dictionary = map_data.get("consumed_choice_altars", {})
+	for position in room_types:
+		var component := int(component_by_tile.get(position, -1))
+		if not scores.has(component):
+			continue
+		var kind: String = room_types[position]
+		if kind == "choiceRoomEntrance" and bool(consumed_rooms.get(MapRules.choice_room_group_id(region), false)):
+			continue
+		if SPECIAL_TERRAIN_KINDS.has(kind) or kind == "heal":
+			scores[component] += Vector3i(0, 1, 0)
+	var gold_piles := RunEconomy.gold_piles(map_data)
+	for position in gold_piles:
+		var component := int(component_by_tile.get(position, -1))
+		if scores.has(component) and int(gold_piles[position]) > 0:
+			scores[component] += Vector3i(0, 0, 1)
+	var best: Array = []
+	var best_score := Vector3i(-1, -1, -1)
+	for component in components:
+		var score: Vector3i = scores[component]
+		if score > best_score:
+			best_score = score
+			best.clear()
+		if score == best_score:
+			best.append(component)
+	return best
 
 
 static func _pick_weighted_by_inverse_distance(candidates: Array[Vector2i], origin: Vector2i,

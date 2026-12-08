@@ -10,6 +10,7 @@ const PROMPT_Z_INDEX := 127
 var interaction_controls: Array[Control] = []
 var visual_controls: Array[Control] = []
 var obstacle_controls: Array[Control] = []
+var always_available_control: Control
 var prompt_text := ""
 var prompt_above_focus := false
 var pointer_provider: Callable
@@ -22,10 +23,12 @@ var _original_z: Dictionary = {}
 
 
 func configure(interactions: Array[Control], visuals: Array[Control], text: String,
-		above_focus: bool, obstacles: Array[Control], block_background_input: bool = true) -> void:
+		above_focus: bool, obstacles: Array[Control], block_background_input: bool = true,
+		always_available: Control = null) -> void:
 	interaction_controls = interactions
 	visual_controls = visuals
 	obstacle_controls = obstacles
+	always_available_control = always_available
 	prompt_text = text
 	prompt_above_focus = above_focus
 	mouse_filter = Control.MOUSE_FILTER_STOP if block_background_input else Control.MOUSE_FILTER_IGNORE
@@ -87,6 +90,8 @@ func _process(_delta: float) -> void:
 
 
 func _has_point(point: Vector2) -> bool:
+	if is_instance_valid(always_available_control) and _control_rect_in_overlay(always_available_control).has_point(point):
+		return false
 	var global_point: Vector2 = get_global_transform_with_canvas() * point
 	for control in interaction_controls:
 		if not is_instance_valid(control) or not control.is_visible_in_tree():

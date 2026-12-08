@@ -30,9 +30,9 @@ func run() -> void:
 	var deck: Dictionary = game.run_state.owned_decks[0]
 	assert(deck.id == "starter" and deck.capacity == 20 and deck.rare_slot_capacity == 0)
 	# Floor-card materialization also advances the shared ID counter.
-	assert(deck.cards.size() == 12 and game.run_state.next_card_id >= 13)
+	assert(deck.cards.size() == 14 and game.run_state.next_card_id >= 15)
 	assert(game.run_state.deck == deck.cards and game.run_state.active_deck_id == deck.id)
-	assert(game.run_state.player_hp == 50 and game.run_state.max_hp == 50)
+	assert(game.run_state.player_hp == 70 and game.run_state.max_hp == 70)
 	assert(game.run_state.gods_lament_charges == 0)
 	var attacks := {}
 	var defenses := {}
@@ -44,7 +44,7 @@ func run() -> void:
 			solar_count += 1
 			continue
 		assert(card.rarity == "basic")
-		assert(card.id >= 1 and card.id <= 10)
+		assert(card.id >= 1 and card.id <= 12)
 		assert(game._card_header_style(card).bg_color == Color("#555b60"))
 		if card.basic_role == "attack":
 			attacks[card.name] = true
@@ -71,25 +71,29 @@ func _check_region_entry_and_save(game: Game) -> void:
 	while game.screen_name == "runLoading":
 		await process_frame
 	assert(Rules.region_index_at(game.run_state.position) == 3)
+	assert(game.map_visual_motion.camera_position() == Vector2(game.run_state.position) + Vector2(0.5, 0.5))
 	assert(game.run_state.gods_lament_charges == 0, "Entering after region generation grants no Lament")
+	var gateway_entry: Vector2i = map.safe_area_entries[3]
+	assert(Rules.is_safe_area_tile(map, gateway_entry + Vector2i(3, 0)))
+	assert(not Rules.is_safe_area_tile(map, gateway_entry + Vector2i.RIGHT))
 	var saved: Dictionary = game.run_state.duplicate(true)
 	var fallback_name := func() -> String: return "탐험가"
 	saved.gods_lament_charges = 2
 	saved.max_hp = 60
-	saved.player_hp = 58
+	saved.player_hp = 78
 	saved.inventory_cards.append({"id": 99999, "name": "과감한 회피", "effect": "defend", "cost": 1, "discard_cost": 2})
 	var retired := {"id": 99998, "name": "무쇠 난동", "effect": "iron_rampage"}
 	saved.deck.append(retired)
 	saved.owned_decks[0].cards.append(retired)
 	saved.floor_cards.append({"card": retired})
-	saved.inventory_cards.append({"id": 99997, "name": "약점 보완", "effect": "cover_weakness", "value": 6})
+	saved.inventory_cards.append({"id": 99997, "name": "약점 보완", "effect": "cover_weakness", "value": 8})
 	saved.inventory_cards.append({"id": 99996, "name": "수레바퀴", "effect": "dice_wheel", "value": 1})
 	RunSave.normalize_loaded_run(saved, fallback_name)
 	assert(saved.gods_lament_charges == 0, "Old saved charges are cleared")
-	assert(saved.max_hp == 50 and saved.player_hp == 50, "Old saves are capped at 50 HP")
+	assert(saved.max_hp == 70 and saved.player_hp == 70, "Old saves are capped at 70 HP")
 	var inventory: Array = saved.inventory_cards
 	assert(inventory[-3].cost == 0 and inventory[-3].discard_cost == 2)
-	assert(inventory[-2].value == 8 and inventory[-1].value == 3)
+	assert(inventory[-2].value == 6 and inventory[-1].value == 3)
 	assert(retired not in saved.deck and retired not in saved.owned_decks[0].cards)
 	assert(not saved.floor_cards.any(func(drop): return drop.get("card") == retired))
 	saved.erase("gods_lament_charges")

@@ -12,6 +12,14 @@ const ROYAL_SINGLE_CARD_DECK_NAMES := ["소원"]
 const TRAILBLAZING_SLASH_NAME := "개척 베기"
 const RULER_COMPASS_NAME := "자와 컴퍼스"
 const BLANK_CHECK_NAME := "백지 수표"
+const METEOR_DESCRIPTION := "{star}★을 모두 소모하고, 그 수만큼 무작위 적에게 {damage}피해를 9 줍니다."
+const SULFUR_QUILL_DESCRIPTION := "이번 턴에 카드를 버릴 때마다 모든 적에게 {damage}피해를 25 줍니다."
+const STURDY_STANCE_BLOCK_LIMIT := 15
+const QUICK_STEP := {"name": "퀵스텝", "kind": "skill", "effect": "quick_step", "use_mode": "untargeted", "rarity": "special",
+	"cost": 1, "draw": 2, "playable": true, "description": "카드를 2장 뽑습니다."}
+const DASH := {"name": "질주", "kind": "skill", "effect": "dash", "use_mode": "untargeted", "rarity": "special",
+	"cost": 1, "value": 3, "upgraded_value": 4, "forge_cost": 0, "playable": true,
+	"description": "카드를 무작위로 3[4]장 뽑습니다.\n{forge}재련: [0코스트]"}
 
 const DECK_NAME_SYLLABLES: Array[String] = [
 	"아", "에", "이", "오", "우", "야", "예", "요", "유",
@@ -37,8 +45,8 @@ const BASIC_CARDS: Array[Dictionary] = [
 	},
 	{
 		"name": "몸 사리기", "basic_role": "defense", "kind": "skill", "effect": "defend", "use_mode": "untargeted", "rarity": "basic",
-		"cost": 1, "value": 8,
-		"description": "{defense}방어를 8 얻습니다.",
+		"cost": 1, "value": 6,
+		"description": "{defense}방어를 6 얻습니다.",
 	},
 	{
 		"name": RULER_COMPASS_NAME, "basic_role": "attack", "kind": "strike", "effect": "ruler_compass", "use_mode": "targeted", "rarity": "basic",
@@ -52,28 +60,28 @@ const BASIC_CARDS: Array[Dictionary] = [
 	},
 	{
 		"name": TRAILBLAZING_SLASH_NAME, "basic_role": "attack", "kind": "strike", "effect": "strike", "use_mode": "targeted", "rarity": "basic",
-		"cost": 1, "value": 6, "draw": 1,
-		"description": "{damage}피해를 6 줍니다.\n카드를 1장 뽑습니다.",
+		"cost": 1, "value": 6, "draw": 1, "draw_randomly": true,
+		"description": "{damage}피해를 6 줍니다.\n카드를 무작위로 1장 뽑습니다.",
 	},
 	{
 		"name": "돌진", "basic_role": "attack", "kind": "strike", "effect": "strike", "use_mode": "targeted", "rarity": "basic",
-		"cost": 1, "value": 10, "discard_cost": 1,
-		"description": "{discard}버리기 1.\n{damage}피해를 10 줍니다.",
+		"cost": 1, "value": 9, "discard_cost": 1,
+		"description": "{discard}버리기 1.\n{damage}피해를 9 줍니다.",
 	},
 	{
 		"name": "기회 창출", "basic_role": "defense", "kind": "skill", "effect": "deflect", "use_mode": "untargeted", "rarity": "basic",
-		"cost": 1, "value": 5, "draw": 1,
-		"description": "{defense}방어를 5 얻습니다.\n카드를 1장 뽑습니다.",
+		"cost": 1, "value": 4, "draw": 1, "draw_randomly": true,
+		"description": "{defense}방어를 4 얻습니다.\n카드를 무작위로 1장 뽑습니다.",
 	},
 	{
 		"name": "별의 장막", "basic_role": "defense", "kind": "skill", "effect": "star_guard", "use_mode": "untargeted", "rarity": "basic",
-		"cost": 1, "value": 5,
-		"description": "{defense}방어를 5 얻습니다.\n{star}★을 얻습니다.",
+		"cost": 1, "value": 4,
+		"description": "{defense}방어를 4 얻습니다.\n{star}★을 얻습니다.",
 	},
 	{
 		"name": "맞받아치기", "basic_role": "defense", "kind": "strike", "effect": "counter_strike", "use_mode": "targeted", "rarity": "basic",
-		"cost": 1, "value": 3, "block_value": 6, "grants_block": true,
-		"description": "{defense}방어를 6 얻습니다.\n{damage}피해를 3 줍니다.",
+		"cost": 1, "value": 3, "block_value": 4, "grants_block": true,
+		"description": "{defense}방어를 4 얻습니다.\n{damage}피해를 3 줍니다.",
 	},
 ]
 
@@ -87,64 +95,64 @@ const SPECIAL_CARDS: Array[Dictionary] = [
 	{"name": "광학 연구", "kind": "skill", "effect": "optics_research", "use_mode": "untargeted", "rarity": "special", "spawn_weight": 0.5, "cost": 1, "value": 1, "exhaust": true, "rule": true, "playable": true, "description": "{rule}룰. 턴 시작 시 {radiance}광채 1장을 얻습니다."},
 	{"name": "빛무리", "kind": "skill", "effect": "light_cluster", "use_mode": "untargeted", "rarity": "special", "cost": 0, "value": 1, "playable": true, "description": "{radiance}광채 1장을 얻습니다."},
 	{"name": "파쇄", "kind": "strike", "effect": "shatter", "use_mode": "targeted", "rarity": "special", "cost": 1, "value": 6, "playable": true, "description": "{damage}피해를 6 줍니다.\n{vulnerable}취약을 1 부여합니다."},
-	{"name": "무릎차기", "kind": "strike", "effect": "knee_strike", "use_mode": "targeted", "rarity": "special", "cost": 2, "value": 12, "playable": true, "description": "{damage}피해를 12 줍니다.\n{weak}약화를 1 부여합니다."},
-	{"name": "위압", "kind": "skill", "effect": "scale_armor", "use_mode": "targeted", "rarity": "special", "cost": 2, "value": 8, "playable": true, "description": "{defense}방어를 8 얻습니다.\n{weak}약화를 1 부여합니다."},
+	{"name": "무릎차기", "kind": "strike", "effect": "knee_strike", "use_mode": "targeted", "rarity": "special", "cost": 2, "value": 12, "playable": true, "description": "{damage}피해를 12 줍니다.\n{weak}약화를 2 부여합니다."},
+	{"name": "위압", "kind": "skill", "effect": "scale_armor", "use_mode": "targeted", "rarity": "special", "cost": 2, "value": 7, "playable": true, "description": "{defense}방어를 7 얻습니다.\n{weak}약화를 2 부여합니다."},
 	{"name": "야수화", "kind": "skill", "effect": "beastification", "use_mode": "untargeted", "rarity": "special", "cost": 1, "value": 3, "upgraded_value": 6, "exhaust": true, "playable": true, "forge_target_name": "소멸 카드", "description": "{strength}힘을 3[6] 얻습니다.\n{exhaust}소멸.\n{forge}재련: [{exhaust}소멸 카드]"},
 	{"name": "금속화", "kind": "skill", "effect": "metalization", "use_mode": "untargeted", "rarity": "special", "cost": 1, "value": 2, "upgraded_value": 4, "exhaust": true, "playable": true, "forge_target_name": "사용 불가 카드", "description": "{toughness}강인함을 2[4] 얻습니다.\n{exhaust}소멸.\n{forge}재련: [{unusable}사용 불가 카드]"},
-	{"name": "모래 뿌리기", "kind": "skill", "effect": "sand_toss", "use_mode": "targeted", "rarity": "special", "cost": 0, "value": 1, "discard_cost": 1, "playable": true, "description": "{discard}버리기 1.\n{weak}약화를 1 부여합니다."},
+	{"name": "모래 뿌리기", "kind": "skill", "effect": "sand_toss", "use_mode": "untargeted", "rarity": "special", "cost": 0, "value": 1, "discard_cost": 1, "playable": true, "description": "{discard}버리기 1.\n모든 적에게 {weak}약화를 1 부여합니다."},
 	{"name": "탁월수", "kind": "skill", "effect": "saeongjima", "use_mode": "unplayable", "rarity": "special", "value": 2, "draw": 2, "playable": false, "description": "{unusable}사용 불가.\n이 카드가 버려지면 카드를 무작위로 2장 뽑습니다."},
-	{"name": "철의 노래", "kind": "skill", "effect": "iron_song", "use_mode": "untargeted", "rarity": "special", "cost": 1, "value": 6, "forge_target_name": "사용 불가 카드", "playable": true, "description": "{defense}방어를 6 얻습니다.\n다음 턴[과 다다음 턴] 시작 시 반복합니다.\n{forge}재련: [{unusable}사용 불가 카드]"},
+	{"name": "철의 노래", "kind": "skill", "effect": "iron_song", "use_mode": "untargeted", "rarity": "special", "cost": 1, "value": 5, "forge_target_name": "사용 불가 카드", "playable": true, "description": "{defense}방어를 5 얻습니다.\n다음 턴[과 다다음 턴] 시작 시 반복합니다.\n{forge}재련: [{unusable}사용 불가 카드]"},
 	{"name": "별의 샘", "kind": "skill", "effect": "osiris_sun", "use_mode": "untargeted", "rarity": "special", "spawn_weight": 0.5, "cost": 1, "value": 1, "exhaust": true, "rule": true, "playable": true, "description": "{rule}룰. 턴 시작 시 {star}★을 얻습니다."},
 	{"name": "백스텝", "kind": "skill", "effect": "defend", "use_mode": "untargeted", "rarity": "special", "cost": 0, "value": 5, "playable": true, "description": "{defense}방어를 5 얻습니다."},
 	{"name": "정리 타격", "kind": "strike", "effect": "boomerang", "use_mode": "targeted", "rarity": "special", "cost": 1, "value": 9, "draw": 1, "discard_pile_top": true, "playable": true, "description": "{damage}피해를 9 줍니다.\n파일에서 카드를 1장 버립니다.\n카드를 1장 뽑습니다."},
 	{"name": "낡은 노심", "kind": "skill", "effect": "plate_armor", "use_mode": "untargeted", "rarity": "special", "cost": 1, "value": 1, "upgraded_value": 3, "forge_cost": 3, "playable": true, "description": "{energy}에너지를 1[3] 얻습니다.\n{forge}재련: [3코스트]"},
 	{"name": "청동 철퇴", "kind": "strike", "effect": "double_hit", "use_mode": "targeted", "rarity": "special", "cost": 1, "value": 12, "forge_costs": [2, 3], "playable": true, "description": "{damage}피해를 12씩 1[2]번 줍니다.\n{forge}재련: [2 또는 3코스트]"},
 	{"name": "휩쓸기", "kind": "skill", "effect": "sweep", "use_mode": "untargeted", "rarity": "special", "cost": 0, "value": 6, "playable": true, "description": "모든 적에게 {damage}피해를 6 줍니다."},
-	{"name": "재주넘기", "kind": "skill", "effect": "star_guard", "use_mode": "untargeted", "rarity": "special", "cost": 1, "value": 9, "playable": true, "description": "{defense}방어를 9 얻습니다.\n{star}★을 얻습니다."},
+	{"name": "재주넘기", "kind": "skill", "effect": "star_guard", "use_mode": "untargeted", "rarity": "special", "cost": 1, "value": 7, "playable": true, "description": "{defense}방어를 7 얻습니다.\n{star}★을 얻습니다."},
 	{"name": "돌파구", "kind": "strike", "effect": "ruler_compass", "use_mode": "targeted", "rarity": "special", "cost": 1, "value": 9, "draw": 1, "playable": true, "description": "{damage}피해를 9 줍니다.\n{star}★을 얻습니다.\n카드를 1장 뽑습니다."},
 	{"name": "전략가", "kind": "skill", "effect": "battle_plan", "use_mode": "untargeted", "rarity": "special", "cost": 1, "value": 2, "draw": 1, "playable": true, "description": "{star}★{star}★을 얻습니다.\n카드를 1장 뽑습니다."},
 	{"name": "과감한 결단", "kind": "skill", "effect": "pruning", "use_mode": "untargeted", "rarity": "special", "cost": 0, "value": 2, "discard_cost": 1, "discard_energy_gain": 2, "playable": true, "description": "{discard}버리기 1.\n{energy}에너지를 2 얻습니다."},
 	{"name": "과감한 돌진", "kind": "strike", "effect": "strike", "use_mode": "targeted", "rarity": "special", "cost": 1, "value": 15, "discard_cost": 1, "playable": true, "description": "{discard}버리기 1.\n{damage}피해를 15 줍니다."},
-	{"name": "과감한 회피", "kind": "skill", "effect": "defend", "use_mode": "untargeted", "rarity": "special", "cost": 0, "value": 15, "discard_cost": 2, "playable": true, "description": "{discard}버리기 2.\n{defense}방어를 15 얻습니다."},
+	{"name": "과감한 회피", "kind": "skill", "effect": "defend", "use_mode": "untargeted", "rarity": "special", "cost": 0, "value": 13, "discard_cost": 2, "playable": true, "description": "{discard}버리기 2.\n{defense}방어를 13 얻습니다."},
 	{"name": "묵직한 한 방", "kind": "strike", "effect": "strike", "use_mode": "targeted", "rarity": "special", "cost": 3, "value": 30, "playable": true, "description": "{damage}피해를 30 줍니다."},
 	{"name": "대형 프리즘", "kind": "skill", "effect": "large_prism", "use_mode": "untargeted", "rarity": "special", "cost": 3, "value": 3, "playable": true, "description": "{radiance}광채 3장을 얻습니다."},
 	{"name": "성운", "kind": "skill", "effect": "nebula", "use_mode": "untargeted", "rarity": "special", "cost": 1, "value": 2, "playable": true, "description": "{radiance}광채 1장을 얻습니다.\n{star}★{star}★을 얻습니다."},
 	{"name": "별빛", "kind": "skill", "effect": "starlight", "use_mode": "untargeted", "rarity": "special", "cost": 0, "value": 2, "playable": true, "description": "{star}★{star}★을 얻습니다."},
 	{"name": "준비 운동", "kind": "skill", "effect": "warm_up", "use_mode": "untargeted", "rarity": "special", "cost": 0, "value": 4, "playable": true, "description": "{strength}힘을 5 얻습니다.\n턴 종료 시 {strength}힘을 4 잃습니다."},
-	{"name": "퀵스텝", "kind": "skill", "effect": "quick_step", "use_mode": "untargeted", "rarity": "special", "cost": 1, "draw": 2, "playable": true, "description": "카드를 2장 뽑습니다."},
+	QUICK_STEP,
 	{"name": "5연격", "kind": "strike", "effect": "five_hit", "use_mode": "targeted", "rarity": "special", "cost": 1, "value": 2, "playable": true, "description": "{damage}피해를 2씩 5번 줍니다."},
 	{"name": "진압", "kind": "strike", "effect": "suppression", "use_mode": "targeted", "rarity": "special", "cost": 3, "value": 12, "playable": true, "description": "{damage}피해를 12 줍니다.\n준 {damage}피해만큼 {defense}방어를 얻습니다."},
 	{"name": "사서의 특권", "kind": "skill", "effect": "librarians_privilege", "use_mode": "untargeted", "rarity": "special", "spawn_weight": 0.5, "cost": 2, "value": 1, "exhaust": true, "rule": true, "playable": true, "description": "{rule}룰. 턴 시작 시 카드를 1장 뽑습니다."},
-	{"name": "질주", "kind": "skill", "effect": "dash", "use_mode": "untargeted", "rarity": "special", "cost": 1, "value": 0, "forge_cost": 3, "playable": true, "description": "카드를 무작위로 2[3]장 뽑습니다.\n{forge}재련: [3코스트]"},
+	DASH,
 	{"name": "치환 합금", "kind": "strike", "effect": "exchange", "use_mode": "targeted", "rarity": "special", "cost": 3, "value": 15, "forge_any": true, "playable": true, "description": "{damage}피해를 15 줍니다.\n[밑패와 비용을 교환합니다.]\n{forge}재련: [아무거나]"},
 	{"name": "늑대 부적", "kind": "skill", "effect": "wolf_talisman", "use_mode": "unplayable", "rarity": "special", "value": 1, "playable": false, "description": "{unusable}사용 불가.\n전투 덱에 있는 동안 {strength}힘을 1 얻습니다."},
 	{"name": "거북이 부적", "kind": "skill", "effect": "turtle_talisman", "use_mode": "unplayable", "rarity": "special", "value": 1, "playable": false, "description": "{unusable}사용 불가.\n전투 덱에 있는 동안 {toughness}강인함을 1 얻습니다."},
 	{"name": "가호", "kind": "skill", "effect": "blessing", "use_mode": "untargeted", "rarity": "special", "spawn_weight": 2.0, "cost": 1, "temporary_magic_resistance": 2, "description": "이번 턴 동안 {resist}마법 저항을 2 얻습니다."},
 	{"name": "은검", "kind": "strike", "effect": "silver_sword", "use_mode": "targeted", "rarity": "special", "cost": 1, "value": 10, "temporary_magic_resistance": 1, "description": "{damage}피해를 10 줍니다.\n이번 턴 동안 {resist}마법 저항을 1 얻습니다."},
-	{"name": "얼음 방패", "kind": "skill", "effect": "ice_shield", "use_mode": "untargeted", "rarity": "special", "cost": 1, "value": 9, "grants_block": true, "temporary_magic_resistance": 1, "description": "{defense}방어를 9 얻습니다.\n이번 턴 동안 {resist}마법 저항을 1 얻습니다."},
+	{"name": "얼음 방패", "kind": "skill", "effect": "ice_shield", "use_mode": "untargeted", "rarity": "special", "cost": 1, "value": 7, "grants_block": true, "temporary_magic_resistance": 1, "description": "{defense}방어를 7 얻습니다.\n이번 턴 동안 {resist}마법 저항을 1 얻습니다."},
 	{"name": "수호", "kind": "skill", "effect": "safeguard", "use_mode": "untargeted", "rarity": "special", "cost": 2, "value": 10, "grants_block": true, "temporary_magic_resistance": 2, "description": "{defense}방어를 10 얻습니다.\n이번 턴 동안 {resist}마법 저항을 2 얻습니다."},
 	{"name": "평정", "kind": "skill", "effect": "composure", "use_mode": "untargeted", "rarity": "special", "cost": 0, "remove_player_debuffs": {"weak": 1, "vulnerable": 1}, "description": "{weak}약화와 {vulnerable}취약을 1 제거합니다."},
-	{"name": "약점 보완", "kind": "skill", "effect": "cover_weakness", "use_mode": "untargeted", "rarity": "special", "spawn_weight": 2.0, "cost": 1, "value": 8, "grants_block": true, "remove_player_debuffs": {"vulnerable": 2}, "description": "{defense}방어를 8 얻습니다.\n{vulnerable}취약을 2 제거합니다."},
+	{"name": "약점 보완", "kind": "skill", "effect": "cover_weakness", "use_mode": "untargeted", "rarity": "special", "spawn_weight": 2.0, "cost": 1, "value": 6, "grants_block": true, "remove_player_debuffs": {"vulnerable": 2}, "description": "{defense}방어를 6 얻습니다.\n{vulnerable}취약을 2 제거합니다."},
 	{"name": "용맹한 일격", "kind": "strike", "effect": "brave_strike", "use_mode": "targeted", "rarity": "special", "spawn_weight": 2.0, "cost": 1, "value": 12, "remove_player_debuffs": {"weak": 3}, "description": "{weak}약화를 3 제거합니다.\n{damage}피해를 12 줍니다."},
 	{"name": "예지", "kind": "skill", "effect": "foresight", "use_mode": "untargeted", "rarity": "special", "cost": 0, "draw": 2, "playable": true, "description": "다음 턴 시작 시 카드를 2장 뽑습니다."},
-	{"name": "무리한 방어", "kind": "skill", "effect": "defend", "use_mode": "untargeted", "rarity": "special", "cost": 0, "value": 11, "grants_block": true, "self_debuffs": {"weak": 1}, "playable": true, "description": "{defense}방어를 11 얻습니다.\n{weak}약화를 1 얻습니다."},
+	{"name": "무리한 방어", "kind": "skill", "effect": "defend", "use_mode": "untargeted", "rarity": "special", "cost": 0, "value": 9, "grants_block": true, "self_debuffs": {"vulnerable": 1}, "playable": true, "description": "{defense}방어를 9 얻습니다.\n{vulnerable}취약을 1 얻습니다."},
 	{"name": "광란의 일격", "kind": "strike", "effect": "strike", "use_mode": "targeted", "rarity": "special", "cost": 1, "value": 18, "self_debuffs": {"confusion": 1}, "playable": true, "description": "{damage}피해를 18 줍니다.\n{confusion}혼란을 1 얻습니다."},
 	{"name": "철벽", "kind": "skill", "effect": "defend", "use_mode": "untargeted", "rarity": "special", "cost": 3, "value": 24, "grants_block": true, "playable": true, "description": "{defense}방어를 24 얻습니다."},
 	{"name": "방패 밀치기", "kind": "strike", "effect": "shield_bash", "use_mode": "targeted", "rarity": "special", "cost": 1, "value": 0, "playable": true, "description": "현재 {defense}방어만큼 {damage}피해를 줍니다."},
 	{"name": "회전 베기", "kind": "strike", "effect": "spinning_slash", "use_mode": "targeted", "rarity": "special", "cost": 2, "value": 20, "forge_cost": 1, "playable": true, "description": "{damage}피해를 20 줍니다.\n[모든 적을 공격합니다.]\n{forge}재련: [1코스트]"},
 	{"name": "산사태", "kind": "strike", "effect": "landslide", "use_mode": "targeted", "rarity": "special", "cost": 5, "value": 30, "playable": true, "description": "{damage}피해를 30 줍니다.\n카드를 버릴 때마다 이 카드의 비용이 1 감소합니다."},
-	{"name": "혈투", "kind": "strike", "effect": "blood_struggle", "use_mode": "targeted", "rarity": "special", "cost": 0, "value": 15, "playable": true, "description": "체력을 3 잃습니다.\n{damage}피해를 15 줍니다."},
+	{"name": "혈투", "kind": "strike", "effect": "blood_struggle", "use_mode": "targeted", "rarity": "special", "cost": 0, "value": 12, "playable": true, "description": "체력을 1 잃습니다.\n{damage}피해를 12 줍니다."},
 	{"name": "축전지", "kind": "skill", "effect": "battery", "use_mode": "untargeted", "rarity": "special", "cost": 1, "value": 3, "playable": true, "description": "다음 턴 시작 시 {energy}에너지를 3 얻습니다."},
 	{"name": "빈틈 찌르기", "kind": "strike", "effect": "exploit_opening", "use_mode": "targeted", "rarity": "special", "cost": 1, "value": 11, "playable": true, "description": "{damage}피해를 11 줍니다.\n적이 공격할 예정이 아니라면 {damage}피해를 22 줍니다."},
 	{"name": "던지기", "kind": "strike", "effect": "dice_throw", "use_mode": "targeted", "rarity": "special", "cost": 1, "value": 12, "playable": true, "description": "{damage}피해를 12 줍니다.\n10 {die}주사위를 얻습니다."},
 	{"name": "보물 주머니", "kind": "skill", "effect": "dice_treasure_pouch", "use_mode": "untargeted", "rarity": "special", "cost": 1, "playable": true, "description": "5와 15 {die}주사위를 얻습니다."},
-	{"name": "황동 주사위", "kind": "skill", "effect": "dice_brass_die", "use_mode": "untargeted", "rarity": "special", "cost": 1, "value": 8, "grants_block": true, "playable": true, "description": "{defense}방어를 8 얻습니다.\n12 {die}주사위를 얻습니다."},
+	{"name": "황동 주사위", "kind": "skill", "effect": "dice_brass_die", "use_mode": "untargeted", "rarity": "special", "cost": 1, "value": 7, "grants_block": true, "playable": true, "description": "{defense}방어를 7 얻습니다.\n12 {die}주사위를 얻습니다."},
 	{"name": "운 시험", "kind": "skill", "effect": "dice_luck_test", "use_mode": "untargeted", "rarity": "special", "cost": 1, "draw": 1, "playable": true, "description": "{die}주사위를 2개 얻습니다.\n카드를 1장 뽑습니다."},
 	{"name": "롤 롤 롤", "kind": "skill", "effect": "dice_cascade", "use_mode": "untargeted", "rarity": "special", "cost": 1, "playable": true, "description": "{die}주사위를 3개 얻습니다.\n가장 낮은 {die}주사위를 버립니다."},
 	{"name": "대담한 일격", "kind": "strike", "effect": "dice_bold_strike", "use_mode": "targeted", "rarity": "special", "cost": 2, "value": 18, "playable": true, "description": "{damage}피해를 18 줍니다.\n8, 10, 15 {die}주사위를 얻습니다."},
 	{"name": "과감한 투척", "kind": "skill", "effect": "dice_daring_toss", "use_mode": "untargeted", "rarity": "special", "cost": 0, "discard_cost": 1, "playable": true, "description": "{discard}버리기 1.\n{die}주사위를 2개 얻습니다."},
 	{"name": "되치기", "kind": "strike", "effect": "dice_counter_roll", "use_mode": "targeted", "rarity": "special", "cost": 0, "value": 6, "playable": true, "description": "{damage}피해를 6 줍니다.\n5+ {die}주사위를 소모해\n{die}주사위를 1개 얻습니다."},
-	{"name": "안전책", "kind": "skill", "effect": "dice_safety_net", "use_mode": "untargeted", "rarity": "special", "spawn_weight": 2.0, "cost": 1, "value": 6, "grants_block": true, "playable": true, "description": "{defense}방어를 6 얻습니다.\n5+ {die}주사위를 소모해\n{defense}방어를 6 더 얻습니다."},
+	{"name": "안전책", "kind": "skill", "effect": "dice_safety_net", "use_mode": "untargeted", "rarity": "special", "spawn_weight": 2.0, "cost": 1, "value": 5, "bonus_block": 5, "grants_block": true, "playable": true, "description": "{defense}방어를 5 얻습니다.\n5+ {die}주사위를 소모해\n{defense}방어를 5 더 얻습니다."},
 	{"name": "승부수", "kind": "strike", "effect": "dice_gamble_strike", "use_mode": "targeted", "rarity": "special", "spawn_weight": 2.0, "cost": 1, "value": 10, "playable": true, "description": "{damage}피해를 10 줍니다.\n8+ {die}주사위를 소모해\n{damage}피해를 15 더 줍니다."},
 	{"name": "서프라이즈", "kind": "strike", "effect": "dice_lucky_punch", "use_mode": "targeted", "rarity": "special", "spawn_weight": 2.0, "cost": 0, "value": 7, "playable": true, "description": "{damage}피해를 7 줍니다.\n12+ {die}주사위를 소모해\n{weak}약화와 {vulnerable}취약을 1 부여합니다."},
 	{"name": "붕괴 광선", "kind": "strike", "effect": "dice_collapse_ray", "use_mode": "targeted", "rarity": "special", "spawn_weight": 2.0, "cost": 0, "value": 15, "playable": true, "description": "15+ {die}주사위를 소모해\n{damage}피해를 15 주고 {weak}약화와 {vulnerable}취약을 2 부여합니다."},
@@ -160,7 +168,7 @@ const SPECIAL_CARDS: Array[Dictionary] = [
 	{"name": "갬블링", "kind": "skill", "effect": "dice_gambling", "use_mode": "untargeted", "rarity": "special", "cost": 0, "playable": true, "description": "보유한 {die}주사위를 모두 다시 굴립니다."},
 	{"name": "운명 뒤집기", "kind": "skill", "effect": "dice_flip_fate", "use_mode": "untargeted", "rarity": "special", "spawn_weight": 0.5, "cost": 0, "playable": true, "description": "가장 낮은 {die}주사위를 뒤집습니다. (21에서 그 눈을 뺍니다.)"},
 	{"name": "수레바퀴", "kind": "skill", "effect": "dice_wheel", "use_mode": "untargeted", "rarity": "special", "spawn_weight": 0.5, "cost": 1, "value": 3, "exhaust": true, "rule": true, "playable": true, "description": "{rule}룰. 턴 시작 시 무작위 {die}주사위 눈을 3 높입니다."},
-	{"name": "운명 조작", "kind": "skill", "effect": "dice_rig_fate", "use_mode": "untargeted", "rarity": "special", "spawn_weight": 0.5, "cost": 1, "exhaust": true, "rule": true, "playable": true, "description": "{rule}룰. 내가 {die}주사위를 얻을 때마다 2번 굴려 더 높은 눈을 얻습니다."},
+	{"name": "운명 조작", "kind": "skill", "effect": "dice_rig_fate", "use_mode": "untargeted", "rarity": "special", "spawn_weight": 0.5, "cost": 1, "exhaust": true, "rule": true, "playable": true, "description": "{rule}룰. {die}주사위를 얻을 때 1개 더 굴려 가장 높은 눈 하나를 얻습니다."},
 ]
 
 const RARE_CARDS: Array[Dictionary] = [
@@ -172,7 +180,7 @@ const RARE_CARDS: Array[Dictionary] = [
 	{"name": "초월", "kind": "skill", "effect": "transcend", "use_mode": "untargeted", "rarity": "rare", "cost": 4, "value": 2, "exhaust": true, "playable": true, "description": "{invincible}무적을 2 얻습니다.\n{exhaust}소멸."},
 	{"name": "강철의 폭풍", "kind": "skill", "effect": "steel_storm", "use_mode": "untargeted", "rarity": "rare", "cost": 3, "value": 0, "exhaust": true, "rule": true, "playable": true, "description": "{rule}룰. 턴 종료 시 모든 적에게 현재 {defense}방어만큼 {damage}피해를 줍니다."},
 	{"name": "평행 거울", "kind": "skill", "effect": "parallel_mirror", "use_mode": "untargeted", "rarity": "rare", "cost": 3, "exhaust": true, "playable": true, "description": "손패의 {radiance}광채를 모두 복사합니다.\n{exhaust}소멸."},
-	{"name": "견고한 태세", "kind": "skill", "effect": "sturdy_stance", "use_mode": "untargeted", "rarity": "rare", "cost": 1, "value": 0, "exhaust": true, "rule": true, "playable": true, "description": "{rule}룰. 턴 종료 시 {defense}방어를 절반 보존합니다."},
+	{"name": "견고한 태세", "kind": "skill", "effect": "sturdy_stance", "use_mode": "untargeted", "rarity": "rare", "cost": 1, "value": 0, "exhaust": true, "rule": true, "playable": true, "description": "{rule}룰. 턴 종료 시 {defense}방어도를 %d까지 보존합니다." % STURDY_STANCE_BLOCK_LIMIT},
 	{"name": "흑요석 단검", "kind": "strike", "effect": "obsidian_dagger", "use_mode": "targeted", "rarity": "rare", "cost": 1, "value": 10, "playable": true, "description": "{damage}피해를 10 줍니다.\n[밑패를 {exhaust}소멸시키고 이 카드를 강화합니다]"},
 	{"name": "DIY", "kind": "skill", "effect": "diy", "use_mode": "untargeted", "rarity": "rare", "cost": 0, "playable": true, "description": "서로 다른 스티커를 3개까지 붙일 수 있습니다."},
 	{"name": "초신성", "kind": "skill", "effect": "supernova", "use_mode": "untargeted", "rarity": "rare", "cost": 0, "value": 3, "exhaust": true, "playable": true, "description": "{star}★{star}★{star}★을 소모하고 {energy}에너지를 3 얻습니다.\n{exhaust}소멸."},
@@ -184,7 +192,7 @@ const RARE_CARDS: Array[Dictionary] = [
 	{"name": "오딘의 창", "kind": "skill", "effect": "odin_spear", "use_mode": "untargeted", "rarity": "rare", "cost": 6, "value": 3, "all_targets": true, "playable": true, "description": "모든 적에게 {weak}약화와 {vulnerable}취약을 3 부여합니다.\n카드를 {forge}재련할 때마다 이 카드의 비용이 1 감소합니다."},
 	{"name": "병법서", "kind": "skill", "effect": "strategy_book", "use_mode": "untargeted", "rarity": "rare", "cost": 2, "value": 4, "exhaust": true, "playable": true, "description": "{strength}힘과 {toughness}강인함을 4 얻습니다.\n이 효과는 손패에 있는 동안에도 적용됩니다.\n{exhaust}소멸."},
 	{"name": "진화론", "kind": "skill", "effect": "evolution_theory", "use_mode": "untargeted", "rarity": "rare", "cost": 2, "value": 1, "exhaust": true, "rule": true, "playable": true, "description": "{strength}힘과 {toughness}강인함을 1 얻습니다.\n{rule}룰. 턴 시작 시 반복합니다."},
-	{"name": "유성우", "kind": "strike", "effect": "meteor", "use_mode": "untargeted", "rarity": "rare", "cost": 2, "value": 9, "playable": true, "description": "{star}★을 모두 소모하고, 그 수만큼 무작위 적에게 {damage}피해를 9 줍니다."},
+	{"name": "유성우", "kind": "strike", "effect": "meteor", "use_mode": "untargeted", "rarity": "rare", "cost": 2, "value": 9, "playable": true, "description": METEOR_DESCRIPTION},
 	{"name": "경제학 연구", "kind": "skill", "effect": "economics_research", "use_mode": "untargeted", "rarity": "rare", "cost": 2, "value": 3, "exhaust": true, "rule": true, "playable": true, "description": "{rule}룰. {energy}에너지가 -3이 될 때까지 카드를 사용할 수 있습니다."},
 	{"name": "저항력", "kind": "skill", "effect": "resilience", "use_mode": "untargeted", "rarity": "rare", "cost": 1, "magic_resistance": 1, "exhaust": true, "description": "{resist}마법 저항을 1 얻습니다.\n{exhaust}소멸."},
 	{"name": "금과 은", "kind": "skill", "effect": "dice_gold_and_silver", "use_mode": "untargeted", "rarity": "rare", "cost": 0, "exhaust": true, "playable": true, "description": "1과 20 {die}주사위를 얻습니다.\n{exhaust}소멸."},
@@ -200,15 +208,21 @@ const LEGENDARY_CARDS: Array[Dictionary] = [
 
 const SOLAR_FRAGMENT := {
 	"name": "태양의 파편", "kind": "strike", "effect": "solar_fragment", "use_mode": "targeted",
-	"cost": 0, "value": 36, "tier": 1, "description": "{damage}피해를 36 줍니다.",
+	"cost": 0, "value": 24, "tier": 1, "description": "{damage}피해를 24 줍니다.\n{vulnerable}취약을 3 부여합니다.",
 }
+const STAR_CHART := {"name": "별자리판", "kind": "strike", "effect": "meteor", "use_mode": "untargeted",
+	"cost": 0, "value": 9, "tier": 1, "description": METEOR_DESCRIPTION}
 const PERMANENT_CARDS: Array[Dictionary] = [
 	SOLAR_FRAGMENT,
 	{"name": "불멸 부적", "effect": "transcend", "use_mode": "untargeted", "cost": 0, "value": 1, "tier": 1, "description": "{invincible}무적을 1 얻습니다."},
 	{"name": BLANK_CHECK_NAME, "effect": "blank_contract", "use_mode": "untargeted", "cost": 0, "draw": 1, "tier": 1, "description": "다음에 사용하는 카드의 비용이 0이 됩니다.\n카드를 1장 뽑습니다."},
-	{"name": "별자리판", "effect": "star_flood", "use_mode": "untargeted", "cost": 0, "value": 5, "tier": 1, "description": "{star}★을 5개 얻습니다."},
+	STAR_CHART,
 	{"name": "빛 지팡이", "effect": "large_prism", "use_mode": "untargeted", "cost": 0, "tier": 1, "description": "{radiance}광채 3장을 얻습니다."},
-	{"name": "사형 선고", "effect": "death_sentence", "use_mode": "targeted", "cost": 2, "tier": 2, "description": "체력이 최대 체력의 절반 이하인 적 하나를 즉시 처치합니다."},
+	{"name": "말벌 떼의 단검", "kind": "strike", "effect": "hornet_swarm_dagger", "use_mode": "targeted", "cost": 0,
+		"value": 1, "attack_hits": 15, "tier": 1, "description": "{damage}피해를 1씩 15번 줍니다."},
+	{"name": "유황 깃펜", "effect": "sulfur_quill", "use_mode": "untargeted", "cost": 0, "value": 25, "tier": 1,
+		"description": SULFUR_QUILL_DESCRIPTION},
+	{"name": "사형 선고", "effect": "death_sentence", "use_mode": "targeted", "cost": 0, "tier": 2, "description": "체력이 최대 체력의 절반 이하인 적 하나를 즉시 처치합니다."},
 	{"name": "금서 해방", "effect": "legal_interpretation", "use_mode": "untargeted", "cost": 0, "value": 3, "tier": 2, "description": "파일에서 {rule}룰 카드를 3장 가져옵니다.\n가져온 카드의 비용을 1 감소시킵니다."},
 	{"name": "황금 모래시계", "effect": "last_hourglass", "use_mode": "untargeted", "cost": 0, "tier": 3, "description": "이 턴이 끝나면 추가 턴을 1번 얻습니다."},
 ]
@@ -232,31 +246,30 @@ static func create_starter_deck(random: RandomNumberGenerator = null) -> Array[D
 	return create_region_one_starter_deck_a(1, random)
 
 
-## Capacity 20: 10 basics across 2 attack / 2 defense kinds, plus two Solar Fragments.
+## Three copies of each of four basics and two Solar Fragments.
 static func create_region_one_starter_deck_a(first_id: int = 1, random: RandomNumberGenerator = null) -> Array[Dictionary]:
 	if random == null:
 		random = RandomNumberGenerator.new()
 		random.randomize()
+	var required_names := [TRAILBLAZING_SLASH_NAME, "기회 창출"]
+	var starter_pool := BASIC_CARDS.filter(func(card): return card["name"] in required_names)
+	for role in ["attack", "defense"]:
+		var options := BASIC_CARDS.filter(func(card): return card["basic_role"] == role and card["name"] not in required_names)
+		starter_pool.append(options[CardSampling.weighted_card_index(options, random)])
+	var basic_copies: Array[Dictionary] = []
+	for _copy in range(3):
+		basic_copies.append_array(starter_pool)
 	var deck: Array[Dictionary] = []
-	for blueprint in CardSampling.basic_cards(BASIC_CARDS, 10, 20, random, 4):
+	for blueprint in _shuffled_pool(basic_copies, random, false):
 		deck.append(_make_card(blueprint, first_id + deck.size()))
 	for _copy in range(2):
 		deck.append(_make_permanent_card(SOLAR_FRAGMENT, first_id + deck.size()))
 	return deck
 
 
-static func create_boss_reward_cards(first_id: int, random: RandomNumberGenerator, reward_count: int) -> Array[Dictionary]:
-	var rewards: Array[Dictionary] = []
-	for reward_index in range(reward_count):
-		var blueprint := RARE_CARDS[CardSampling.weighted_card_index(RARE_CARDS, random)]
-		var reward := _make_card(blueprint, first_id + reward_index)
-		rewards.append(CardStickers.with_random_sticker(reward, 1.0, random))
-	return rewards
-
-
-static func _shuffled_pool(pool: Array, random: RandomNumberGenerator) -> Array:
+static func _shuffled_pool(pool: Array, random: RandomNumberGenerator, weighted: bool = true) -> Array:
 	var copy: Array = pool.duplicate()
-	if pool.any(func(card: Dictionary) -> bool: return float(card.get("spawn_weight", 1.0)) != 1.0):
+	if weighted and pool.any(func(card: Dictionary) -> bool: return float(card.get("spawn_weight", 1.0)) != 1.0):
 		var weighted_order := []
 		while not copy.is_empty():
 			weighted_order.append(copy.pop_at(CardSampling.weighted_card_index(copy, random)))
@@ -275,11 +288,13 @@ static func materialize_field_card_spawns(spawns: Array, first_id: int, random: 
 		"basic": _shuffled_pool(BASIC_CARDS, random),
 		"special": _shuffled_pool(SPECIAL_CARDS, random),
 		"rare": _shuffled_pool(RARE_CARDS, random),
+		"mixed": [],
 	}
 	var pools := {
 		"basic": BASIC_CARDS,
 		"special": SPECIAL_CARDS,
 		"rare": RARE_CARDS,
+		"mixed": BASIC_CARDS + SPECIAL_CARDS + RARE_CARDS,
 	}
 	var group_used_names: Dictionary = {}
 	var drops: Array = []
@@ -305,9 +320,10 @@ static func materialize_field_card_spawns(spawns: Array, first_id: int, random: 
 		var choice_group := str(spawn.get("choice_group", ""))
 		var altar_tier := str(spawn.get("altar_tier", ""))
 		var sticker_chance := float(spawn.get("sticker_chance", 0.0))
+		var weighted := rarity != "mixed"
 		var bag: Array = bags[rarity]
 		if bag.is_empty():
-			bag = _shuffled_pool(pools[rarity], random)
+			bag = _shuffled_pool(pools[rarity], random, weighted)
 			bags[rarity] = bag
 		var pick_index := bag.size() - 1
 		if not choice_group.is_empty():
@@ -319,7 +335,7 @@ static func materialize_field_card_spawns(spawns: Array, first_id: int, random: 
 					found = true
 					break
 			if not found:
-				bag = _shuffled_pool(pools[rarity], random)
+				bag = _shuffled_pool(pools[rarity], random, weighted)
 				bags[rarity] = bag
 				pick_index = bag.size() - 1
 				for idx in range(bag.size() - 1, -1, -1):
@@ -333,7 +349,7 @@ static func materialize_field_card_spawns(spawns: Array, first_id: int, random: 
 			group_used_names[choice_group][str(blueprint.get("name", ""))] = true
 		var card := _make_card(blueprint, next_id)
 		next_id += 1
-		if sticker_chance > 0.0:
+		if sticker_chance > 0.0 and card.get("rarity", "") in ["special", "rare", "legendary"]:
 			card = CardStickers.with_random_sticker(card, sticker_chance, random)
 		var drop := {"x": pos.x, "y": pos.y, "card": card}
 		if not choice_group.is_empty():

@@ -68,8 +68,13 @@ func run() -> void:
 
 	# Self-inflicted weakness is added after decay; multi-hit uses old weakness throughout.
 	before = state([enemy({"damage": 10, "hits": 2, "weak_gain": 1}, {"weak": 1})])
+	assert(before.enemy_attack == 12 and before.enemy_intent.contains("피해 12"))
 	after = Rules.end_turn(before)
-	assert(after.player_hp == 990 and after.enemies[0].weak == 1)
+	assert(after.player_hp == 988 and after.enemies[0].weak == 1)
+	before.player_vulnerable = 1
+	Rules._refresh_enemy_intent(before)
+	assert(before.enemy_attack == 20 and before.enemy_intent.contains("피해 20"))
+	assert(Rules.end_turn(before).player_hp == 980)
 
 	# Lethal attack stops the effects phase. Suicide stops that enemy's later effects.
 	before = state([enemy({"damage": 2000, "strength_gain": 5})])

@@ -3,6 +3,7 @@ class_name PortCardKeywords
 
 const CardUse = preload("res://scripts/card_use.gd")
 const CardStickers = preload("res://scripts/stickers.gd")
+const StatusRules = preload("res://scripts/battle_status_rules.gd")
 
 const DESCRIPTIONS := {
 	"룰": "사용하면 카드가 소멸하고, 그 효과는 이번 전투 동안 지속됩니다.",
@@ -18,7 +19,7 @@ const DESCRIPTIONS := {
 	"힘 X": "공격의 각 타격에 피해를 X만큼 추가합니다. 직접 카드를 낼 때만 적용됩니다.",
 	"강인함 X": "방어를 얻을 때 X만큼 추가로 얻습니다. 직접 카드를 낼 때만 적용됩니다.",
 	"취약": "받는 공격 피해가 50% 증가합니다.",
-	"약화": "가하는 공격 피해가 50% 감소합니다.",
+	"약화": StatusRules.DESCRIPTIONS.weak,
 	"마법 저항 X": "해로운 효과를 얻을 때마다 X만큼 덜 얻습니다.",
 	"부식": "내 턴 종료 시 방어가 절반이 됩니다.",
 	"마비": "한 턴에 카드를 3장까지만 사용할 수 있습니다.",

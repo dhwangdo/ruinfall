@@ -2,6 +2,13 @@ extends RefCounted
 class_name PortMapGateRules
 
 const Stickers = preload("res://scripts/stickers.gd")
+const EnemyCatalog = preload("res://scripts/enemy_catalog.gd")
+const RunEconomy = preload("res://scripts/run_economy.gd")
+const GOLD_COST_STEP := 5
+const GOLD_COST_MIN_STEPS := 2
+const GOLD_COST_MAX_STEPS := 20
+const HP_COST_MIN := 1
+const HP_COST_MAX := 20
 
 const ALL_OPTION_KINDS: Array[String] = [
 	"gold",
@@ -47,13 +54,48 @@ const KEYWORD_DEFS := [
 ]
 
 
-static func create_gate(position: Vector2i, region_index: int, map_seed: int) -> Dictionary:
+static func create_gate(position: Vector2i, region_index: int, map_seed: int, kill_options: Array[Dictionary]) -> Dictionary:
+	var rng := _gate_rng(position, region_index, map_seed)
+	var option := kill_options[rng.randi_range(0, kill_options.size() - 1)].duplicate()
+	return {
+		"position": position,
+		"region": region_index,
+		"opened": false,
+		"options": [option],
+	}
+
+
+static func kill_options_for_encounters(encounter_counts: Dictionary) -> Array[Dictionary]:
+	var enemy_counts := {}
+	for encounter_id: int in encounter_counts:
+		for enemy in EnemyCatalog.encounter_blueprints(encounter_id):
+			var enemy_name: String = enemy["name"]
+			enemy_counts[enemy_name] = int(enemy_counts.get(enemy_name, 0)) + int(encounter_counts[encounter_id])
+	var eligible: Array[Dictionary] = []
+	for enemy_name: String in enemy_counts:
+		var option := _kill_enemy_option(enemy_name)
+		if int(enemy_counts[enemy_name]) >= int(option["threshold"]):
+			eligible.append(option)
+	return eligible
+
+
+static func single_kill_requirement(gate: Dictionary) -> Dictionary:
+	var options: Array = gate.get("options", [])
+	if options.size() == 1 and options[0] is Dictionary and options[0].get("kind") == "proof_kill_enemy":
+		return options[0]
+	return {}
+
+
+static func _gate_rng(position: Vector2i, region_index: int, map_seed: int) -> RandomNumberGenerator:
 	var rng := RandomNumberGenerator.new()
 	var hash_seed := int(map_seed) ^ ((position.x + 37) * 73856093) ^ ((position.y + 53) * 19349663) ^ ((region_index + 11) * 83492791)
 	rng.seed = hash_seed & 0x7fffffffffffffff
+	return rng
 
-	# Pick 3 distinct option kinds uniformly without bias.
+
+static func _legacy_options_without_gold(region_index: int, rng: RandomNumberGenerator) -> Array[Dictionary]:
 	var pool: Array[String] = ALL_OPTION_KINDS.duplicate()
+	pool.erase("gold")
 	for i in range(pool.size() - 1, 0, -1):
 		var j := rng.randi_range(0, i)
 		var tmp := pool[i]
@@ -63,27 +105,21 @@ static func create_gate(position: Vector2i, region_index: int, map_seed: int) ->
 	var options: Array[Dictionary] = []
 	for i in range(3):
 		options.append(_build_option(pool[i], maxi(1, region_index), rng))
-
-	return {
-		"position": position,
-		"region": region_index,
-		"opened": false,
-		"options": options,
-	}
+	return options
 
 
 static func _build_option(kind: String, region_number: int, rng: RandomNumberGenerator) -> Dictionary:
 	match kind:
 		"gold":
-			return {"category": "cost", "kind": "gold", "amount": rng.randi_range(6, 40) * 5}
+			return {"category": "cost", "kind": "gold", "amount": rng.randi_range(GOLD_COST_MIN_STEPS, GOLD_COST_MAX_STEPS) * GOLD_COST_STEP}
 		"hp":
-			return {"category": "cost", "kind": "hp", "amount": rng.randi_range(5, 25)}
+			return {"category": "cost", "kind": "hp", "amount": rng.randi_range(HP_COST_MIN, HP_COST_MAX)}
 		"inv_rare_card":
 			return {"category": "cost", "kind": "inv_rare_card", "count": 1}
 		"inv_sticker_card":
 			return {"category": "cost", "kind": "inv_sticker_card", "count": 1}
 		"inv_specific_sticker_card":
-			var sticker_id: String = Stickers.STICKER_IDS[rng.randi_range(0, Stickers.STICKER_IDS.size() - 1)]
+			var sticker_id: String = Stickers.SPAWN_STICKER_IDS[rng.randi_range(0, Stickers.SPAWN_STICKER_IDS.size() - 1)]
 			return {"category": "cost", "kind": "inv_specific_sticker_card", "sticker_id": sticker_id, "count": 1}
 		"proof_low_hp":
 			return {"category": "condition", "kind": "proof_low_hp", "threshold": rng.randi_range(1, 15)}
@@ -108,7 +144,7 @@ static func _build_option(kind: String, region_number: int, rng: RandomNumberGen
 			var pool_key := clampi(region_number, 1, 3)
 			var enemy_pool: Array = REGION_ENEMY_NAMES.get(pool_key, ["가시 딱정벌레"])
 			var enemy_name := str(enemy_pool[rng.randi_range(0, enemy_pool.size() - 1)])
-			return {"category": "condition", "kind": "proof_kill_enemy", "enemy_name": enemy_name, "threshold": 2}
+			return _kill_enemy_option(enemy_name)
 		"proof_leap_of_faith":
 			return {"category": "condition", "kind": "proof_leap_of_faith", "threshold": 1}
 		"debt_random_debuff":
@@ -116,6 +152,47 @@ static func _build_option(kind: String, region_number: int, rng: RandomNumberGen
 		"debt_enemy_strength":
 			return {"category": "trial", "kind": "debt_enemy_strength", "amount": rng.randi_range(2, 5)}
 	return {"category": "trial", "kind": "debt_random_debuff", "amount": 2}
+
+
+static func _kill_enemy_option(enemy_name: String) -> Dictionary:
+	var threshold := 3 if EnemyCatalog.is_composite_encounter_enemy(enemy_name) else 2
+	if enemy_name == "쥐":
+		threshold = 6
+	return {"category": "condition", "kind": "proof_kill_enemy", "enemy_name": enemy_name, "threshold": threshold}
+
+
+static func normalize_closed_gate_costs(map_data: Dictionary) -> void:
+	var gates: Dictionary = map_data.get("gates", {})
+	for position in gates:
+		var gate: Variant = gates[position]
+		if not gate is Dictionary or bool(gate.get("opened", false)):
+			continue
+		if not RunEconomy.GOLD_ENABLED:
+			_replace_retired_gold_options(gate, position, int(map_data.get("seed", 0)))
+		for option in gate.get("options", []):
+			if not option is Dictionary or not option.has("amount"):
+				continue
+			match option.get("kind", ""):
+				"gold":
+					option["amount"] = clampi(int(option["amount"]),
+						GOLD_COST_MIN_STEPS * GOLD_COST_STEP, GOLD_COST_MAX_STEPS * GOLD_COST_STEP)
+				"hp":
+					option["amount"] = clampi(int(option["amount"]), HP_COST_MIN, HP_COST_MAX)
+
+
+static func _replace_retired_gold_options(gate: Dictionary, position: Vector2i, map_seed: int) -> void:
+	var options: Array = gate.get("options", [])
+	var remaining := options.filter(func(option): return not option is Dictionary or option.get("kind", "") != "gold")
+	if remaining.size() == options.size():
+		return
+	var region_index := int(gate.get("region", 1))
+	var replacement_pool := _legacy_options_without_gold(region_index, _gate_rng(position, region_index, map_seed))
+	for candidate in replacement_pool:
+		if remaining.size() >= 3:
+			break
+		if not remaining.any(func(option): return option is Dictionary and option.get("kind", "") == candidate["kind"]):
+			remaining.append(candidate)
+	gate["options"] = remaining
 
 
 static func category_label(category: String) -> String:
@@ -129,8 +206,17 @@ static func category_label(category: String) -> String:
 	return "대가"
 
 
+static func ordered_options(gate: Dictionary) -> Array[Dictionary]:
+	var options: Array[Dictionary] = []
+	for category in ["조건", "시련", "대가"]:
+		for option in gate.get("options", []):
+			if option is Dictionary and category_label(str(option.get("category", ""))) == category:
+				options.append(option)
+	return options
+
+
 static func option_display_parts(option: Dictionary, eval: Dictionary = {}) -> Dictionary:
-	var tag := "[%s]" % category_label(str(option.get("category", "")))
+	var tag := "[조건]" if category_label(str(option.get("category", ""))) == "조건" else ""
 	var kind := str(option.get("kind", ""))
 	var matched_deck := str(eval.get("matched_deck_name", "")).strip_edges()
 	var deck_suffix := " (덱 %s)" % matched_deck if (bool(eval.get("ok", false)) and not matched_deck.is_empty()) else ""
@@ -161,10 +247,16 @@ static func option_display_parts(option: Dictionary, eval: Dictionary = {}) -> D
 		"proof_deck_keyword":
 			return {"tag": tag, "before": "%s 관련 카드가 %d종 이상 든 덱%s" % [str(option.get("keyword_label", "")), int(option.get("threshold", 2)), deck_suffix], "sticker_id": "", "after": ""}
 		"proof_region_wins":
-			return {"tag": tag, "before": "이번 지역 전투 %d승 이상" % int(option.get("threshold", 4)), "sticker_id": "", "after": ""}
+			var text := "이번 지역 전투 %d승 이상" % int(option.get("threshold", 4))
+			if eval.has("current_count"):
+				text += " (현재 %d승)" % int(eval["current_count"])
+			return {"tag": tag, "before": text, "sticker_id": "", "after": ""}
 		"proof_kill_enemy":
 			var ename := str(option.get("enemy_name", ""))
-			return {"tag": tag, "before": "", "enemy_name": ename, "sticker_id": "", "after": "%s %d마리 처치" % [ename, int(option.get("threshold", 2))]}
+			var text := "%s %d마리 처치" % [ename, int(option.get("threshold", 2))]
+			if eval.has("current_count"):
+				text += " (현재 : %d)" % int(eval["current_count"])
+			return {"tag": tag, "before": "", "enemy_name": ename, "sticker_id": "", "after": text}
 		"proof_leap_of_faith":
 			return {"tag": tag, "before": "이번 지역에서 ", "terrain_kind": "leapOfFaith", "sticker_id": "", "after": "사용"}
 		"debt_random_debuff":
@@ -176,22 +268,22 @@ static func option_display_parts(option: Dictionary, eval: Dictionary = {}) -> D
 
 static func option_title(option: Dictionary, eval: Dictionary = {}) -> String:
 	var parts := option_display_parts(option, eval)
+	var prefix := "%s - " % parts["tag"] if not str(parts["tag"]).is_empty() else ""
 	var sid := str(parts.get("sticker_id", ""))
 	if not sid.is_empty():
 		var sname := str(Stickers.STICKERS.get(sid, {}).get("name", sid))
-		return "%s - %s%s%s" % [parts["tag"], parts["before"], sname, parts["after"]]
+		return "%s%s%s%s" % [prefix, parts["before"], sname, parts["after"]]
 	if bool(parts.get("currency", false)):
-		return "%s - %s골드 %s" % [parts["tag"], parts["before"], parts["after"]]
+		return "%s%s골드 %s" % [prefix, parts["before"], parts["after"]]
 	if not str(parts.get("terrain_kind", "")).is_empty():
-		return "%s - 조각상 %s" % [parts["tag"], parts["after"]]
-	return "%s - %s%s" % [parts["tag"], parts["before"], parts["after"]]
+		return "%s조각상 %s" % [prefix, parts["after"]]
+	return "%s%s%s" % [prefix, parts["before"], parts["after"]]
 
 
 static func gate_tooltip_summary(gate: Dictionary) -> String:
 	var lines: Array[String] = []
-	for raw_opt in gate.get("options", []):
-		if raw_opt is Dictionary:
-			lines.append(option_title(raw_opt as Dictionary))
+	for option in ordered_options(gate):
+		lines.append(option_title(option))
 	return "\n".join(lines)
 
 
@@ -248,6 +340,8 @@ static func evaluate_option(run_state: Dictionary, option: Dictionary, region_in
 	var kind := str(option.get("kind", ""))
 	match kind:
 		"gold":
+			if not RunEconomy.GOLD_ENABLED:
+				return {"ok": false, "status": ""}
 			var need := int(option.get("amount", 0))
 			var have := int(run_state.get("gold", 0))
 			return {"ok": have >= need, "status": "보유 %dG / 필요 %dG" % [have, need]}
@@ -318,13 +412,13 @@ static func evaluate_option(run_state: Dictionary, option: Dictionary, region_in
 		"proof_region_wins":
 			var wins := int(run_state.get("region_battle_wins", 0))
 			var threshold := int(option.get("threshold", 4))
-			return {"ok": wins >= threshold, "status": "현재 %d승 / 기준 %d승" % [wins, threshold]}
+			return {"ok": wins >= threshold, "current_count": wins, "status": "현재 %d승 / 기준 %d승" % [wins, threshold]}
 		"proof_kill_enemy":
 			var ename := str(option.get("enemy_name", ""))
 			var counts: Dictionary = run_state.get("defeated_enemy_counts", {})
 			var kills := int(counts.get(ename, 0))
 			var threshold := int(option.get("threshold", 2))
-			return {"ok": kills >= threshold, "status": "%s %d / %d" % [ename, kills, threshold]}
+			return {"ok": kills >= threshold, "current_count": kills, "status": "%s %d / %d" % [ename, kills, threshold]}
 		"proof_leap_of_faith":
 			var uses_by_region: Dictionary = run_state.get("leap_of_faith_uses_by_region", {})
 			var uses := int(uses_by_region.get(region_index, 0)) if region_index >= 0 else 0

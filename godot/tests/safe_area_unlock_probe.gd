@@ -21,12 +21,13 @@ func _initialize() -> void:
 func _run_probe() -> void:
 	var game = ProbeMain.new()
 	root.add_child(game)
-	var outside := Vector2i(14, 0)
-	var inside := Vector2i(13, 0)
+	var center := Vector2i(13, 8)
+	var outside := center + Vector2i(2, 0)
+	var inside := center + Vector2i.RIGHT
 	var starter := {"id": "starter", "name": "검증", "cards": [], "capacity": 25,
 		"rare_slot_capacity": 1, "editions": []}
 	game.run_state = {
-		"map": {"safe_area_entries": {0: Vector2i(1, 0)},
+		"map": {"safe_area_entries": {0: center + Vector2i(-3, 0)}, "gateway_centers": {0: center},
 			"walkable": {outside: true, inside: true}, "room_types": {}, "gold_piles": {},
 			"enemy_positions": [], "enemy_encounters": {}, "enemy_states": [],
 			"enemy_memory": {}, "enemy_memory_states": {}, "seen": {}, "visible_now": {}},

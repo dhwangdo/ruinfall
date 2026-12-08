@@ -10,9 +10,6 @@ const UNLOCKED_HOVER := Color("#f0be4d")
 const LAMENT_COLOR := Color("#8fd4f3")
 const LAMENT_HOVER := Color("#bce9ff")
 const LAMENT_HALO := Color("#f3dfaa")
-const PARADOX_COLOR := Color("#4fc3f7")
-const PARADOX_HOVER := Color("#b3e5fc")
-const PARADOX_ACCENT := Color("#ffd54f")
 
 var _kind := "safe_area"
 var _count := 0
@@ -87,8 +84,6 @@ func _draw() -> void:
 	match _kind:
 		"gods_lament":
 			_draw_gods_lament()
-		"time_paradox":
-			_draw_time_paradox()
 		"gate_debuff":
 			_draw_gate_debuff()
 		"gate_strength":
@@ -128,39 +123,6 @@ func _draw_gods_lament() -> void:
 	])
 	draw_polyline(drop_points, drop_color, 2.0, true)
 	draw_circle(Vector2(cx - 2.4, 29.5), 1.4, drop_color)
-
-
-func _draw_time_paradox() -> void:
-	# Glowing hourglass sigil with golden temporal caps.
-	var cx := size.x * 0.5
-	var cy := size.y * 0.5
-	var color := PARADOX_HOVER if _hovered else PARADOX_COLOR
-	var top_y := 10.5
-	var bot_y := 35.5
-	var half_w := 10.0
-	draw_line(Vector2(cx - half_w - 1.5, top_y), Vector2(cx + half_w + 1.5, top_y), PARADOX_ACCENT, 2.2, true)
-	draw_line(Vector2(cx - half_w - 1.5, bot_y), Vector2(cx + half_w + 1.5, bot_y), PARADOX_ACCENT, 2.2, true)
-	var upper_bulb := PackedVector2Array([
-		Vector2(cx - half_w, top_y),
-		Vector2(cx + half_w, top_y),
-		Vector2(cx + 2.0, cy),
-		Vector2(cx - 2.0, cy),
-		Vector2(cx - half_w, top_y),
-	])
-	var lower_bulb := PackedVector2Array([
-		Vector2(cx - 2.0, cy),
-		Vector2(cx + 2.0, cy),
-		Vector2(cx + half_w, bot_y),
-		Vector2(cx - half_w, bot_y),
-		Vector2(cx - 2.0, cy),
-	])
-	draw_polyline(upper_bulb, color, 1.8, true)
-	draw_polyline(lower_bulb, color, 1.8, true)
-	draw_colored_polygon(PackedVector2Array([
-		Vector2(cx, cy + 1.5),
-		Vector2(cx + 6.5, bot_y - 2.0),
-		Vector2(cx - 6.5, bot_y - 2.0),
-	]), Color(PARADOX_ACCENT.r, PARADOX_ACCENT.g, PARADOX_ACCENT.b, 0.85))
 
 
 func _draw_gate_debuff() -> void:

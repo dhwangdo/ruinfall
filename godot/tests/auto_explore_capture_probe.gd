@@ -15,9 +15,9 @@ func _initialize() -> void:
 	game.run_state = {"position": Vector2i(2, 0), "map_seed": 7,
 		"map": {"seen": fake_seen, "gold_piles": {Vector2i(30, 0): 100}}}
 	var no_progress := {"steps": 4, "seen_before": 20, "seen_after": 20,
-		"gold_before": 100, "gold_after": 100}
+		"gold_before": 0, "gold_after": 0}
 	var progress := {"steps": 4, "seen_before": 20, "seen_after": 21,
-		"gold_before": 100, "gold_after": 100}
+		"gold_before": 0, "gold_after": 0}
 	var ab := no_progress.duplicate()
 	ab["start"] = Vector2i(1, 0)
 	ab["end"] = Vector2i(2, 0)
@@ -30,7 +30,7 @@ func _initialize() -> void:
 	var advancing_history: Array[Dictionary] = [ab, advancing]
 	game.auto_explore_capture_history = advancing_history
 	assert(not game._auto_explore_capture_has_stall_cycle(), "Seen growth must not capture a stall")
-	game.auto_explore_capture_session = {"start": Vector2i(2, 0), "seen_before": 20, "gold_before": 100}
+	game.auto_explore_capture_session = {"start": Vector2i(2, 0), "seen_before": 20, "gold_before": 0}
 	game.auto_explore_capture_steps = 4
 	game._finish_auto_explore_capture("test")
 	assert(not FileAccess.file_exists(capture_path), "A progressing endpoint sequence must not write a capture")
@@ -39,7 +39,7 @@ func _initialize() -> void:
 	assert(game._auto_explore_capture_has_stall_cycle(), "Repeated no-progress endpoint pairs must capture")
 	var prior_history: Array[Dictionary] = [ab]
 	game.auto_explore_capture_history = prior_history
-	game.auto_explore_capture_session = {"start": Vector2i(1, 0), "seen_before": 20, "gold_before": 100}
+	game.auto_explore_capture_session = {"start": Vector2i(1, 0), "seen_before": 20, "gold_before": 0}
 	game.auto_explore_capture_steps = 4
 	game._finish_auto_explore_capture("test-cycle")
 	assert(FileAccess.file_exists(capture_path), "A repeated no-progress pair must serialize a capture")

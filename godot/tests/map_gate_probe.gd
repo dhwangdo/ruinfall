@@ -11,8 +11,6 @@ func _initialize() -> void:
 	# 1. Verify non-bridge gate placement & full 8-way connectivity with ALL gates closed across 5 seeds x 3 regions.
 	var total_gates := 0
 	var total_enemies := 0
-	var count_2 := 0
-	var count_3 := 0
 	for raw_seed in [101, 2026, 7777, 42424, 98765]:
 		var seed_val: int = int(raw_seed)
 		var map_data := MapRules.create_empty_map(seed_val)
@@ -21,29 +19,26 @@ func _initialize() -> void:
 			MapRules.generate_region(map_data, region, seed_val)
 			var start_y := region * MapRules.REGION_STRIDE
 			var end_y := start_y + MapRules.REGION_HEIGHT - 1
+			var enemy_counts := {}
+			for cell: Vector2i in map_data.enemy_encounters:
+				if cell.y < start_y or cell.y > end_y:
+					continue
+				var encounter := EnemyCatalog.create_encounter(int(map_data.enemy_encounters[cell]))
+				for enemy in encounter.get("enemies", [encounter]):
+					enemy_counts[enemy.name] = int(enemy_counts.get(enemy.name, 0)) + 1
 			var gates_in_region: Dictionary = {}
+			var gate_targets := {}
 			var gates: Dictionary = map_data.get("gates", {})
 			for raw_pos in gates.keys():
 				var gpos: Vector2i = raw_pos
 				if gpos.y >= start_y and gpos.y <= end_y:
 					gates_in_region[gpos] = gates[raw_pos]
-					assert(not map_data.get("gold_piles", {}).has(gpos), "Gold spawned under gate")
 					assert(not map_data.get("enemy_positions", []).has(gpos), "Enemy duplicated on gate")
 					var opts: Array = (gates[raw_pos] as Dictionary).get("options", [])
-					assert(opts.size() == 3, "Gate must have 3 options")
-					var has_cost := false
-					var has_cond := false
-					var seen_kinds := {}
-					for raw_opt in opts:
-						var cat := str((raw_opt as Dictionary).get("category", ""))
-						var kind := str((raw_opt as Dictionary).get("kind", ""))
-						if cat == "cost":
-							has_cost = true
-						elif cat == "condition":
-							has_cond = true
-						assert(not seen_kinds.has(kind), "Duplicate option kind on same gate")
-						seen_kinds[kind] = true
-					assert(has_cost and has_cond, "Gate must include at least 1 cost and 1 condition")
+					assert(opts.size() == 1 and opts[0].kind == "proof_kill_enemy", "Gate must have one kill condition")
+					assert(int(enemy_counts.get(opts[0].enemy_name, 0)) >= opts[0].threshold, "The required enemies must spawn in this region")
+					assert(not gate_targets.has(opts[0].enemy_name), "Gate targets must be unique within a region")
+					gate_targets[opts[0].enemy_name] = true
 			var region_enemies := 0
 			for raw_ep in map_data.get("enemy_positions", []):
 				var ep: Vector2i = raw_ep
@@ -117,11 +112,9 @@ func _initialize() -> void:
 	rng.seed = 42
 	var prep := BattleSetup.prepare_encounter(EnemyCatalog.create_encounter(25, rng), 0, 7)
 	assert(int(prep.encounter.enemies[0].strength) == 7)
-	# Vision shrink stacks 6 -> 3 -> 1 (clamped at 1).
-	assert(GateRules.apply_option(run_state, {"category": "debt", "kind": "debt_vision_shrink", "amount": 3}))
-	assert(maxi(1, MapRules.PLAYER_VISION_RADIUS - int(run_state["gate_vision_penalty"])) == 3)
-	assert(GateRules.apply_option(run_state, {"category": "debt", "kind": "debt_vision_shrink", "amount": 3}))
-	assert(maxi(1, MapRules.PLAYER_VISION_RADIUS - int(run_state["gate_vision_penalty"])) == 1)
+	var debuff_trial := {"category": "trial", "kind": "debt_random_debuff", "amount": 2}
+	assert(GateRules.apply_option(run_state, debuff_trial) and GateRules.apply_option(run_state, debuff_trial))
+	assert(run_state.gate_next_battle_debuffs == 2)
 
 	# 3. Verify reveal_visible with radius 1 reveals only immediate 3x3 neighborhood.
 	var tiny_map := MapRules.create_empty_map(123)
@@ -131,8 +124,8 @@ func _initialize() -> void:
 	MapRules.reveal_visible(tiny_map, Vector2i(103, 23), 1)
 	assert(tiny_map["visible_now"].size() == 9, "Radius 1 on open floor should reveal exact 3x3 = 9 tiles")
 
-	print("PASS: gates=%d enemies=%d (ratio=%.1f%%, 2-opt=%d 3-opt=%d), 100%% connectivity with all gates closed, rules/debts/vision verified" % [
-		total_gates, total_enemies, 100.0 * float(total_gates) / float(total_gates + total_enemies), count_2, count_3
+	print("PASS: gates=%d enemies=%d (ratio=%.1f%%), single reachable kill conditions, 100%% connectivity with all gates closed, rules and vision verified" % [
+		total_gates, total_enemies, 100.0 * float(total_gates) / float(total_gates + total_enemies)
 	])
 	quit(0)
 

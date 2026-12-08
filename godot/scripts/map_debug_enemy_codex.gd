@@ -3,7 +3,6 @@ class_name MapDebugEnemyCodex
 
 const EnemyCatalog = preload("res://scripts/enemy_catalog.gd")
 
-const REGION_ONE_SINGLE_INDEXES := [1, 5, 19, 20, 22, 25]
 const REGION_TWO_SINGLE_INDEXES := [2, 4, 6, 27, 30, 34]
 const REGION_THREE_SINGLE_INDEXES := [11, 13]
 const REGION_ONE_BOSS_INDEX := 14
@@ -13,7 +12,7 @@ const REGION_THREE_BOSS_INDEX := 16
 
 static func get_entries() -> Array[Dictionary]:
 	var entries: Array[Dictionary] = []
-	_append_region(entries, 1, REGION_ONE_SINGLE_INDEXES, [REGION_ONE_BOSS_INDEX], EnemyCatalog.REGION_ONE_PAIR_IDS)
+	_append_region(entries, 1, EnemyCatalog.REGION_ONE_SINGLES, [REGION_ONE_BOSS_INDEX], EnemyCatalog.REGION_ONE_PAIR_IDS)
 	_append_region(entries, 2, REGION_TWO_SINGLE_INDEXES, [REGION_TWO_BOSS_INDEX], range(36, 66))
 	_append_region(entries, 3, REGION_THREE_SINGLE_INDEXES, [REGION_THREE_BOSS_INDEX], [])
 	entries.sort_custom(func(left: Dictionary, right: Dictionary) -> bool:

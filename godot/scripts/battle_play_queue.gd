@@ -11,6 +11,19 @@ var waiting_for_advance := false
 var observed_confusion_sequence := 0
 
 
+func reset() -> void:
+	entries.clear()
+	busy = false
+	executing_id = -1
+	session = -1
+	turn = -1
+	waiting_for_advance = false
+	observed_confusion_sequence = 0
+	if is_instance_valid(view):
+		view.queue_free()
+	view = null
+
+
 func contains(card_id: int) -> bool:
 	if executing_id == card_id:
 		return true
@@ -106,7 +119,10 @@ func _run_next(game) -> void:
 	executing_id = card_id
 	if game.CardUse.requires_target(card):
 		game.battle_state = game.BattleRules.select_enemy_target(game.battle_state, int(entry["target"]))
+	var action_session: int = game.battle_session_generation
 	await game._execute_card_play(card_id, entry["origin"])
+	if action_session != game.battle_session_generation:
+		return
 	executing_id = -1
 	busy = false
 	_retire(card_id)

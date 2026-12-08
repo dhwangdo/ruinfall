@@ -699,11 +699,7 @@ static func _on_owned_deck_card_gui_input(event: InputEvent, host: Node, deck_id
 		host.get_viewport().set_input_as_handled()
 	elif not host.extraction_ticket_mode and click.button_index == MOUSE_BUTTON_RIGHT \
 			and DeckStorageService.can_remove_deck_card(host, card, can_change_deck, deck_id):
-		# Browser context-menu removal chooses a destination explicitly.
-		if DeckStorageService.is_rare_slot_card(card) or not can_change_deck or DeckStorageService.inventory_space_available(host) <= 0:
-			DeckStorageService.move_deck_card_to_floor(host, card_id, deck_id)
-		else:
-			DeckStorageService.move_deck_card_to_inventory(host, card_id, deck_id)
+		DeckStorageService.move_deck_card_to_floor(host, card_id, deck_id)
 		host.get_viewport().set_input_as_handled()
 
 

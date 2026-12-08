@@ -41,7 +41,7 @@ static func create_sticker_test_deck(first_id: int) -> Dictionary:
 	var next_card_id := first_id
 	var available_blueprints := _all_card_blueprints()
 	var cards: Array[Dictionary] = []
-	for sticker_id in CardStickers.STICKER_IDS:
+	for sticker_id in CardStickers.SPAWN_STICKER_IDS:
 		var blueprint_index := -1
 		for index in range(available_blueprints.size()):
 			var candidate: Dictionary = available_blueprints[index].duplicate(true)

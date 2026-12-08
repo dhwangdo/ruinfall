@@ -4,7 +4,10 @@ class_name PortMapGenerationRules
 const UINT32_MASK := 0xffffffff
 const UINT32_SCALE := 4294967296.0
 const CARDINAL_DIRECTIONS := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
-const TIME_ROOM_GATE_ENABLED := false
+const TIME_ROOM_GATE_CHANCE := 0.05
+const GATEWAY_RADIUS := 3
+const GATEWAY_CHASM_WIDTH := 8
+const GATEWAY_RESERVATION_PADDING := GATEWAY_CHASM_WIDTH + 1
 
 
 static func _u32(value: int) -> int:
@@ -53,11 +56,26 @@ static func safe_area_center(seed_value: int, region_index: int, width: int, reg
 	var region_point := Vector2i(region_index, 0)
 	var left_side := seeded_roll(region_point, seed_value, 8201) < 0.5
 	var min_x := 16 if left_side else 163
-	var max_x := 53 if left_side else width - 3
+	var max_x := 53 if left_side else width - GATEWAY_RADIUS - GATEWAY_RESERVATION_PADDING - 1
 	var center_x := min_x + floori(seeded_roll(region_point, seed_value, 8202) * (max_x - min_x + 1))
 	var base_y := floori(float(region_height) / 2.0)
 	var center_y := base_y + floori(seeded_roll(region_point, seed_value, 8203) * 5.0) - 2
 	return Vector2i(center_x, center_y)
+
+
+static func gateway_half_width(row_offset: int, padding: int) -> int:
+	return GATEWAY_RADIUS + padding - maxi(0, absi(row_offset) - padding)
+
+
+static func make_blocked_safe_area(width: int, height: int, center: Vector2i) -> PackedByteArray:
+	var blocked := PackedByteArray()
+	blocked.resize(width * height)
+	var radius := GATEWAY_RADIUS + GATEWAY_RESERVATION_PADDING
+	for y in range(maxi(0, center.y - radius), mini(height, center.y + radius + 1)):
+		var half_width := gateway_half_width(y - center.y, GATEWAY_RESERVATION_PADDING)
+		for x in range(maxi(0, center.x - half_width), mini(width, center.x + half_width + 1)):
+			blocked[y * width + x] = 1
+	return blocked
 
 
 static func roll_region_location_counts(seed_value: int, region_index: int) -> Dictionary:
@@ -66,9 +84,8 @@ static func roll_region_location_counts(seed_value: int, region_index: int) -> D
 	# Reserve two draws to preserve existing seeded location counts.
 	next_random(rng)
 	next_random(rng)
-	# Preserve RNG draw order while fixing region portal count to 4.
+	# Preserve the draw order for seeded location counts.
 	next_random(rng)
-	var portal := 4
 	next_random(rng)
 	next_random(rng)
 	next_random(rng)
@@ -76,26 +93,14 @@ static func roll_region_location_counts(seed_value: int, region_index: int) -> D
 		next_random(rng)
 	return {
 		"floorDeckSpawn": floor_decks,
-		"portal": portal,
 		"stickerAltar": 1,
 		"tinkerer": 1,
 		"cardTransmuter": 1,
 		"wayfinder": 3,
 		"demolitionSite": 3,
 		"leapOfFaith": 2,
-		"timeRoomGate": (1 if region_index < 5 else 0) if TIME_ROOM_GATE_ENABLED else 0,
+		"timeRoomGate": int(region_index < 5 and seeded_roll(Vector2i(region_index, 0), seed_value, 84619) < TIME_ROOM_GATE_CHANCE),
 	}
-
-
-static func make_blocked_safe_area(width: int, height: int, center: Vector2i) -> PackedByteArray:
-	var blocked := PackedByteArray()
-	blocked.resize(width * height)
-	blocked.fill(0)
-	for y in range(center.y - 2, center.y + 3):
-		for x in range(center.x - 16, center.x + 3):
-			if x >= 0 and x < width and y >= 0 and y < height:
-				blocked[y * width + x] = 1
-	return blocked
 
 
 static func _append_unique_int(values: Array[int], value: int) -> void:
@@ -103,9 +108,10 @@ static func _append_unique_int(values: Array[int], value: int) -> void:
 		values.append(value)
 
 
-static func place_region_portals(seed_value: int, region_index: int, width: int, height: int, blocked: PackedByteArray, count: int) -> Array[Vector2i]:
+static func place_region_floor_anchors(seed_value: int, region_index: int, width: int, height: int, blocked: PackedByteArray) -> Array[Vector2i]:
 	var rng := create_rng(seed_value ^ _imul(region_index + 1, 0x217ad5))
-	var portals: Array[Vector2i] = []
+	var anchors: Array[Vector2i] = []
+	var count := 4
 	for band in range(count):
 		var x := floori((float(band) + 0.2 + next_random(rng) * 0.6) * width / count)
 		var rows: Array[int] = []
@@ -115,7 +121,7 @@ static func place_region_portals(seed_value: int, region_index: int, width: int,
 		var separated: Array[int] = []
 		for y in rows:
 			var is_separated := true
-			for previous in portals:
+			for previous in anchors:
 				if previous.distance_squared_to(Vector2i(x, y)) < 64:
 					is_separated = false
 					break
@@ -124,8 +130,8 @@ static func place_region_portals(seed_value: int, region_index: int, width: int,
 		if not separated.is_empty():
 			rows = separated
 		if rows.is_empty():
-			assert(false, "No free floor for a required portal")
-			return portals
+			assert(false, "No free floor for a required layout anchor")
+			return anchors
 		var total_weight := 0.0
 		for y in rows:
 			total_weight += float((y + 1) * (y + 1))
@@ -136,8 +142,8 @@ static func place_region_portals(seed_value: int, region_index: int, width: int,
 			if cursor < 0.0:
 				chosen_y = y
 				break
-		portals.append(Vector2i(x, chosen_y))
-	return portals
+		anchors.append(Vector2i(x, chosen_y))
+	return anchors
 
 
 static func place_region_locations(map_data: Dictionary, counts: Dictionary, seed_value: int, region_index: int, width: int, height: int, start_y: int, safe_center: Vector2i, main_floor: PackedByteArray) -> Dictionary:
@@ -266,7 +272,7 @@ static func generate_floor(
 	width: int,
 	height: int,
 	start: Vector2i,
-	portals: Array[Vector2i],
+	anchors: Array[Vector2i],
 	blocked: PackedByteArray,
 	budget: RefCounted = null) -> Dictionary:
 	var size := width * height
@@ -284,20 +290,20 @@ static func generate_floor(
 	var nodes: Array[Dictionary] = []
 	var room_candidates: Array[Dictionary] = []
 	var required: Array[int] = []
-	for boundary_index in range(portals.size() + 1):
+	for boundary_index in range(anchors.size() + 1):
 		if budget != null and budget.should_yield():
 			await budget.next_frame()
 			if budget.cancelled:
 				return {}
-		var point: Vector2i = start if boundary_index == 0 else portals[boundary_index - 1]
+		var point: Vector2i = start if boundary_index == 0 else anchors[boundary_index - 1]
 		var point_index := point.y * width + point.x
 		floor_cells[point_index] = 1
 		_append_unique_int(required, point_index)
 		var center := Vector2i(clampi(point.x, 1, width - 2), clampi(point.y, 1, height - 2))
-		var portal := boundary_index > 0
+		var is_anchor := boundary_index > 0
 		_add_layout_node(
 			nodes, room_candidates, floor_cells, forbidden, random, width, height,
-			center.x, center.y, 2.4 if portal else 2.0, 1.5 if portal else 1.4
+			center.x, center.y, 2.4 if is_anchor else 2.0, 1.5 if is_anchor else 1.4
 		)
 
 	var target := maxi(nodes.size(), floori(float(size) / 108.0))
@@ -497,6 +503,14 @@ static func generate_floor(
 			var direction: Vector2i = CARDINAL_DIRECTIONS[floori(next_random(pocket_random) * CARDINAL_DIRECTIONS.size())]
 			x += direction.x
 			y += direction.y
+	var opened := (await open_diagonal_wall_corners(floor_cells, forbidden, width, height, budget))
+	if budget != null and budget.cancelled:
+		return {}
+	if not opened.is_empty():
+		floor_count += opened.size()
+		main = (await _flood_floor(floor_cells, width, height, start.y * width + start.x, budget))
+		if budget != null and budget.cancelled:
+			return {}
 	for index in range(size):
 		if budget != null and budget.should_yield():
 			await budget.next_frame()
@@ -775,6 +789,37 @@ static func _spatial_noise(x: int, y: int, scale: float, seed_value: int) -> flo
 	var a := _grid_noise(ix, iy, seed_value) * (1.0 - tx) + _grid_noise(ix + 1, iy, seed_value) * tx
 	var b := _grid_noise(ix, iy + 1, seed_value) * (1.0 - tx) + _grid_noise(ix + 1, iy + 1, seed_value) * tx
 	return a * (1.0 - ty) + b * ty
+
+
+static func open_diagonal_wall_corners(open_cells: PackedByteArray, blocked: PackedByteArray,
+		width: int, height: int, budget: RefCounted = null) -> PackedInt32Array:
+	var opened := PackedInt32Array()
+	var revisit := true
+	while revisit:
+		revisit = false
+		for y in range(height - 1):
+			if budget != null and budget.should_yield():
+				await budget.next_frame()
+				if budget.cancelled:
+					return opened
+			for x in range(width - 1):
+				var top_left := y * width + x
+				if open_cells[top_left] != open_cells[top_left + width + 1] \
+						or open_cells[top_left + 1] != open_cells[top_left + width] \
+						or open_cells[top_left] == open_cells[top_left + 1]:
+					continue
+				var left_is_open := open_cells[top_left] != 0
+				# Opening the lower corner leaves an open edge in the preceding square.
+				var wall := top_left + width + (0 if left_is_open else 1)
+				if blocked[wall]:
+					wall = top_left + (1 if left_is_open else 0)
+					if blocked[wall]:
+						continue
+					# The upper corner can affect a row we already scanned.
+					revisit = true
+				open_cells[wall] = 1
+				opened.append(wall)
+	return opened
 
 
 static func _flood_floor(floor_cells: PackedByteArray, width: int, height: int, start: int, budget: RefCounted = null) -> Dictionary:

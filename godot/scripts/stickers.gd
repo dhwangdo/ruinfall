@@ -13,8 +13,13 @@ const STICKERS := {
 	"hook": {"name": "갈고리 스티커", "description": "이 카드를 뽑을 때 같은 파일의 다음 카드도 1장 가져옵니다.", "cell": Vector2i(2, 1)},
 	"parachute": {"name": "낙하산 스티커", "description": "사용 후 빈 파일이 있으면 버려지지 않고 대신 빈 파일로 이동합니다.", "cell": Vector2i(3, 1)},
 	"comet": {"name": "혜성 스티커", "description": "전투 시작 시 이 카드를 손패로 가져옵니다.", "cell": Vector2i(4, 1)},
+	"bulb": {"name": "전구 스티커", "description": "이 카드 사용 시 광채 1장을 가져옵니다.", "texture": preload("res://assets/stickers/bulb.png")},
+	"die": {"name": "주사위 스티커", "description": "이 카드 사용 시 눈이 15인 주사위 1개를 얻습니다.", "texture": preload("res://assets/stickers/die.png")},
+	"sapphire": {"name": "사파이어 스티커", "description": "이 카드 사용 시 무작위 적에게 약화 1을 부여합니다.", "texture": preload("res://assets/stickers/sapphire.png")},
+	"ruby": {"name": "루비 스티커", "description": "이 카드 사용 시 무작위 적에게 취약 1을 부여합니다.", "texture": preload("res://assets/stickers/ruby.png")},
 }
-const STICKER_IDS := ["moonstone", "clockwork", "bookmark", "kite", "anchor", "glowDinosaur", "bluebird", "hook", "parachute", "comet"]
+const SPAWN_STICKER_IDS := ["moonstone", "clockwork", "bookmark", "kite", "glowDinosaur", "bluebird",
+	"hook", "parachute", "comet", "bulb", "die", "sapphire", "ruby"]
 const STICKER_ATLAS_PATH := "res://assets/sticker-atlas.png"
 
 
@@ -65,32 +70,52 @@ static func with_card_stickers(card: Dictionary, sticker_ids: Array[String]) -> 
 	return next
 
 
+static func sticker_capacity(card: Dictionary) -> int:
+	return 3 if str(card.get("effect", "")) == "diy" else 1
+
+
+static func can_attach_sticker(card: Dictionary, sticker_id: String) -> bool:
+	if not STICKERS.has(sticker_id) or has_sticker(card, sticker_id):
+		return false
+	var playable := CardUse.is_playable(card)
+	match sticker_id:
+		"moonstone", "clockwork":
+			return card.has("cost") and playable
+		"bookmark":
+			return not bool(card.get("retain", false))
+		"parachute":
+			return playable and not (card.get("exhaust", false) or card.get("rule", false) or card.get("token", false))
+		"bulb", "die", "sapphire", "ruby":
+			return playable
+	return true
+
+
+static func preview_sticker_attachment(card: Dictionary, sticker_id: String) -> Dictionary:
+	if not can_attach_sticker(card, sticker_id):
+		return {}
+	var stickers := card_sticker_ids(card)
+	var capacity := sticker_capacity(card)
+	if stickers.size() >= capacity:
+		stickers = stickers.slice(stickers.size() - capacity + 1)
+	stickers.append(sticker_id)
+	return with_card_stickers(card, stickers)
+
+
 static func compatible_stickers(card: Dictionary) -> Array[String]:
-	var existing := card_sticker_ids(card)
-	var maximum := 3 if str(card.get("effect", "")) == "diy" else 1
-	var unplayable_effect := not CardUse.is_playable(card)
-	if existing.size() >= maximum:
+	if card_sticker_ids(card).size() >= sticker_capacity(card):
 		return []
 	var compatible: Array[String] = []
-	for sticker_id in STICKER_IDS:
-		if existing.has(sticker_id):
-			continue
-		if ["moonstone", "clockwork"].has(sticker_id):
-			if not card.has("cost") or unplayable_effect:
-				continue
-		if sticker_id == "bookmark" and bool(card.get("retain", false)):
-			continue
-		if sticker_id == "parachute" and (
-			bool(card.get("exhaust", false)) or bool(card.get("rule", false))
-			or bool(card.get("token", false)) or unplayable_effect
-		):
-			continue
-		compatible.append(sticker_id)
+	for sticker_id in SPAWN_STICKER_IDS:
+		if can_attach_sticker(card, sticker_id):
+			compatible.append(sticker_id)
 	return compatible
 
 
 static func with_random_sticker(card: Dictionary, chance: float, random: RandomNumberGenerator) -> Dictionary:
-	if not card_sticker_ids(card).is_empty() or random.randf() >= chance:
+	if not card_sticker_ids(card).is_empty():
+		return card
+	var roll := random.randf()
+	if chance < 1.0 and roll >= chance:
 		return card
 	var choices := compatible_stickers(card)
 	if choices.is_empty():
@@ -167,10 +192,12 @@ static func place_starting_stickers(piles: Array, random: RandomNumberGenerator,
 	return {"piles": next_piles, "hand": starting_hand}
 
 
-static func sticker_icon(sticker_id: String) -> AtlasTexture:
+static func sticker_icon(sticker_id: String) -> Texture2D:
 	if not STICKERS.has(sticker_id):
 		return null
 	var info: Dictionary = STICKERS[sticker_id]
+	if info.has("texture"):
+		return info["texture"]
 	var cell: Vector2i = info["cell"]
 	var atlas: Texture2D = load(STICKER_ATLAS_PATH)
 	var cell_size := Vector2(float(atlas.get_width()) / 5.0, float(atlas.get_height()) / 2.0)

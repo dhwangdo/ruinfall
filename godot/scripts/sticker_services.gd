@@ -5,23 +5,28 @@ const CardCatalog = preload("res://scripts/card_catalog.gd")
 const CardSampling = preload("res://scripts/deck_card_sampling.gd")
 const CardStickers = preload("res://scripts/stickers.gd")
 const MapGenerationRules = preload("res://scripts/map_generation_rules.gd")
+const RunEconomy = preload("res://scripts/run_economy.gd")
 const MAX_SAFE_SERVICE_PRICE := 9007199254740991
-const DEMOLITION_PRICE := 100
+const DEMOLITION_PRICE := 150
 const STICKER_PRICES := {
 	"moonstone": 200, "comet": 200, "clockwork": 100, "bookmark": 100,
 	"kite": 100, "bluebird": 100, "hook": 200,
-	"parachute": 200, "anchor": 40, "glowDinosaur": 40,
+	"parachute": 200, "glowDinosaur": 40,
+	"bulb": 100, "die": 100, "sapphire": 100, "ruby": 100,
 }
 
 
 static func tinkerer_sticker_at(position: Vector2i, map_seed: int) -> String:
 	var browser_position := Vector2i(position.x - 106, position.y)
 	var roll := MapGenerationRules.seeded_roll(browser_position, map_seed, 81402)
-	var index := mini(CardStickers.STICKER_IDS.size() - 1, floori(roll * CardStickers.STICKER_IDS.size()))
-	return CardStickers.STICKER_IDS[index]
+	var pool := CardStickers.SPAWN_STICKER_IDS
+	var index := mini(pool.size() - 1, floori(roll * pool.size()))
+	return pool[index]
 
 
 static func service_price(kind: String, uses: int, sticker_id: String = "") -> int:
+	if not RunEconomy.GOLD_ENABLED:
+		return 0
 	if kind == "demolitionSite":
 		return DEMOLITION_PRICE
 	var base_price := 40
@@ -39,18 +44,28 @@ static func transmuter_candidates(card: Dictionary) -> Array[Dictionary]:
 	var candidates: Array[Dictionary] = []
 	if bool(card.get("edition_bound", false)):
 		return candidates
-	for pool in [CardCatalog.BASIC_CARDS, CardCatalog.SPECIAL_CARDS,
-		CardCatalog.RARE_CARDS, CardCatalog.LEGENDARY_CARDS]:
+	var rarity := str(card.get("rarity", ""))
+	var permanent := rarity == "permanent"
+	var source_tier := int(card.get("tier", 0))
+	var closest_tier_distance := 3
+	var pools := [CardCatalog.PERMANENT_CARDS] if permanent else [
+		CardCatalog.BASIC_CARDS, CardCatalog.SPECIAL_CARDS, CardCatalog.RARE_CARDS, CardCatalog.LEGENDARY_CARDS]
+	var has_stickers := not CardStickers.card_sticker_ids(card).is_empty()
+	for pool in pools:
 		for blueprint in pool:
-			if str(blueprint.get("rarity", "")) != str(card.get("rarity", "")):
+			if not permanent and str(blueprint.get("rarity", "")) != rarity:
 				continue
 			if str(blueprint.get("name", "")) == str(card.get("name", "")):
 				continue
-			if not CardStickers.card_sticker_ids(card).is_empty():
-				var candidate: Dictionary = blueprint.duplicate(true)
-				candidate["id"] = int(card.get("id", -1))
-				if _transmuter_sticker_choices(card, candidate).is_empty():
+			if has_stickers and _transmuter_sticker_choices(card, blueprint.duplicate(true)).is_empty():
+				continue
+			if permanent and source_tier in [1, 2, 3]:
+				var tier_distance := absi(int(blueprint["tier"]) - source_tier)
+				if tier_distance > closest_tier_distance:
 					continue
+				if tier_distance < closest_tier_distance:
+					candidates.clear()
+					closest_tier_distance = tier_distance
 			candidates.append(blueprint)
 	return candidates
 
@@ -67,8 +82,9 @@ static func create_transmuter_preview(card: Dictionary, random: RandomNumberGene
 	if alternate_candidates.is_empty():
 		alternate_candidates = candidates
 	var blueprint: Dictionary = alternate_candidates[CardSampling.weighted_card_index(alternate_candidates, random)]
-	var after: Dictionary = blueprint.duplicate(true)
-	after["id"] = int(card.get("id", -1))
+	var card_id := int(card.get("id", -1))
+	var after := CardCatalog._make_permanent_card(blueprint, card_id) if card.get("rarity") == "permanent" \
+		else CardCatalog._make_card(blueprint, card_id)
 	after["revealed"] = bool(card.get("revealed", false))
 	var old_stickers := CardStickers.card_sticker_ids(card)
 	if not old_stickers.is_empty():
@@ -126,7 +142,6 @@ static func resolve(
 	if primary.is_empty():
 		return {"ok": false, "message": "카드를 다시 선택하세요."}
 
-	var sticker_ids := CardStickers.card_sticker_ids(primary)
 	var after: Dictionary = {}
 	var before: Dictionary = primary
 	var destroyed_id := -1
@@ -145,23 +160,17 @@ static func resolve(
 			donor = secondary
 			target = primary
 			donor_id = secondary_card_id
-		sticker_ids = CardStickers.card_sticker_ids(donor)
-		attached_sticker = sticker_ids[0]
+		attached_sticker = CardStickers.card_sticker_ids(donor)[0]
 		before = target
-		var target_stickers := CardStickers.card_sticker_ids(target)
-		target_stickers.append(attached_sticker)
-		after = CardStickers.with_card_stickers(target, target_stickers)
+		after = CardStickers.preview_sticker_attachment(target, attached_sticker)
 		destroyed_id = donor_id
 	elif kind == "tinkerer":
 		if fixed_sticker.is_empty():
 			return {"ok": false, "message": "이 땜장이의 스티커를 찾지 못했습니다."}
-		if not CardStickers.card_sticker_ids(primary).is_empty():
-			return {"ok": false, "message": "이미 스티커가 있는 카드에는 사용할 수 없습니다."}
-		if not CardStickers.compatible_stickers(primary).has(fixed_sticker):
+		after = CardStickers.preview_sticker_attachment(primary, fixed_sticker)
+		if after.is_empty():
 			return {"ok": false, "message": "이 카드에는 해당 스티커를 붙일 수 없습니다."}
 		attached_sticker = fixed_sticker
-		sticker_ids.append(fixed_sticker)
-		after = CardStickers.with_card_stickers(primary, sticker_ids)
 	else:
 		if transmuter_candidates(primary).is_empty():
 			return {"ok": false, "message": "같은 희귀도의 다른 카드가 없습니다."}
@@ -199,7 +208,7 @@ static func _altar_transfer_problem(donor: Dictionary, target: Dictionary) -> St
 		return "스티커가 여러 개인 카드는 제물로 낼 수 없습니다."
 	if CardStickers.card_sticker_ids(target).has(donor_stickers[0]):
 		return "같은 스티커는 중복해서 붙일 수 없습니다."
-	if not CardStickers.compatible_stickers(target).has(donor_stickers[0]):
+	if not CardStickers.can_attach_sticker(target, donor_stickers[0]):
 		return "이 카드에는 해당 스티커를 붙일 수 없습니다."
 	return ""
 

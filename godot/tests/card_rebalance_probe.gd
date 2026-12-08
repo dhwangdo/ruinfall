@@ -8,6 +8,10 @@ const Enemies = preload("res://scripts/enemy_catalog.gd")
 const Codex = preload("res://scripts/map_debug_enemy_codex.gd")
 const Text = preload("res://scripts/card_description_text.gd")
 const Formatter = preload("res://scripts/card_description_formatter.gd")
+const RunSave = preload("res://scripts/run_save.gd")
+const Stickers = preload("res://scripts/stickers.gd")
+const StickerArt = preload("res://scripts/sticker_art_draw.gd")
+const StickerWidget = preload("res://scripts/sticker_art.gd")
 
 var next_id := 100
 
@@ -39,11 +43,99 @@ func play(before: Dictionary, effect: String) -> Dictionary:
 	return Rules.play_card(before, value.id)
 
 
+func _check_play_stickers() -> void:
+	var before := state()
+	before.enemies[0].hp = 1
+	before.next_card_echo_triggers = 2
+	var strike := Stickers.with_card_stickers(card("strike"), ["bulb", "die", "sapphire"])
+	before.hand.append(strike)
+	var after := Rules.play_card(before, strike.id)
+	assert(after.hand.size() == 1 and after.hand[0].effect == "radiance")
+	assert(after.dice == [15])
+	assert(after.enemies[0].hp == 0 and after.enemies[0].weak == 0)
+	assert(after.enemies[1].weak == 1 and after.enemy_weak == 1)
+	var defend := Stickers.with_card_stickers(card("defend"), ["ruby"])
+	after.hand.append(defend)
+	after = Rules.play_card(after, defend.id)
+	assert(after.enemies[0].vulnerable == 0 and after.enemies[1].vulnerable == 1 and after.enemy_vulnerable == 1)
+	assert("anchor" not in Stickers.SPAWN_STICKER_IDS and Stickers.STICKERS.has("anchor"))
+	var random := RandomNumberGenerator.new()
+	random.seed = 309
+	var found := {}
+	var clean_card := card("strike")
+	for _draw in range(128):
+		var ids := Stickers.card_sticker_ids(Stickers.with_random_sticker(clean_card, 1.0, random))
+		found[ids[0]] = true
+	assert(not found.has("anchor"))
+	for sticker_id in ["bulb", "die", "sapphire", "ruby"]:
+		assert(found.has(sticker_id))
+		assert(Stickers.sticker_icon(sticker_id).get_size() == Vector2(320, 320))
+		assert(StickerArt.atlas_cell_rect(sticker_id).size == Vector2(320, 320))
+		assert(StickerArt.linear_sticker_texture(sticker_id) != null)
+		var widget := StickerWidget.new()
+		widget.configure(sticker_id, 25.0)
+		assert(widget.get_child_count() == 1 and widget.get_child(0).texture == Stickers.sticker_icon(sticker_id))
+		widget.free()
+
+
+func _check_special_defense() -> void:
+	var base_values := {"무리한 방어": 9, "과감한 회피": 13, "철의 노래": 5, "재주넘기": 7,
+		"얼음 방패": 7, "약점 보완": 6, "황동 주사위": 7, "안전책": 5, "위압": 7,
+		"백스텝": 5, "수호": 10, "철벽": 24}
+	for blueprint in Catalog.SPECIAL_CARDS:
+		var name := str(blueprint.name)
+		if not base_values.has(name):
+			continue
+		var base_block: int = base_values[name]
+		var defense_card := blueprint.duplicate(true)
+		defense_card.id = 8000
+		var before := state()
+		before.agility = 3
+		before.hand = [defense_card]
+		for _discard in range(int(defense_card.get("discard_cost", 0))):
+			before.hand.append(card("strike"))
+		assert(Formatter.format(defense_card).contains("방어를 %d 얻습니다." % base_block), name)
+		assert(Formatter.format(defense_card, before, true).contains("방어를 %d 얻습니다." % (base_block + 3)), name)
+		assert(Rules.play_card(before, defense_card.id).player_block == base_block + 3, name)
+		if name not in ["백스텝", "수호", "철벽"]:
+			var saved_card := defense_card.duplicate(true)
+			saved_card.value = base_block + 1
+			saved_card.erase("bonus_block")
+			RunSave._update_saved_cards({"deck": [saved_card]})
+			assert(saved_card.value == base_block and saved_card.get("bonus_block", 0) == defense_card.get("bonus_block", 0), name)
+
+
 func _initialize() -> void:
+	_check_play_stickers()
+	_check_special_defense()
+	var old_quill := {"effect": "sulfur_quill", "rarity": "permanent",
+		"description": "이번 턴에 카드를 {discard}버릴 때마다 모든 적에게 {damage}피해를 25 줍니다."}
+	assert(Formatter.format(old_quill) == "이번 턴에 카드를 버릴 때마다 모든 적에게 피해를 25 줍니다.\n영구 소멸.")
 	var before := state()
 	var after := play(before, "scale_armor")
-	assert(after.energy == 97 and after.player_block == 8)
-	assert(after.enemies[0].weak == 1 and after.enemies[1].weak == 0)
+	assert(after.energy == 97 and after.player_block == 7)
+	assert(after.enemies[0].weak == 2 and after.enemies[1].weak == 0)
+	assert(Formatter.format(card("scale_armor")).contains("약화를 2 부여합니다."))
+
+	before = Rules.select_enemy_target(state(), 1)
+	after = play(before, "knee_strike")
+	assert(after.enemies[0].weak == 0 and after.enemies[1].weak == 2 and after.enemies[1].hp == 988)
+	assert(Formatter.format(card("knee_strike")).contains("약화를 2 부여합니다."))
+
+	var sand := card("sand_toss")
+	assert(not Rules.CardUse.requires_target(sand))
+	assert(Formatter.format(sand) == "버리기 1.\n모든 적에게 약화를 1 부여합니다.")
+	sand.use_mode = "targeted"
+	assert(not Rules.CardUse.requires_target(sand))
+	before = state()
+	before.enemies.append({"hp": 0, "weak": 0})
+	var discarded := card("strike")
+	before.hand = [sand, discarded, card("defend")]
+	after = Rules.play_card(before, sand.id)
+	assert(after.pending_discard_count == 1 and after.enemies[0].weak == 0 and after.enemies[1].weak == 0)
+	after = Rules.discard_hand_card_for_pending_play(after, discarded.id)
+	assert(after.enemies[0].weak == 1 and after.enemies[1].weak == 1 and after.enemies[2].weak == 0)
+	assert(after.energy == 99 and after.hand.size() == 1 and after.discard.size() == 2)
 
 	# Odin is now a non-attack all-enemy debuff; strength/agility must not add damage/block.
 	before = state()
@@ -60,21 +152,24 @@ func _initialize() -> void:
 		before = state()
 		var song := card("iron_song")
 		before.hand = [song]
-		before.piles = [[card("combat_manual")]]
 		if forged:
+			before.piles = [[card("combat_manual")]]
 			before = Rules.move_hand_card_to_file(before, song.id, 0)
 			song = before.piles[0].pop_back()
 			assert(song.forged)
 			before.hand = [song]
+			before.piles.clear()
 		var preview_state := before.duplicate(true)
 		preview_state.agility = 3
-		assert(Formatter.format(song, preview_state, true).contains("방어를 9"))
+		assert(Formatter.format(song, preview_state, true).contains("방어를 8"))
 		after = Rules.play_card(before, song.id)
-		assert(after.player_block == 6)
+		assert(after.player_block == 5)
+		after.agility = 2 if forged else 0
 		after = Rules.end_turn(after)
-		assert(after.player_block == 6)
+		assert(after.player_block == (7 if forged else 5))
+		after.agility = 3
 		after = Rules.end_turn(after)
-		assert(after.player_block == (6 if forged else 0))
+		assert(after.player_block == (8 if forged else 0))
 		after = Rules.end_turn(after)
 		assert(after.player_block == 0)
 
@@ -138,6 +233,12 @@ func _initialize() -> void:
 	after = play(state(), "suppression")
 	assert(after.enemies[0].hp == 988 and after.player_block == 12)
 	before = state()
+	before.enemies[0].hp = 4
+	before.enemies[0].physical_block = 6
+	before.agility = 2
+	after = play(before, "suppression")
+	assert(after.enemies[0].hp == 0 and after.player_block == 6)
+	before = state()
 	var dodge := card("defend")
 	dodge.value = 0
 	before.hand = [dodge, card("strike"), card("strike")]
@@ -149,7 +250,7 @@ func _initialize() -> void:
 	before.energy = 0
 	before.hand = [bold_evade, card("strike"), card("strike")]
 	after = Rules.play_card(before, 9000)
-	assert(after.energy == 0 and after.player_block == 15 and after.hand.is_empty())
+	assert(after.energy == 0 and after.player_block == 13 and after.hand.is_empty())
 
 	assert(Catalog.LEGENDARY_CARDS.size() == 2 and Catalog.LEGENDARY_CARDS[0].effect == "leo")
 	for pool in [Catalog.SPECIAL_CARDS, Catalog.RARE_CARDS]:

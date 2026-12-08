@@ -2,6 +2,7 @@ extends RefCounted
 class_name PortVoidTileArt
 
 const TILE_PX := 32
+const BOSS_TILE_COLOR := Color("#713ca7")
 const ATLAS_PAD := 1
 const ATLAS_STRIDE := TILE_PX + ATLAS_PAD * 2 # 34px padded slot -> 1px clamped border eliminates UV bleed
 const ATLAS_COLS := 30 # 30 * 34 = 1020 <= 1024px width
@@ -369,6 +370,8 @@ static func get_special_atlas_rect(region_index: int, kind: String, position: Ve
 		var kind_id := 0
 		if kind == "enemy_tile":
 			kind_id = 3
+		elif kind == "boss_tile":
+			kind_id = 5
 		else:
 			kind_id = 4
 		slot_key = 0x50000 | kind_id
@@ -1219,11 +1222,12 @@ static func _build_special_tile_image(pal_idx: int, kind: String) -> Image:
 		return _build_choice_altar_image(pal_idx, 0, 0)
 	elif kind == "safe_area":
 		return _build_safe_area_image(pal_idx, 0, 0)
-	elif kind == "enemy_tile":
-		var base := Color("#962d26")
-		var rim := Color("#471210")
-		var hi := Color("#b5433b")
-		var wear := Color("#78211c")
+	elif kind == "enemy_tile" or kind == "boss_tile":
+		var boss := kind == "boss_tile"
+		var base := BOSS_TILE_COLOR if boss else Color("#962d26")
+		var rim := Color("#32174e") if boss else Color("#471210")
+		var hi := Color("#9a65cf") if boss else Color("#b5433b")
+		var wear := Color("#542880") if boss else Color("#78211c")
 		img.fill(base)
 		for i in range(TILE_PX - 1):
 			img.set_pixel(i, 0, hi)

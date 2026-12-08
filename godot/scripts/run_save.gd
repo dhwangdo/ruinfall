@@ -2,10 +2,11 @@ extends RefCounted
 class_name PortRunSave
 
 const MapRules = preload("res://scripts/map_rules.gd")
+const MapGateRules = preload("res://scripts/map_gate_rules.gd")
 const PlayerTileArt = preload("res://scripts/player_tile_art.gd")
 const CardCatalog = preload("res://scripts/card_catalog.gd")
 const CardStickers = preload("res://scripts/stickers.gd")
-const PLAYER_MAX_HP := 50
+const PLAYER_MAX_HP := 70
 
 
 static func read_saved_run(save_path: String) -> Dictionary:
@@ -24,6 +25,11 @@ static func read_saved_run(save_path: String) -> Dictionary:
 
 static func normalize_loaded_run(run_state: Dictionary, random_player_name: Callable) -> void:
 	run_state.erase("rare_card_drop_chance") # Retired ordinary battle drop setting.
+	_restore_legacy_time_room_encounters(run_state)
+	for map_key in ["map", "overworld_map", "time_room_map"]:
+		var map_data = run_state.get(map_key)
+		if map_data is Dictionary:
+			MapGateRules.normalize_closed_gate_costs(map_data)
 	run_state["max_hp"] = PLAYER_MAX_HP
 	run_state["player_hp"] = clampi(int(run_state.get("player_hp", PLAYER_MAX_HP)), 0, PLAYER_MAX_HP)
 	if not run_state.has("player_name") or str(run_state.get("player_name", "")).strip_edges().is_empty():
@@ -82,6 +88,34 @@ static func normalize_loaded_run(run_state: Dictionary, random_player_name: Call
 	MapRules.ensure_enemy_states(run_state["map"], run_state.get("defeated_enemies", []))
 	var vision_radius := maxi(1, MapRules.PLAYER_VISION_RADIUS - int(run_state.get("gate_vision_penalty", 0)))
 	MapRules.reveal_visible(run_state["map"], run_state["position"], vision_radius)
+
+
+static func _restore_legacy_time_room_encounters(run_state: Dictionary) -> void:
+	var upgraded: Dictionary = run_state.get("time_paradox_upgraded_enemies", {})
+	for key in ["time_paradox_track_index", "time_paradox_rolled_enemies", "time_paradox_upgraded_enemies", "time_room_deck_name"]:
+		run_state.erase(key)
+	if upgraded.is_empty():
+		return
+	var map_key := "overworld_map" if bool(run_state.get("in_time_room", false)) else "map"
+	var map_data: Dictionary = run_state.get(map_key, {})
+	var seed_value := int(run_state.get("map_seed", map_data.get("seed", 0)))
+	var positions: Array = map_data.get("enemy_positions", [])
+	var encounters: Dictionary = map_data.get("enemy_encounters", {})
+	var states: Array = map_data.get("enemy_states", [])
+	var memory: Dictionary = map_data.get("enemy_memory_states", {})
+	var defeated: Array = run_state.get("defeated_enemies", [])
+	for index in range(positions.size()):
+		var position: Vector2i = positions[index]
+		if not upgraded.has("%d,%d" % [position.x, position.y]) or defeated.has(position):
+			continue
+		if index < states.size() and bool(states[index].get("defeated", false)):
+			continue
+		var encounter := MapRules.seeded_region_encounter(position, seed_value)
+		encounters[position] = encounter
+		if index < states.size():
+			states[index]["encounter_index"] = encounter
+		if memory.has(index):
+			memory[index]["encounter_index"] = encounter
 
 
 static func deduplicate_deck_ids(run_state: Dictionary) -> void:
@@ -155,13 +189,19 @@ static func _remove_retired_cards(saved: Dictionary) -> void:
 static func _update_saved_cards(saved: Dictionary) -> void:
 	var descriptions := {}
 	var rebalanced_basics := {}
+	var rebalanced_special_defenses := {}
 	for blueprint in CardCatalog.BASIC_CARDS:
-		if blueprint["name"] in ["몸 사리기", CardCatalog.RULER_COMPASS_NAME, "돌진", "별의 장막"]:
+		if blueprint["name"] in ["몸 사리기", CardCatalog.RULER_COMPASS_NAME, CardCatalog.TRAILBLAZING_SLASH_NAME,
+				"돌진", "기회 창출", "별의 장막", "맞받아치기"]:
 			rebalanced_basics[blueprint["name"]] = blueprint
 	for pool in [CardCatalog.BASIC_CARDS, CardCatalog.SPECIAL_CARDS,
 			CardCatalog.RARE_CARDS, CardCatalog.LEGENDARY_CARDS]:
 		for blueprint in pool:
-			descriptions[_saved_description_key(blueprint)] = blueprint["description"]
+			var key := _saved_description_key(blueprint)
+			descriptions[key] = blueprint["description"]
+			if blueprint["name"] in ["무리한 방어", "과감한 회피", "철의 노래", "재주넘기", "얼음 방패",
+					"약점 보완", "황동 주사위", "안전책", "위압"]:
+				rebalanced_special_defenses[key] = blueprint
 	for blueprint in CardCatalog.PERMANENT_CARDS:
 		descriptions["permanent|%s" % blueprint["effect"]] = blueprint["description"] + "\n{permanent}영구 소멸."
 	for cards in _saved_card_arrays(saved, true):
@@ -184,6 +224,8 @@ static func _update_saved_cards(saved: Dictionary) -> void:
 				card["name"] = CardCatalog.TRAILBLAZING_SLASH_NAME
 			if card.get("name") == "과감한 회피" and card.get("effect") == "defend":
 				card["cost"] = 0
+			if card.get("name") == "무리한 방어" and card.get("effect") == "defend":
+				card["self_debuffs"] = {"vulnerable": 1}
 			if card.get("rarity") == "basic":
 				var name := str(card.get("name", ""))
 				if name == "잽":
@@ -193,6 +235,21 @@ static func _update_saved_cards(saved: Dictionary) -> void:
 			match card.get("effect"):
 				"solar_fragment":
 					card.merge(CardCatalog.SOLAR_FRAGMENT, true)
+				"star_flood":
+					if card.get("rarity") == "permanent":
+						card.merge(CardCatalog.STAR_CHART, true)
+				"death_sentence":
+					card["cost"] = 0
+				"blood_struggle":
+					card["value"] = 12
+				"quick_step":
+					card.merge(CardCatalog.QUICK_STEP, true)
+					card.erase("forge_cost")
+					card.erase("upgraded_draw")
+					card.erase("forged")
+					card.erase("upgraded")
+				"dash":
+					card.merge(CardCatalog.DASH, true)
 				"blank_contract":
 					card["name"] = CardCatalog.BLANK_CHECK_NAME
 				"recycling":
@@ -204,14 +261,17 @@ static func _update_saved_cards(saved: Dictionary) -> void:
 						card["value"] = 10
 				"dice_echo":
 					card["cost"] = 0
-				"cover_weakness":
-					card["value"] = 8
 				"dice_wheel":
 					card["value"] = 3
 				"law_research":
 					card["rarity"] = "special"
 					card["cost"] = 1
 			var key := _saved_description_key(card)
+			if rebalanced_special_defenses.has(key):
+				var blueprint: Dictionary = rebalanced_special_defenses[key]
+				card["value"] = blueprint["value"]
+				if blueprint.has("bonus_block"):
+					card["bonus_block"] = blueprint["bonus_block"]
 			if descriptions.has(key):
 				card["description"] = descriptions[key]
 
@@ -281,10 +341,16 @@ static func sync_active_deck(run_state: Dictionary) -> void:
 
 
 static func write_run_save(save_path: String, snapshot: Dictionary) -> bool:
-	var file := FileAccess.open(save_path, FileAccess.WRITE)
+	# Replace the previous checkpoint after the new file has been written and closed.
+	var pending_path := save_path + ".tmp"
+	var file := FileAccess.open(pending_path, FileAccess.WRITE)
 	if file == null:
 		return false
-	file.store_var(snapshot, false)
+	var written := file.store_var(snapshot, false)
+	file.close()
+	if not written or DirAccess.rename_absolute(pending_path, save_path) != OK:
+		DirAccess.remove_absolute(pending_path)
+		return false
 	return true
 
 

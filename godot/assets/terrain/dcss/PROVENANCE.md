@@ -22,5 +22,8 @@ cheibriados.png (time room gate): releases/Nov-2015/dngn/altars/cheibriados.png
 hepliaklqana.png (wayfinder): crawl-ref/source/rltiles/dngn/altars/hep0.png
 runed_door.png (retained alternate gate artwork): crawl-ref/source/rltiles/dngn/doors/runed_door.png
 runed_clear_door.png (gate): crawl-ref/source/rltiles/dngn/doors/runed_clear_door.png
-xom.png (leap of faith): crawl-ref/source/rltiles/dngn/altars/xom2.png
 All are unmodified CC0 PNGs from the official DCSS tiles repository.
+
+Leap of faith uses the eight colored Xom altar tiles from [crawl/crawl at revision 8750c69](https://github.com/crawl/crawl/commit/8750c69c8321576cb39edce6f6d3c67888ecc290). The originals are `crawl-ref/source/rltiles/dngn/altars/xom0.png` through `xom7.png`. The existing `xom.png` is an unmodified copy of `xom2.png`. See the [DCSS artwork license notes](https://github.com/crawl/crawl/blob/8750c69c8321576cb39edce6f6d3c67888ecc290/LICENSE).
+
+The game renders every face over the gray pedestal from `xom0.png`.

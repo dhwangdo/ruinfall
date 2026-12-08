@@ -69,6 +69,8 @@ static func atlas_cell_rect(sticker_id: String) -> Rect2:
 	var info: Dictionary = CardStickers.STICKERS.get(sticker_id, {})
 	if info.is_empty():
 		return Rect2()
+	if info.has("texture"):
+		return Rect2(Vector2.ZERO, info["texture"].get_size())
 	var texture := load(CardStickers.STICKER_ATLAS_PATH) as Texture2D
 	if texture == null:
 		return Rect2()
@@ -88,7 +90,10 @@ static func atlas_cell_rect(sticker_id: String) -> Rect2:
 static func linear_sticker_texture(sticker_id: String) -> CanvasTexture:
 	if _linear_sticker_textures.has(sticker_id):
 		return _linear_sticker_textures[sticker_id] as CanvasTexture
-	var atlas := load(CardStickers.STICKER_ATLAS_PATH) as Texture2D
+	var info: Dictionary = CardStickers.STICKERS.get(sticker_id, {})
+	var atlas: Texture2D = info.get("texture")
+	if atlas == null:
+		atlas = load(CardStickers.STICKER_ATLAS_PATH) as Texture2D
 	var region_rect := atlas_cell_rect(sticker_id)
 	if atlas == null or region_rect.size.x <= 0.0 or region_rect.size.y <= 0.0:
 		return null

@@ -1,6 +1,8 @@
 extends Control
 class_name MapDebugToolbar
 
+const RunEconomy = preload("res://scripts/run_economy.gd")
+
 signal action_requested(action: String, payload: Dictionary)
 
 var snapshot: Dictionary = {}
@@ -118,7 +120,8 @@ func _add_quick_actions(row: HBoxContainer) -> void:
 	_quick_popup.add_child(popup_box)
 	_add_popup_button(popup_box, "ALL 덱 생성", "create_all_cards_deck", {})
 	_add_popup_button(popup_box, "스티커 덱 생성", "create_sticker_test_deck", {})
-	_add_popup_button(popup_box, "골드 +999", "add_debug_gold", {"amount": 999})
+	if RunEconomy.GOLD_ENABLED:
+		_add_popup_button(popup_box, "골드 +999", "add_debug_gold", {"amount": 999})
 	add_child(_quick_popup)
 
 

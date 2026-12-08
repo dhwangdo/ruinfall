@@ -14,6 +14,7 @@ const CARD_SIZE := Vector2(82.0, 82.0)
 const CARD_INSET := 4.0
 const CARD_PAPER := Color("#e1dfd8")
 const CARD_TEXT := Color("#272725")
+const NATIVE_TOKEN_COLOR := Color("#5e7d3e")
 const COUNT_BACKGROUND := Color("#17234f")
 const COUNT_TEXT := Color("#ffd166")
 
@@ -27,13 +28,13 @@ static var _trimmed_map_name_cache: Dictionary = {}
 static func draw_map_preview(canvas: CanvasItem, card: Dictionary, rect: Rect2) -> void:
 	_ensure_fonts()
 	var rarity := str(card.get("rarity", ""))
-	var rare_frame := rarity in ["rare", "legendary"]
-	if not _map_frame_styles.has(rare_frame):
-		_map_frame_styles[rare_frame] = _make_frame_style(Color("#d5a928") if rare_frame else Color("#9a9da2"))
-	var frame: StyleBoxFlat = _map_frame_styles[rare_frame]
+	var frame_color := rarity_frame_color(card)
+	if not _map_frame_styles.has(frame_color):
+		_map_frame_styles[frame_color] = _make_frame_style(frame_color)
+	var frame: StyleBoxFlat = _map_frame_styles[frame_color]
 	canvas.draw_set_transform(rect.position, 0.0, rect.size / CARD_SIZE)
 	frame.draw(canvas.get_canvas_item(), Rect2(Vector2.ZERO, CARD_SIZE))
-	canvas.draw_rect(Rect2(4.0, 4.0, 74.0, 19.6), _rarity_band(rarity))
+	canvas.draw_rect(Rect2(4.0, 4.0, 74.0, 19.6), rarity_band_color(rarity, is_native_token(card)))
 	if card.has("cost") and CardUse.is_playable(card):
 		var cost_baseline := 4.0 + (19.6 - _cost_font.get_height(16)) * 0.5 + _cost_font.get_ascent(16)
 		canvas.draw_string(_cost_font, Vector2(9.0, cost_baseline),
@@ -103,9 +104,8 @@ static func create(
 	var card_size := CARD_SIZE
 	_ensure_fonts()
 	var rarity := str(card.get("rarity", ""))
-	var band_color := _rarity_band(rarity)
-	var frame_color := Color("#d5a928") if rarity in ["rare", "legendary"] else Color("#9a9da2")
-	var frame_style := _make_frame_style(frame_color)
+	var band_color := rarity_band_color(rarity, is_native_token(card))
+	var frame_style := _make_frame_style(rarity_frame_color(card))
 	var card_copy := card.duplicate(true)
 
 	var source: Control = BattleCardDragSourceScript.new()
@@ -217,11 +217,19 @@ static func _ensure_fonts() -> void:
 	_count_font = preload("res://scripts/game_fonts.gd").make(800)
 
 
-static func rarity_band_color(rarity: String) -> Color:
-	return _rarity_band(rarity)
+static func is_native_token(card: Dictionary) -> bool:
+	return card.get("rarity", "") == "status" and bool(card.get("token", false))
 
 
-static func _rarity_band(rarity: String) -> Color:
+static func rarity_frame_color(card: Dictionary) -> Color:
+	if is_native_token(card):
+		return NATIVE_TOKEN_COLOR
+	return Color("#d5a928") if card.get("rarity", "") in ["rare", "legendary"] else Color("#9a9da2")
+
+
+static func rarity_band_color(rarity: String, native_token: bool = false) -> Color:
+	if native_token:
+		return NATIVE_TOKEN_COLOR
 	match rarity:
 		"starter", "basic": return Color("#555b60")
 		"status": return Color("#e34b58")

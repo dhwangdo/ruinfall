@@ -17,6 +17,43 @@ var enemy_popups: Dictionary = {}
 var popup_host: Control
 
 
+func present_flee(game, previous_hp: int, remaining_hp: int) -> void:
+	var choice_focus: Control = game.get_node_or_null("BattleChoiceFocus")
+	if is_instance_valid(choice_focus):
+		game.remove_child(choice_focus)
+		choice_focus.queue_free()
+	on_view_cleared(game)
+	var hp_bar: ProgressBar = game.active_battle_player_hp
+	if is_instance_valid(hp_bar):
+		BattleHPBar.set_display_hp(hp_bar, game.active_battle_player_hp_text, previous_hp, false)
+		BattleHPBar.set_display_hp(hp_bar, game.active_battle_player_hp_text, remaining_hp,
+			not game.battle_draw_presentation._reduced_motion())
+	_show_hit(game, previous_hp - remaining_hp)
+	var portrait := game.find_child("PlayerPortrait", true, false) as TextureRect
+	if not is_instance_valid(portrait):
+		return
+	# Animate a copy so the battle layout cannot reposition the departing sprite.
+	var runner := portrait.duplicate(0) as TextureRect
+	runner.name = "BattleFleePortrait"
+	runner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	runner.z_index = 11
+	game.add_child(runner)
+	runner.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	runner.size = portrait.size
+	runner.global_position = portrait.global_position
+	var resting_color := portrait.self_modulate
+	portrait.self_modulate.a = 0.0
+	runner.self_modulate = resting_color * Color(1.0, 0.52, 0.45)
+	var recoil_x := runner.global_position.x - 10.0
+	var exit_x: float = game.get_viewport_rect().position.x - runner.size.x - 8.0
+	var tween := runner.create_tween().set_speed_scale(BattleSpeed.multiplier())
+	tween.tween_property(runner, "self_modulate", resting_color, 0.20)
+	tween.parallel().tween_property(runner, "global_position:x", recoil_x, 0.09).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tween.tween_interval(0.32)
+	tween.tween_property(runner, "global_position:x", exit_x, 0.48).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	await tween.finished
+
+
 func present(game, before: Dictionary, final_state: Dictionary, draw_view: Dictionary, turn_view: Dictionary) -> void:
 	var presenter = game.battle_draw_presentation
 	var departures: Array = []

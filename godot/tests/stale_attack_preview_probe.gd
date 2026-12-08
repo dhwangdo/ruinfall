@@ -23,7 +23,7 @@ func _initialize() -> void:
 	game.battle_state = state
 	var shown: String = game._card_description(strike)
 	print("Previously selected dead enemy, strength 0, weak 2: ", shown)
-	if not shown.contains("피해를 3 줍니다."):
+	if not shown.contains("피해를 4 줍니다."):
 		push_error("Stale enemy preview turns normal Strike damage into zero")
 		game.free()
 		quit(1)
@@ -31,22 +31,22 @@ func _initialize() -> void:
 	# A living enemy with defense must not affect ordinary file/hand descriptions.
 	state.enemies[0].hp = 100
 	state.enemies[0].physical_block = 100
-	assert(game._card_description(strike).contains("피해를 3 줍니다."))
+	assert(game._card_description(strike).contains("피해를 4 줍니다."))
 	assert(Preview.describe(strike, strike.description, state).contains("피해를 0 줍니다."), "Explicit enemy hover still includes block")
 	state.strength = 4
 	state.pending_strength_loss = 4
-	assert(game._card_description(strike).contains("피해를 5 줍니다."))
+	assert(game._card_description(strike).contains("피해를 6 줍니다."))
 	Rules._expire_temporary_bonuses(state)
 	assert(state.strength == 0)
-	assert(game._card_description(strike).contains("피해를 3 줍니다."))
+	assert(game._card_description(strike).contains("피해를 4 줍니다."))
 	var manual: Dictionary = Catalog.SPECIAL_CARDS.filter(func(c): return c.effect == "combat_manual")[0].duplicate(true)
 	state.hand = [strike, manual]
-	assert(game._card_description(strike).contains("피해를 4 줍니다."))
+	assert(game._card_description(strike).contains("피해를 6 줍니다."))
 	state.hand = [strike]
-	assert(game._card_description(strike).contains("피해를 3 줍니다."))
+	assert(game._card_description(strike).contains("피해를 4 줍니다."))
 	state = Rules.select_enemy_target(state, 1)
 	var result := Rules.play_card(state, strike.id)
-	assert(result.enemies[1].hp == 97, "Actual damage remains three after temporary/held strength is gone")
+	assert(result.enemies[1].hp == 96, "Actual damage remains four after temporary/held strength is gone")
 	_check_weakness_paths(game, strike)
 	_check_target_mitigation(strike)
 	game.free()
@@ -65,8 +65,11 @@ func _check_weakness_paths(game, strike: Dictionary) -> void:
 				state.hand = [strike.duplicate(true)]
 				state.player_weak = weak
 				state.strength = strength
-				var ordinary := floori(float(6 + strength) * (0.5 if weak > 0 else 1.0))
-				var targeted := floori(float(6 + strength) * (0.5 if weak > 0 else 1.0) * (1.5 if vulnerable > 0 else 1.0))
+				var base_damage: int = 6 + strength
+				var ordinary := floori(float(base_damage * 2) / 3.0) if weak > 0 else base_damage
+				var targeted := ordinary
+				if vulnerable > 0:
+					targeted = base_damage if weak > 0 else floori(float(base_damage) * 1.5)
 				game.battle_state = state
 				var source: String = strike.description
 				var targeted_state: Dictionary = state.duplicate(true)
@@ -90,7 +93,7 @@ func _check_weakness_paths(game, strike: Dictionary) -> void:
 	]}, 70)
 	Rules._resolve_enemies_turn(stacked)
 	assert(stacked.player_weak == 4)
-	assert(Preview._damage_per_hit(strike, stacked) == 3)
+	assert(Preview._damage_per_hit(strike, stacked) == 4)
 	print("PASS: ", cases, " weakness/strength/vulnerability cases, repeated preview updates, actual damage, two enemy weakness applications")
 
 
@@ -106,10 +109,10 @@ func _check_target_mitigation(strike: Dictionary) -> void:
 	var enemy: Dictionary = state.enemies[1]
 	enemy.merge({"vulnerable": 2, "physical_block": 4, "solitaire_hit_bonus": 2, "solitaire_hit_bonus_stacks": 1}, true)
 	for scenario in [
-		[{}, 5],
+		[{}, 9],
 		[{"quickness_ready": true}, 0],
 		[{"boon": 1}, 0],
-		[{"sturdy_threshold": 9}, 1],
+		[{"sturdy_threshold": 13}, 1],
 		[{"hp": 0}, 0],
 	]:
 		var current := state.duplicate(true)

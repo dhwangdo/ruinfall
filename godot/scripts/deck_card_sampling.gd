@@ -71,7 +71,6 @@ static func basic_cards(pool: Array, count: int, capacity: int, random: RandomNu
 			defenses.append(card)
 	assert(not attacks.is_empty() and not defenses.is_empty())
 	var maximum := mini(count, mini(attacks.size() + defenses.size(), 2 * mini(attacks.size(), defenses.size()) + 1))
-	# Only the starter bypasses the capacity distribution, with four kinds.
 	assert(fixed_kinds == 0 or (fixed_kinds >= 2 and fixed_kinds <= maximum))
 	var kinds := fixed_kinds if fixed_kinds > 0 else roll_kind_count(capacity, 2, maximum, random, true)
 	var attack_kinds := kinds / 2
