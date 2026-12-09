@@ -57,7 +57,7 @@ func _ready() -> void:
 	_prompt.add_theme_font_size_override("font_size", 20)
 	_prompt.add_theme_font_override("font", PROMPT_FONT)
 	_prompt.add_theme_color_override("font_color", PROMPT_COLOR)
-	_prompt.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.95))
+	_prompt.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.76))
 	_prompt.add_theme_constant_override("shadow_offset_x", 2)
 	_prompt.add_theme_constant_override("shadow_offset_y", 2)
 	add_child(_prompt)

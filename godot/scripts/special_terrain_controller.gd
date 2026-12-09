@@ -130,7 +130,7 @@ func _ensure_unique_future_deck_name(run_state: Dictionary, base_name: String) -
 	return "%s · 미래" % trimmed
 
 
-func use_wayfinder(host: Node, position: Vector2i) -> void:
+func use_wayfinder(host: Node, position: Vector2i) -> Array[Vector2i]:
 	if host.has_method("_materialize_pending_floor_decks"):
 		host.call("_materialize_pending_floor_decks")
 	var run_state: Dictionary = host.run_state
@@ -138,13 +138,16 @@ func use_wayfinder(host: Node, position: Vector2i) -> void:
 	var seen: Dictionary = map_data.get("seen", {})
 	var region_index := MapRules.region_index_at(position)
 	var exit_room: Rect2i = map_data.get("region_exit_rooms", {}).get(region_index, Rect2i())
+	var revealed_exit_room := false
 	if exit_room.has_area():
+		var entrance := MapRules.region_exit_room_entrance(exit_room)
 		var reveal_bounds := exit_room.grow(1)
 		for y in range(reveal_bounds.position.y, reveal_bounds.end.y):
 			for x in range(reveal_bounds.position.x, reveal_bounds.end.x):
 				var cell := Vector2i(x, y)
 				if MapRules.is_in_map_bounds(cell) \
-						and (exit_room.has_point(cell) or MapRules.room_type_at(map_data, cell) == "rock"):
+						and (exit_room.has_point(cell) or cell == entrance or MapRules.room_type_at(map_data, cell) == "rock"):
+					revealed_exit_room = revealed_exit_room or not seen.has(cell)
 					seen[cell] = true
 	var deck_set: Dictionary = {}
 	var deck_candidates: Array[Vector2i] = []
@@ -160,6 +163,7 @@ func use_wayfinder(host: Node, position: Vector2i) -> void:
 				deck_set[pos] = true
 				deck_candidates.append(pos)
 	var portal_candidates: Array[Vector2i] = []
+	var demolition_candidates: Array[Vector2i] = []
 	var special_candidates: Array[Vector2i] = []
 	var room_types: Dictionary = map_data.get("room_types", {})
 	for raw_pos in room_types.keys():
@@ -171,26 +175,28 @@ func use_wayfinder(host: Node, position: Vector2i) -> void:
 		var rt := MapRules.room_type_at(map_data, pos)
 		if rt == "portal":
 			portal_candidates.append(pos)
+		elif rt == "demolitionSite":
+			demolition_candidates.append(pos)
 		elif SPECIAL_TERRAIN_KINDS.has(rt):
 			special_candidates.append(pos)
 	var rng := RandomNumberGenerator.new()
 	var map_seed := int(run_state.get("map_seed", map_data.get("seed", 0)))
 	rng.seed = (map_seed ^ (position.x * 73856093) ^ (position.y * 19349663) ^ 0x51ed270b) & 0x7fffffffffffffff
-	var deck_quota := mini(deck_candidates.size(), rng.randi_range(4, 6))
-	var portal_quota := mini(portal_candidates.size(), 1)
-	var special_quota := mini(special_candidates.size(), rng.randi_range(2, 3))
-	var picked_decks := _pick_weighted_by_inverse_distance(deck_candidates, position, deck_quota, rng)
-	var picked_portals := _pick_weighted_by_inverse_distance(portal_candidates, position, portal_quota, rng)
-	var picked_specials := _pick_weighted_by_inverse_distance(special_candidates, position, special_quota, rng)
-	var targets: Array[Vector2i] = []
-	targets.append_array(picked_decks)
-	targets.append_array(picked_portals)
-	targets.append_array(picked_specials)
+	var targets := _pick_weighted_by_inverse_distance(deck_candidates, position, 6, rng)
+	targets.append_array(_pick_weighted_by_inverse_distance(portal_candidates, position, 1, rng))
+	targets.append_array(_pick_weighted_by_inverse_distance(demolition_candidates, position, 1, rng))
+	targets.append_array(_pick_weighted_by_inverse_distance(special_candidates, position, 2, rng))
 	for target_pos in targets:
-		if MapRules.is_in_map_bounds(target_pos):
-			seen[target_pos] = true
+		for y in range(target_pos.y - 2, target_pos.y + 3):
+			for x in range(target_pos.x - 2, target_pos.x + 3):
+				var cell := Vector2i(x, y)
+				if MapRules.is_in_map_bounds(cell) and room_types.get(cell, "") != "boss":
+					seen[cell] = true
 	map_data["seen"] = seen
 	map_data["room_types"][position] = "empty"
+	if revealed_exit_room:
+		targets.append(exit_room.get_center())
+	return targets
 
 
 ## Consumed on use. Successful leaps count toward the current region's gate proof.

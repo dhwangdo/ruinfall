@@ -6,12 +6,14 @@ const CardStickers = preload("res://scripts/stickers.gd")
 const StickerArtDraw = preload("res://scripts/sticker_art_draw.gd")
 const DeckIconArt = preload("res://scripts/deck_icon_art.gd")
 const PadlockGlyphArt = preload("res://scripts/padlock_glyph_art.gd")
-const ALTAR_TEXTURE = preload("res://assets/terrain/dcss/makhleb_flame1.png")
+const VICTORY_GOLD := Color("#edbc57")
+const VICTORY_DIM := Color("#858598")
+const ALTAR_TEXTURE = preload("res://assets/terrain/dcss/kikubaaqudgha.png")
 const TRANSMUTER_TEXTURE = preload("res://assets/terrain/dcss/ru.png")
 const PORTAL_TEXTURE = preload("res://assets/terrain/dcss/zig_portal.png")
 const HEAL_TEXTURE = preload("res://assets/terrain/dcss/sparkling_fountain2.png")
 const WAYFINDER_TEXTURE = preload("res://assets/terrain/dcss/hepliaklqana.png")
-const DEMOLITION_SITE_TEXTURE = preload("res://assets/terrain/dcss/kikubaaqudgha.png")
+const DEMOLITION_SITE_TEXTURE = preload("res://assets/terrain/dcss/makhleb_flame1.png")
 const TIME_ROOM_GATE_TEXTURE = preload("res://assets/terrain/dcss/cheibriados.png")
 const CHOICE_ROOM_TEXTURE = preload("res://assets/terrain/dcss/elyvilon.png")
 const LEAP_OF_FAITH_TEXTURE = preload("res://assets/terrain/dcss/xom.png")
@@ -196,6 +198,65 @@ static func draw_room_art(canvas: CanvasItem, rect: Rect2, room_type: String, mo
 		canvas.draw_texture_rect(tex, dest, false, modulate)
 
 
+static var _closed_portal_texture: ImageTexture
+
+
+static func region_exit_portal_texture(opened: bool) -> Texture2D:
+	if opened:
+		return PORTAL_TEXTURE
+	if _closed_portal_texture == null:
+		var source := PORTAL_TEXTURE.get_image()
+		source.convert(Image.FORMAT_RGBA8)
+		for y in range(source.get_height()):
+			for x in range(source.get_width()):
+				var pixel := source.get_pixel(x, y)
+				if pixel.a > 0.0:
+					var value := pixel.get_luminance() * 0.72
+					source.set_pixel(x, y, Color(value, value, value, pixel.a))
+		_closed_portal_texture = ImageTexture.create_from_image(source)
+	return _closed_portal_texture
+
+
+static func draw_region_exit_portal(canvas: CanvasItem, rect: Rect2, opened: bool, modulate: Color) -> void:
+	var source := room_art_used_rect("portal")
+	canvas.draw_texture_rect_region(region_exit_portal_texture(opened), room_art_draw_rect(rect, source), source, modulate)
+
+
+static func draw_victory_glyph(canvas: CanvasItem, rect: Rect2, ink: Color) -> void:
+	var center := rect.get_center()
+	var unit := minf(rect.size.x, rect.size.y) / 32.0
+	var stroke := 2.4 * unit
+	var left_tip := center + Vector2(-8.5, -8.0) * unit
+	var right_tip := center + Vector2(8.5, -8.0) * unit
+	var arc_center := center + Vector2(0, -3.5) * unit
+	var arc_radius := 7.5 * unit
+	var arms := PackedVector2Array([left_tip])
+	for index in range(17):
+		var angle := PI - PI * index / 16.0
+		arms.append(arc_center + Vector2.from_angle(angle) * arc_radius)
+	arms.append(right_tip)
+	canvas.draw_polyline(arms, ink, stroke, true)
+	var stem_tip := center + Vector2(0, 9.0) * unit
+	canvas.draw_line(arc_center + Vector2(0, arc_radius), stem_tip, ink, stroke, true)
+	for tip in [left_tip, right_tip, stem_tip]:
+		canvas.draw_circle(tip, stroke * 0.5, ink, true, -1.0, true)
+	canvas.draw_circle(center + Vector2(0, -4.0) * unit, 1.45 * unit, ink, true, -1.0, true)
+
+
+static func make_victory_mark(mark_size: float, lit: bool) -> Control:
+	var mark := Control.new()
+	mark.name = "LitVictoryMark" if lit else "UnlitVictoryMark"
+	mark.custom_minimum_size = Vector2(0.7, 1.0) * mark_size
+	mark.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mark.draw.connect(func() -> void:
+		var glyph_size := Vector2.ONE * mark_size
+		var glyph_rect := Rect2((mark.size - glyph_size) * 0.5, glyph_size)
+		draw_victory_glyph(mark, glyph_rect, VICTORY_GOLD if lit else VICTORY_DIM)
+	)
+	return mark
+
+
 static var _gold_atlas_tex: ImageTexture
 const GOLD_ATLAS_TILE_PX := 128
 
@@ -371,7 +432,6 @@ static func draw_enemy_badge(canvas: CanvasItem, rect: Rect2, tile_size: float,
 			rect.position.y + tile_size * 0.02)
 	var border_color := Color("#302724")
 	var fill_color := Color("#6c5b52")
-	var shadow_color := Color(0.0, 0.0, 0.0, 0.5)
 	var alerted := false
 	if not remembered:
 		match state_symbol:
@@ -384,13 +444,12 @@ static func draw_enemy_badge(canvas: CanvasItem, rect: Rect2, tile_size: float,
 			"!":
 				border_color = Color("#7f221c")
 				fill_color = Color("#b43329")
-				shadow_color = Color("#ff735b", 0.28)
 				alerted = true
 	var shadow_rect := badge_rect
 	shadow_rect.position.y += 4.0 * scale
-	_draw_rounded_panel(canvas, shadow_rect, 8.0 * scale, Color(0.0, 0.0, 0.0, 0.5), Color.TRANSPARENT, 0.0)
+	_draw_rounded_panel(canvas, shadow_rect, 8.0 * scale, Color(0.0, 0.0, 0.0, 0.4), Color.TRANSPARENT, 0.0)
 	if alerted:
-		_draw_rounded_panel(canvas, badge_rect.grow(3.0 * scale), 9.0 * scale, shadow_color, Color.TRANSPARENT, 0.0)
+		_draw_rounded_panel(canvas, badge_rect.grow(3.0 * scale), 9.0 * scale, Color("#ff735b", 0.28), Color.TRANSPARENT, 0.0)
 	_draw_rounded_panel(canvas, badge_rect, 8.0 * scale, fill_color, border_color, 2.0 * scale)
 	var text_color := Color("#fff7e8")
 	var text_top := badge_rect.position.y + 9.0 * scale

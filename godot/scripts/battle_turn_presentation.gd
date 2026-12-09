@@ -79,10 +79,8 @@ func present(game, before: Dictionary, final_state: Dictionary, draw_view: Dicti
 	if player_popup_kind == "damage":
 		_clear_popup()
 	game.battle_turn_resolving = false
-	if draw_view.has("before") and draw_view.has("cleared") and draw_view.has("refill_before"):
-		await presenter.begin_clear_prepared(game, draw_view, final_state)
-	elif draw_view.has("before"):
-		await presenter.begin_prepared(game, draw_view["before"], final_state)
+	if draw_view.has("before"):
+		await presenter.begin_prepared(game, draw_view, final_state)
 	else:
 		game.battle_state = final_state
 		game._show_battle()

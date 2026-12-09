@@ -6,7 +6,9 @@ const MapGateRules = preload("res://scripts/map_gate_rules.gd")
 const PlayerTileArt = preload("res://scripts/player_tile_art.gd")
 const CardCatalog = preload("res://scripts/card_catalog.gd")
 const CardStickers = preload("res://scripts/stickers.gd")
+const RegionExit = preload("res://scripts/region_exit_rules.gd")
 const PLAYER_MAX_HP := 70
+const RETIRED_BOSS_ENCOUNTERS := [14, 15, 16, 91]
 
 
 static func read_saved_run(save_path: String) -> Dictionary:
@@ -30,6 +32,7 @@ static func normalize_loaded_run(run_state: Dictionary, random_player_name: Call
 		var map_data = run_state.get(map_key)
 		if map_data is Dictionary:
 			MapGateRules.normalize_closed_gate_costs(map_data)
+			_remove_retired_bosses(run_state, map_data, map_key == "map")
 	run_state["max_hp"] = PLAYER_MAX_HP
 	run_state["player_hp"] = clampi(int(run_state.get("player_hp", PLAYER_MAX_HP)), 0, PLAYER_MAX_HP)
 	if not run_state.has("player_name") or str(run_state.get("player_name", "")).strip_edges().is_empty():
@@ -85,9 +88,50 @@ static func normalize_loaded_run(run_state: Dictionary, random_player_name: Call
 	_update_saved_cards(run_state)
 	var highest_id := highest_saved_card_id(run_state)
 	run_state["next_card_id"] = maxi(int(run_state.get("next_card_id", 1)), highest_id + 1)
+	RegionExit.normalize_loaded_run(run_state)
 	MapRules.ensure_enemy_states(run_state["map"], run_state.get("defeated_enemies", []))
 	var vision_radius := maxi(1, MapRules.PLAYER_VISION_RADIUS - int(run_state.get("gate_vision_penalty", 0)))
 	MapRules.reveal_visible(run_state["map"], run_state["position"], vision_radius)
+
+
+static func _remove_retired_bosses(run_state: Dictionary, map_data: Dictionary, active_map: bool) -> void:
+	var positions: Array = map_data.get("enemy_positions", [])
+	var encounters: Dictionary = map_data.get("enemy_encounters", {})
+	var room_types: Dictionary = map_data.get("room_types", {})
+	var retired := {}
+	for position: Vector2i in positions:
+		if encounters.get(position) in RETIRED_BOSS_ENCOUNTERS or room_types.get(position) == "boss":
+			retired[position] = true
+	if retired.is_empty():
+		return
+	var states := MapRules.ensure_enemy_states(map_data, run_state.get("defeated_enemies", []))
+	var memory: Dictionary = map_data.get("enemy_memory", {})
+	var memory_states: Dictionary = map_data.get("enemy_memory_states", {})
+	var remaining_positions: Array[Vector2i] = []
+	var remaining_states := []
+	var remaining_memory := {}
+	var remaining_memory_states := {}
+	for index in range(positions.size()):
+		var position: Vector2i = positions[index]
+		if retired.has(position):
+			encounters.erase(position)
+			room_types.erase(position)
+			continue
+		var old_id := str(index)
+		var new_id := str(remaining_positions.size())
+		if memory.has(old_id):
+			remaining_memory[new_id] = memory[old_id]
+		if memory_states.has(old_id):
+			remaining_memory_states[new_id] = memory_states[old_id]
+		remaining_positions.append(position)
+		remaining_states.append(states[index])
+	map_data["enemy_positions"] = remaining_positions
+	map_data["enemy_states"] = remaining_states
+	map_data["enemy_memory"] = remaining_memory
+	map_data["enemy_memory_states"] = remaining_memory_states
+	if active_map and retired.has(run_state.get("encounter_position")):
+		run_state.erase("encounter_position")
+		run_state.erase("battle_retreat_position")
 
 
 static func _restore_legacy_time_room_encounters(run_state: Dictionary) -> void:
@@ -176,7 +220,7 @@ static func _saved_card_arrays(saved: Dictionary, include_pregenerated: bool) ->
 
 static func _remove_retired_cards(saved: Dictionary) -> void:
 	var keep_card := func(card: Variant) -> bool:
-		return not card is Dictionary or card.get("effect") != "iron_rampage"
+		return not card is Dictionary or card.get("effect") not in ["iron_rampage", "sulfur_quill"]
 	for key in ["deck", "inventory_cards"]:
 		saved[key] = saved.get(key, []).filter(keep_card)
 	for deck in _saved_decks(saved, true):
@@ -235,7 +279,7 @@ static func _update_saved_cards(saved: Dictionary) -> void:
 			match card.get("effect"):
 				"solar_fragment":
 					card.merge(CardCatalog.SOLAR_FRAGMENT, true)
-				"star_flood":
+				"star_flood", "meteor":
 					if card.get("rarity") == "permanent":
 						card.merge(CardCatalog.STAR_CHART, true)
 				"death_sentence":
@@ -252,6 +296,7 @@ static func _update_saved_cards(saved: Dictionary) -> void:
 					card.merge(CardCatalog.DASH, true)
 				"blank_contract":
 					card["name"] = CardCatalog.BLANK_CHECK_NAME
+					card["draw"] = CardCatalog.BLANK_CHECK["draw"]
 				"recycling":
 					card["rarity"] = "special"
 				"sturdy_stance":

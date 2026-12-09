@@ -93,6 +93,7 @@ func _apply_style(text: String, kind: String) -> void:
 		settings.font_color = Color("ffd6ce")
 		_label.custom_minimum_size = Vector2(180, 0)
 		_label.size = Vector2(180, 0)
+	settings.shadow_color.a *= 0.8
 	var font: Font
 	var web_font := FontVariation.new()
 	web_font.base_font = preload("res://assets/fonts/PretendardVariable.woff2")

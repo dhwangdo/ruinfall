@@ -97,7 +97,7 @@ static func roll_region_location_counts(seed_value: int, region_index: int) -> D
 		"tinkerer": 1,
 		"cardTransmuter": 1,
 		"wayfinder": 3,
-		"demolitionSite": 3,
+		"demolitionSite": 6,
 		"leapOfFaith": 2,
 		"timeRoomGate": int(region_index < 5 and seeded_roll(Vector2i(region_index, 0), seed_value, 84619) < TIME_ROOM_GATE_CHANCE),
 	}

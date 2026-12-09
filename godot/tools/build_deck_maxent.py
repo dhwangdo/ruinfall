@@ -17,15 +17,14 @@ from scipy.optimize import minimize
 from scipy.special import logsumexp
 
 ROOT = Path(__file__).resolve().parents[2]
-A = np.array([12., 8., 6., 15., 5.])
-A_INT = [12, 8, 6, 15, 5]
-MEAN_BASE = np.array([1.0, 1.125, .375, .3, .5])
+A_INT = [12, 8, 5, 15, 5]
+A = np.array(A_INT, dtype=np.float64)
+MEAN_BASE = np.array([1.0, .9375, .3125, .3, .5])
 MEAN_GROWTH = np.array([.5, .375, .125, .3, .25])
 MINIMUM_BASIC_CARDS = 2
 SIGMA_BASE, SIGMA_GROWTH = 6., 2.
 CAP_SIGMA_BASE, CAP_SIGMA_GROWTH = 3.5, .35
-FILLED_RARE_SIGMA_BASE, FILLED_RARE_SIGMA_GROWTH = .81685, .2108
-TOTAL_RARE_SIGMA_BASE, TOTAL_RARE_SIGMA_GROWTH = .7701, .1921
+TOTAL_RARE_SIGMA_BASE, TOTAL_RARE_SIGMA_GROWTH = .55, .05
 EDITION_SOURCE = (ROOT / "godot/scripts/deck_editions.gd").read_text(encoding="utf-8")
 EDITION_IDS = re.findall(r'"([^"]+)"', re.search(r"const IDS: Array\[String\] = \[(.*?)\]", EDITION_SOURCE, re.S)[1])
 EDITION_SCORE_MAP = {
@@ -46,28 +45,28 @@ def fit(region):
     mean = MEAN_BASE + MEAN_GROWTH * (region - 1)
     sigma = SIGMA_BASE + SIGMA_GROWTH * (region - 1)
     cap_sigma = CAP_SIGMA_BASE + CAP_SIGMA_GROWTH * (region - 1)
-    filled_rare_sigma = FILLED_RARE_SIGMA_BASE + FILLED_RARE_SIGMA_GROWTH * (region - 1)
     total_rare_sigma = TOTAL_RARE_SIGMA_BASE + TOTAL_RARE_SIGMA_GROWTH * (region - 1)
-    constrained_variances = np.square([cap_sigma / 5.0, filled_rare_sigma, total_rare_sigma])
+    constrained_variances = np.square([cap_sigma / 5.0, total_rare_sigma])
     score_mean = float(mean @ A)
     score_cap = int(math.ceil(score_mean + 7.0 * sigma))
     upper = [min(int(score_cap // A_INT[i]), EDITION_TOTAL if i == 3 else 100) for i in range(5)]
+    capacity_points, filled_points, empty_points, edition_points, sticker_points = A_INT
 
     # Enumerate all valid integer states within the score cap (tail probability < 1e-5).
     states = []
     for x in range(upper[0] + 1):
-        rem0 = score_cap - 12 * x
+        rem0 = score_cap - capacity_points * x
         cap_base = 20 + 5 * x
-        for z in range(min(upper[3], rem0 // 15) + 1):
+        for z in range(min(upper[3], rem0 // edition_points) + 1):
             pats = PATTERNS.get(z)
             if not pats:
                 continue
-            rem1 = rem0 - 15 * z
-            for y2 in range(min(upper[2], rem1 // 6) + 1):
-                rem2 = rem1 - 6 * y2
-                for y1 in range(min(upper[1], rem2 // 8) + 1):
-                    rem3 = rem2 - 8 * y1
-                    max_w = min(upper[4], rem3 // 5)
+            rem1 = rem0 - edition_points * z
+            for y2 in range(min(upper[2], rem1 // empty_points) + 1):
+                rem2 = rem1 - empty_points * y2
+                for y1 in range(min(upper[1], rem2 // filled_points) + 1):
+                    rem3 = rem2 - filled_points * y1
+                    max_w = min(upper[4], rem3 // sticker_points)
                     best_w = -1
                     for gambit, compression, bound in pats:
                         cap = cap_base - 20 * gambit
@@ -83,8 +82,8 @@ def fit(region):
     v = np.array(states, dtype=np.int16)
     s_centered = v @ A - score_mean
     x_delta, filled_delta, empty_delta = (v[:, :3] - mean[:3]).T
-    constrained_deltas = np.column_stack([x_delta, filled_delta, filled_delta + empty_delta])
-    # Fit the means and the variances of score, capacity, filled rare slots and total rare slots.
+    constrained_deltas = np.column_stack([x_delta, filled_delta + empty_delta])
+    # Fit the means and the variances of score, capacity and total rare slots.
     f = np.column_stack([
         v - mean,
         (s_centered * s_centered - sigma * sigma) / (sigma * sigma),
@@ -99,7 +98,7 @@ def fit(region):
 
     opt = minimize(
         objective,
-        np.array([0., 0., 0., 0., 0., -.5, -.5, -.5, -.5]),
+        np.array([0., 0., 0., 0., 0., -.5, -.5, -.5]),
         jac=True,
         method="L-BFGS-B",
         options={"maxiter": 1000, "gtol": 1e-10, "ftol": 1e-15, "maxcor": 25},
@@ -116,22 +115,21 @@ def fit(region):
 
     h = opt.x[:5]
     gamma = float(-opt.x[5] / (sigma * sigma))
-    cap_beta, filled_rare_beta, total_rare_beta = -opt.x[6:] / constrained_variances
+    cap_beta, total_rare_beta = -opt.x[6:] / constrained_variances
 
     filled, empty = np.indices((upper[1] + 1, upper[2] + 1))
-    rare_scores = A_INT[1] * filled + A_INT[2] * empty
+    rare_scores = filled_points * filled + empty_points * empty
     allowed_rare = rare_scores <= score_cap
     rare_logs = (h[1] * filled + h[2] * empty
-                 - filled_rare_beta * (filled - mean[1]) ** 2
                  - total_rare_beta * (filled + empty - mean[1] - mean[2]) ** 2)
     capacity_steps = np.arange(upper[0] + 1)
     editions = np.arange(upper[3] + 1)
     stickers = np.arange(upper[4] + 1)
     groups = [
-        (A_INT[0] * capacity_steps, h[0] * capacity_steps - cap_beta * (capacity_steps - mean[0]) ** 2),
+        (capacity_points * capacity_steps, h[0] * capacity_steps - cap_beta * (capacity_steps - mean[0]) ** 2),
+        (edition_points * editions, h[3] * editions),
+        (sticker_points * stickers, h[4] * stickers),
         (rare_scores[allowed_rare], rare_logs[allowed_rare]),
-        (A_INT[3] * editions, h[3] * editions),
-        (A_INT[4] * stickers, h[4] * stickers),
     ]
 
     # Measure exact validity acceptance rate of the unconstrained 1D score-DP proposal.
@@ -159,14 +157,12 @@ def fit(region):
         score_mean=score_mean,
         score_sigma=sigma,
         cap_sigma=cap_sigma,
-        filled_rare_sigma=filled_rare_sigma,
         total_rare_sigma=total_rare_sigma,
         score_cap=score_cap,
         upper=upper,
         linear=h.tolist(),
         gamma=gamma,
         cap_beta=float(cap_beta),
-        filled_rare_beta=float(filled_rare_beta),
         total_rare_beta=float(total_rare_beta),
     )
     report = dict(
@@ -178,6 +174,8 @@ def fit(region):
         score_stddev=math.sqrt(float(A @ actual_cov @ A)),
         capacity_mean=20.0 + 5.0 * float(actual_mean[0]),
         capacity_stddev=5.0 * math.sqrt(float(actual_cov[0, 0])),
+        total_rare_mean=float(actual_mean[1:3].sum()),
+        total_rare_stddev=math.sqrt(float(actual_cov[1:3, 1:3].sum())),
         eigenvalues=eigenvalues.tolist(),
         minimum_direction_cosine=abs(float(eigenvectors[:, 0] @ A / np.linalg.norm(A))),
         max_moment_error=float(abs(gradient).max()),
@@ -187,7 +185,10 @@ def fit(region):
         seconds=time.perf_counter() - started,
         marginals=[np.bincount(v[:, i], weights=p, minlength=int(upper[i]) + 1).tolist() for i in range(5)],
     )
-    print(json.dumps({k: report[k] for k in ["region", "states", "score_mean", "score_stddev", "capacity_mean", "capacity_stddev", "max_moment_error", "acceptance", "seconds"]}), flush=True)
+    print(json.dumps({k: report[k] for k in [
+        "region", "states", "score_mean", "score_stddev", "capacity_mean", "capacity_stddev",
+        "total_rare_mean", "total_rare_stddev", "max_moment_error", "acceptance", "seconds",
+    ]}), flush=True)
     return record, report
 
 

@@ -16,9 +16,9 @@ func _initialize() -> void:
 	var starter_signatures := {}
 	for sample in range(1000):
 		var starter := Catalog.create_region_one_starter_deck_a(100, random)
-		assert(starter.size() == 14)
+		assert(starter.size() == 15)
 		var basics := starter.filter(func(card): return card.rarity == "basic")
-		assert(basics.size() == 12 and starter.filter(func(card): return card.effect == "solar_fragment").size() == 2)
+		assert(basics.size() == 12 and starter.filter(func(card): return card.effect == "solar_fragment").size() == 3)
 		var names := _check_basics(basics)
 		assert(names.size() == 4 and names.has("개척 베기") and names.has("기회 창출"))
 		assert(names.values().all(func(count): return count == 3))
@@ -47,13 +47,13 @@ func _initialize() -> void:
 	a.seed = 91
 	b.seed = 91
 	assert(Catalog.create_region_one_starter_deck_a(12, a) == Catalog.create_region_one_starter_deck_a(12, b))
-	print("PASS: card pool, 14-card starter, capacity distributions, basic roles, 1.33x copy bags, editing and generated deck invariants")
+	print("PASS: card pool, 15-card starter, capacity distributions, basic roles, 1.33x copy bags, editing and generated deck invariants")
 	quit()
 
 
 func _check_catalogue() -> void:
 	assert(Catalog.BASIC_CARDS.size() == 9)
-	assert(Catalog.BASIC_CARDS.all(func(c): return c.cost == 1 and c.name != "잽"))
+	assert(Catalog.BASIC_CARDS.all(func(c): return c.cost == (2 if c.name == "별의 장막" else 1) and c.name != "잽"))
 	var all: Array = Catalog.BASIC_CARDS + Catalog.SPECIAL_CARDS + Catalog.RARE_CARDS + Catalog.LEGENDARY_CARDS
 	for card in all:
 		assert(card.name not in ["타격", "수비", "빈틈 메우기", "날 세우기"])

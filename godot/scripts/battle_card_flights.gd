@@ -4,6 +4,7 @@ class_name BattleCardFlights
 const BattleSpeed = preload("res://scripts/battle_animation_speed.gd")
 
 signal finished(cancelled: bool)
+signal flight_started(ghost: Control, card_id: int)
 
 const DRAW_DURATION_MS := 300.0
 const DELIVERY_DURATION_MS := 820.0
@@ -85,6 +86,7 @@ func play() -> void:
 		hidden_modulate.a = 0.0
 		target.modulate = hidden_modulate
 		_flights.append({
+			"card_id": int(item.get("card", {}).get("id", -1)),
 			"ghost": ghost,
 			"target": target,
 			"original_visibility": original_visibility,
@@ -131,6 +133,10 @@ func _process(delta: float) -> void:
 			eased_transform = _interpolate_pose(flight["from"], flight["to"], eased_progress)
 		var ghost := flight["ghost"] as Control
 		if is_instance_valid(ghost):
+			if flight.has("card_id"):
+				var card_id: int = flight["card_id"]
+				flight.erase("card_id")
+				flight_started.emit(ghost, card_id)
 			_set_control_pose(ghost, eased_transform)
 			ghost.modulate.a = _delivery_opacity(eased_progress) if bool(flight["enemy_delivery"]) \
 				else lerpf(0.8, 1.0, eased_progress)

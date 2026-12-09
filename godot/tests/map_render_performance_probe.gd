@@ -59,6 +59,23 @@ func _run() -> void:
 	assert(initial_checks > 0 and initial_checks < seen.size() / 10)
 	assert(map_view.tracked_mask == 2, "Fog must mark the unseen tile to the east")
 
+	var world_draws := map_view.world_draws
+	var overlay_draws := map_view.overlay_draws
+	map_view.play_wayfinder_reveal(player, [player + Vector2i(4, 0), player + Vector2i(24, 0)])
+	await process_frame
+	await process_frame
+	map_view._process(0.21)
+	await process_frame
+	await process_frame
+	map_view._process(0.14)
+	await process_frame
+	await process_frame
+	assert(map_view.overlay_draws > overlay_draws and map_view.world_draws == world_draws,
+		"Wayfinder glyphs must fly and dissolve on the overlay without rebuilding terrain")
+	assert(map_view._wayfinder_burst.shots.size() == 2)
+	map_view._process(1.0)
+	assert(map_view._wayfinder_burst.is_empty())
+
 	map_view.camera_center.x += 1.0
 	map_view.queue_redraw()
 	await process_frame

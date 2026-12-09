@@ -225,6 +225,7 @@ func run() -> void:
 	view.size = Vector2(640.0, 480.0)
 	view.gate_hover_requested.connect(game._show_map_gate_hover_tooltip)
 	view.gate_hover_clear_requested.connect(game._request_gate_hover_clear)
+	view.tile_pressed.connect(game._on_map_tile_pressed)
 	var pointer := view.size * 0.5
 	view._update_deck_hover(pointer)
 	assert(game.active_gate_hover_tooltip == null, "Undiscovered gates must remain hidden")
@@ -234,12 +235,6 @@ func run() -> void:
 	assert(is_instance_valid(tooltip) and tooltip.mouse_filter == Control.MOUSE_FILTER_STOP)
 	var buttons := _check_gate_panel_order(tooltip)
 	assert(not buttons[0].disabled and buttons[1].disabled and buttons[2].disabled and not buttons[4].disabled)
-	var option_labels := tooltip.find_children("*", "Label", true, false)
-	assert(option_labels.any(func(label: Label) -> bool:
-		return label.text == "이번 지역에서 " and label.get_theme_color("font_color") == Color.WHITE
-	), "Hover should evaluate the gate's region even from elsewhere")
-	assert(option_labels.any(func(label: Label) -> bool: return label.text == "압수관 3마리 처치 (현재 : 2)"))
-	assert(option_labels.any(func(label: Label) -> bool: return label.text == "이번 지역 전투 4승 이상 (현재 3승)"))
 	view._update_deck_hover(pointer + Vector2.ONE)
 	assert(game.active_gate_hover_tooltip == tooltip, "Motion inside one gate must reuse its tooltip")
 	var outside := pointer + Vector2(0.0, -view.tile_size)
@@ -320,6 +315,7 @@ func run() -> void:
 	game.active_gate_hover_tooltip.find_children("*", "Button", true, false)[0].pressed.emit()
 	game._complete_gate_open(card_gate_pos, card_toll, 77)
 	assert(card_gate.opened and game.run_state.inventory_cards.is_empty())
+	await process_frame
 	var kill_gate_pos: Vector2i = game.run_state.position + Vector2i.UP
 	var kill_options := Gate.kill_options_for_encounters({40: 3})
 	var kill_gate := Gate.create_gate(kill_gate_pos, 2, 71, kill_options)
@@ -331,14 +327,27 @@ func run() -> void:
 	game.run_state.defeated_enemy_counts[target_name] = kill_option.threshold - 1
 	var before_gate: Vector2i = game.run_state.position
 	game._on_map_tile_pressed(kill_gate_pos)
+	var tooltip_style := game.active_gate_hover_tooltip.get_theme_stylebox("panel") as StyleBoxFlat
+	assert(tooltip_style.shadow_size == 16 and is_equal_approx(tooltip_style.shadow_color.a, 0.5))
 	assert(game.active_gate_hover_tooltip.find_children("*", "Button", true, false).is_empty())
+	assert(game.active_gate_hover_tooltip.find_children("*", "Label", true, false).is_empty())
+	assert(game.active_gate_hover_tooltip.find_children("LitVictoryMark*", "Control", true, false).size() == kill_option.threshold - 1)
+	assert(game.active_gate_hover_tooltip.find_children("UnlitVictoryMark*", "Control", true, false).size() == 1)
+	var portraits := game.active_gate_hover_tooltip.find_children("*", "TextureRect", true, false)
+	assert(portraits.size() == 1 and portraits[0].texture == game.EnemyTileArt.texture_for({"name": target_name}))
 	assert(game.active_gate_hover_tooltip.mouse_filter == Control.MOUSE_FILTER_IGNORE)
+	assert(not kill_gate.opened and game.run_state.position == before_gate)
+	_press_map_key(KEY_UP)
 	assert(not kill_gate.opened and game.run_state.position == before_gate)
 	game._hide_gate_hover_tooltip()
 	game.run_state.defeated_enemy_counts[target_name] += 1
-	game._try_move(kill_gate_pos)
+	_press_map_key(KEY_UP)
 	assert(not kill_gate.opened and game.run_state.position == before_gate)
-	game._on_map_tile_pressed(kill_gate_pos)
+	assert(game.gate_hover_position == kill_gate_pos and is_instance_valid(game.active_gate_hover_tooltip))
+	assert(game.active_gate_hover_tooltip.find_children("UnlitVictoryMark*", "Control", true, false).is_empty())
+	_press_map_key(KEY_UP, true)
+	assert(not kill_gate.opened and game.run_state.position == before_gate)
+	_press_map_key(KEY_UP)
 	assert(kill_gate.opened and game.run_state.position == before_gate and game.run_state.player_hp == 55)
 	assert(view._gate_openings.has(kill_gate_pos))
 	view._process(view.GATE_OPENING_DURATION)
@@ -365,8 +374,12 @@ func run() -> void:
 	game._on_map_tile_pressed(corridor_end)
 	assert(not game.map_travel_active and not travel_gate.opened)
 	assert(not game.MapTravel.is_safe_known_tile(game.run_state.map, corridor_gate, corridor_start, [], auto_progress))
+	view.camera_center = Vector2(corridor_gate) + Vector2(0.5, 0.5)
 	game._on_map_tile_pressed(corridor_gate)
-	assert(game.map_travel_active and not travel_gate.opened and view._gate_openings.is_empty())
+	assert(not game.map_travel_active and not travel_gate.opened and game.gate_hover_position == corridor_gate)
+	_click_at(view.gate_anchor_global_rect(corridor_gate).get_center())
+	assert(game.map_travel_active and not travel_gate.opened and view._gate_openings.is_empty(),
+		"A real click on the same gate must confirm the tooltip and start the approach")
 	for _frame in range(8):
 		game._process_map_travel(1.0)
 	assert(not game.map_travel_active and travel_gate.opened and game.run_state.position == corridor_gate + Vector2i.LEFT)
@@ -381,19 +394,19 @@ func run() -> void:
 	game.queue_free()
 	host.free()
 	await process_frame
-	print("PASS: read-only kill conditions, explicit gate opening, separate traversal, path blocking, and legacy gate options")
+	print("PASS: gate confirmation by map click or movement key, separate traversal, path blocking, and legacy gate options")
 	quit()
 
 
 func _check_gate_panel_order(panel: Control) -> Array[Node]:
 	var buttons := panel.find_children("*", "Button", true, false)
 	assert(buttons.size() == 5)
-	for index in range(3):
-		assert(buttons[index].find_children("*", "Label", true, false)[0].text == "[조건]")
-	var trial_labels := buttons[3].find_children("*", "Label", true, false)
-	var toll_labels := buttons[4].find_children("*", "Label", true, false)
-	assert(trial_labels.size() == 1 and trial_labels[0].text == "다음 전투 적 힘 +2")
-	assert(toll_labels.size() == 1 and toll_labels[0].text == "체력 15 소모")
+	assert(panel.find_children("*", "Label", true, false).is_empty())
+	assert(buttons.all(func(button): return button.text.is_empty() and button.tooltip_text.is_empty()))
+	assert(buttons[1].find_children("LitVictoryMark*", "Control", true, false).size() == 2)
+	assert(buttons[1].find_children("UnlitVictoryMark*", "Control", true, false).size() == 1)
+	assert(buttons[2].find_children("LitVictoryMark*", "Control", true, false).size() == 3)
+	assert(buttons[2].find_children("UnlitVictoryMark*", "Control", true, false).size() == 1)
 	return buttons
 
 
@@ -401,6 +414,14 @@ func _move_pointer(point: Vector2) -> void:
 	var motion := InputEventMouseMotion.new()
 	motion.position = point
 	root.push_input(motion, true)
+
+
+func _press_map_key(keycode: Key, echo: bool = false) -> void:
+	var press := InputEventKey.new()
+	press.keycode = keycode
+	press.pressed = true
+	press.echo = echo
+	root.push_input(press, true)
 
 
 func _click_at(point: Vector2) -> void:

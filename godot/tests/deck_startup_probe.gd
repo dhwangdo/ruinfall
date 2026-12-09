@@ -30,7 +30,7 @@ func run() -> void:
 	var deck: Dictionary = game.run_state.owned_decks[0]
 	assert(deck.id == "starter" and deck.capacity == 20 and deck.rare_slot_capacity == 0)
 	# Floor-card materialization also advances the shared ID counter.
-	assert(deck.cards.size() == 14 and game.run_state.next_card_id >= 15)
+	assert(deck.cards.size() == 15 and game.run_state.next_card_id >= 16)
 	assert(game.run_state.deck == deck.cards and game.run_state.active_deck_id == deck.id)
 	assert(game.run_state.player_hp == 70 and game.run_state.max_hp == 70)
 	assert(game.run_state.gods_lament_charges == 0)
@@ -50,7 +50,7 @@ func run() -> void:
 			attacks[card.name] = true
 		else:
 			defenses[card.name] = true
-	assert(attacks.size() == 2 and defenses.size() == 2 and solar_count == 2)
+	assert(attacks.size() == 2 and defenses.size() == 2 and solar_count == 3)
 	await _check_region_entry_and_save(game)
 	game.queue_free()
 	await process_frame

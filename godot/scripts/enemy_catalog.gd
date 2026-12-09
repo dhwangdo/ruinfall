@@ -121,10 +121,15 @@ static func _single_encounter_blueprints(encounter_index: int) -> Array[Dictiona
 				{"damage": 8, "hits": 3, "random_no_repeat": true},
 				{"player_vulnerable_gain": 2, "random_no_repeat": true},
 			], {"variant": "goblin", "turn_end_strength_gain": 1, "trait": "전투 시작 시 가장 왼쪽 파일 맨 아래에 앞면 유물을 추가합니다. 적 턴 종료 시 힘 1을 얻습니다."})]
-		5:
+		5, 92:
 			var rats: Array[Dictionary] = []
+			var passives := {"tutorial_skip_enabled": true} if encounter_index == 92 else {}
 			for _rat_index in range(3):
-				rats.append(_enemy("쥐", 15, [{"damage": 6, "cycle": true}]))
+				rats.append(_enemy("쥐", 18, [
+					{"damage": 5, "random_no_repeat": true},
+					{"damage": 7, "random_no_repeat": true},
+					{"strength_gain": 3, "random_no_repeat": true},
+				], passives))
 			return rats
 		6:
 			var curses: Array = []
@@ -145,37 +150,17 @@ static func _single_encounter_blueprints(encounter_index: int) -> Array[Dictiona
 			for _beetle_index in range(2):
 				beetles.append(_thorn_beetle())
 			return beetles
-		14:
-			return [_enemy("청소부", 173, [
-				{"player_weak_gain": 2, "player_vulnerable_gain": 2, "cycle": true},
-				{"damage": 17, "cycle": true},
-				{"damage": 7, "hits": 2, "cycle": true},
-				{"damage": 12, "strength_gain": 3, "cycle": true},
-			], {"is_boss": true})]
-		15:
-			return [_enemy("간수", 288, [
-				{"player_weak_gain": 2, "player_vulnerable_gain": 2, "cycle": true},
-				{"damage": 23, "cycle": true},
-				{"damage": 23, "cycle": true},
-				{"strength_gain": 6, "cycle": true},
-			], {"is_boss": true})]
-		16:
-			return [_enemy("거대 지룡", 215, [
-				{"rock_count": 1, "first_action_rock_count": 2, "strength_gain": 5, "cycle": true},
-				{"damage": 14, "cycle": true},
-				{"damage": 7, "hits": 2, "cycle": true},
-			], {"is_boss": true, "trait": "첫 행동에는 모든 파일에 돌 2장, 이후 1장을 놓습니다."})]
 		19:
 			return [_enemy("진흙 인형", 58, [
-				{"damage": 15, "random_no_repeat": true},
-				{"damage": 10, "heal_gain": 6, "random_no_repeat": true},
+				{"damage": 12, "strength_gain": 3, "random_no_repeat": true},
+				{"damage": 10, "heal_gain": 10, "random_no_repeat": true},
 				{"player_vulnerable_gain": 2, "random_no_repeat": true},
 			])]
 		20:
 			return [_enemy("꼭두각시 거병", 71, [
 				{"damage": 10, "player_weak_gain": 1, "random_no_repeat": true},
 				{"damage": 13, "player_vulnerable_gain": 1, "random_no_repeat": true},
-				{"damage": 15, "player_vulnerable_gain": 1, "random_no_repeat": true},
+				{"damage": 10, "strength_gain": 5, "random_no_repeat": true},
 			]), _enemy("인형술사", 6, [{}], {"fixed_max_hp": true, "stun_ally_on_death": "puppetColossus", "trait": "쓰러지면 함께 나온 꼭두각시 거병의 다음 행동을 한 번 취소합니다."})]
 		22:
 			return [_enemy("실을 짜는 거미", 69, [
@@ -212,17 +197,6 @@ static func _single_encounter_blueprints(encounter_index: int) -> Array[Dictiona
 			for _rat_index in range(2):
 				pair_rats.append(_enemy("쥐", 15, [{"damage": 5, "cycle": true}], {"tutorial_skip_enabled": true}))
 			return pair_rats
-		91:
-			return [_enemy("문지기 골렘", 60, [
-				{"damage": 10, "cycle": true},
-				{"strength_gain": 3, "cycle": true},
-				{"damage": 12, "cycle": true},
-			], {"is_boss": true, "fixed_max_hp": true, "tutorial_skip_enabled": true})]
-		92:
-			var trio_rats: Array[Dictionary] = []
-			for _rat_index in range(3):
-				trio_rats.append(_enemy("쥐", 15, [{"damage": 6, "cycle": true}], {"tutorial_skip_enabled": true}))
-			return trio_rats
 		_:
 			return []
 
@@ -245,7 +219,7 @@ static func _region_one_pair_candidates() -> Array[Dictionary]:
 	return [
 		_enemy("굶주린 들개", 33, [
 			{"damage": 11, "random_no_repeat": true},
-			{"damage": 11, "random_no_repeat": true},
+			{"damage": 8, "strength_gain": 3, "random_no_repeat": true},
 			{"player_vulnerable_gain": 2, "random_no_repeat": true},
 		]),
 		_enemy("칼잡이", 28, [
@@ -260,7 +234,7 @@ static func _region_one_pair_candidates() -> Array[Dictionary]:
 			{"damage": 20, "self_destruct": true, "loop_to": 3},
 		]),
 		_enemy("하수구 쥐", 37, [
-			{"player_weak_gain": 2, "random_no_repeat": true},
+			{"player_weak_gain": 2, "strength_gain": 2, "random_no_repeat": true},
 			{"damage": 4, "hits": 2, "random_no_repeat": true},
 			{"damage": 6, "player_vulnerable_gain": 1, "random_no_repeat": true},
 		], {"action_discard_count": 1, "discard_priority": "rarity",

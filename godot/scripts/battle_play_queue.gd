@@ -102,7 +102,7 @@ func _run_next(game) -> void:
 	var entry: Dictionary = entries.pop_front()
 	var card_id := int(entry["card_id"])
 	var card: Dictionary = game._battle_hand_card(card_id)
-	var valid: bool = game.CardUse.is_playable(card)
+	var valid: bool = game.CardUse.is_playable(card) and game.BattleRules.DiceRules.has_required_dice(game.battle_state, card)
 	if valid and game.CardUse.requires_target(card):
 		var enemies: Array = game.battle_state.get("enemies", [])
 		var target := int(entry["target"])

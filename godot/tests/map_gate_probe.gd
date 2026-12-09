@@ -46,7 +46,10 @@ func _initialize() -> void:
 					region_enemies += 1
 			total_gates += gates_in_region.size()
 			total_enemies += region_enemies
-			assert(gates_in_region.size() >= 1, "Expected at least 1 gate in region %d seed %d" % [region, seed_val])
+			var min_gates := 4 if region < 3 else 1
+			var max_gates := 6 if region < 3 else 2
+			assert(gates_in_region.size() >= min_gates and gates_in_region.size() <= max_gates,
+				"Expected %d–%d gates in region %d seed %d, got %d" % [min_gates, max_gates, region, seed_val, gates_in_region.size()])
 
 			# Compare 8-way tile reachability WITH gates open vs WITH all gates closed!
 			var walkable: Dictionary = map_data["walkable"]

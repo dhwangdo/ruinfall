@@ -4,6 +4,7 @@ const Battle = preload("res://scripts/battle_rules.gd")
 const Catalog = preload("res://scripts/card_catalog.gd")
 const Model = preload("res://scripts/deck_generation_model.gd")
 const Map = preload("res://scripts/map_rules.gd")
+const FloorDecks = preload("res://scripts/floor_deck_generation.gd")
 const Save = preload("res://scripts/run_save.gd")
 const Stickers = preload("res://scripts/stickers.gd")
 const Keywords = preload("res://scripts/card_keywords.gd")
@@ -57,20 +58,20 @@ func _check_battle() -> void:
 
 	var solar := _card("solar_fragment", 190)
 	assert(Battle.CardUse.requires_target(solar) and Battle.CardUse.is_attack(solar))
-	assert(Formatter.format(solar) == "피해를 24 줍니다.\n취약을 3 부여합니다.\n영구 소멸.")
+	assert(Formatter.format(solar) == "피해를 16 줍니다.\n취약을 2 부여합니다.\n영구 소멸.")
 	var old_solar := solar.duplicate(true)
 	old_solar.merge({"kind": "skill", "use_mode": "untargeted", "value": 32, "description": "{damage}피해를 32 줍니다.", "stickers": ["hook"]}, true)
 	Save._update_saved_cards({"deck": [old_solar]})
-	assert(old_solar.value == 24 and Battle.CardUse.requires_target(old_solar) and Battle.CardUse.is_attack(old_solar))
+	assert(old_solar.value == 16 and Battle.CardUse.requires_target(old_solar) and Battle.CardUse.is_attack(old_solar))
 	assert(Formatter.format(old_solar) == Formatter.format(solar))
 	assert(old_solar.permanent_origin_id == 190 and Stickers.has_sticker(old_solar, "hook"))
 	var single := _battle()
 	single.hand = [solar]
-	assert(Preview.describe(solar, solar.description, single, 0).contains("피해를 4 줍니다."))
+	assert(Preview.describe(solar, solar.description, single, 0).contains("피해를 0 줍니다."))
 	var single_view := {}
 	single = Battle.play_card(Battle.select_enemy_target(single, 1), solar.id, single_view)
-	assert(single.enemies[0].hp == 50 and single.enemies[1].hp == 76)
-	assert(single.enemies[0].get("vulnerable", 0) == 0 and single.enemies[1].vulnerable == 3)
+	assert(single.enemies[0].hp == 50 and single.enemies[1].hp == 84)
+	assert(single.enemies[0].get("vulnerable", 0) == 0 and single.enemies[1].vulnerable == 2)
 	assert(single_view.hits.size() == 1 and single_view.hits[0].enemy_index == 1)
 	var copy := solar.duplicate(true)
 	copy.id = -40
@@ -81,15 +82,15 @@ func _check_battle() -> void:
 	before.next_card_echo_triggers = 3
 	var echo_view := {}
 	var after := Battle.play_card(Battle.select_enemy_target(before, 1), -40, echo_view)
-	assert(echo_view.hits.map(func(hit): return hit.damage) == [24, 36, 36])
-	assert(after.enemies[0].hp == 50 and after.enemies[1].hp == 4)
-	assert(after.enemies[1].vulnerable == 9)
+	assert(echo_view.hits.map(func(hit): return hit.damage) == [16, 24, 24])
+	assert(after.enemies[0].hp == 50 and after.enemies[1].hp == 36)
+	assert(after.enemies[1].vulnerable == 6)
 	assert(after.permanent_consumed == {190: true})
 	assert(after.hand.size() == 2 and after.exhausted.size() == 1)
 	var saved := {"deck": [solar], "owned_decks": [{"cards": [solar]}]}
 	Save.consume_permanent_cards(saved, after.permanent_consumed, {})
 	assert(saved.deck.is_empty() and saved.owned_decks[0].cards.is_empty())
-	assert(Battle.play_card(Battle.select_enemy_target(after, 0), -41).enemies[0].hp == 46)
+	assert(Battle.play_card(Battle.select_enemy_target(after, 0), -41).enemies[0].hp == 50)
 
 	var decree := _card("death_sentence", 191)
 	before = _battle()
@@ -131,6 +132,7 @@ func _check_battle() -> void:
 	Save._update_saved_cards({"deck": [old_star_chart, manually_stickered]})
 	assert(not old_star_chart.has("comet") and Stickers.card_sticker_ids(old_star_chart) == ["moonstone"])
 	assert(old_star_chart.effect == "meteor" and old_star_chart.value == 9 and old_star_chart.kind == "strike")
+	assert(old_star_chart.meteor_star_gain == 2)
 	assert(old_star_chart.permanent_origin_id == 194 and old_star_chart.description.ends_with("{permanent}영구 소멸."))
 	assert(Stickers.has_sticker(manually_stickered, "comet"))
 
@@ -147,67 +149,84 @@ func _check_new_permanent_effects() -> void:
 	var chart := _card("meteor", 201)
 	before = _battle()
 	before.enemies[0].physical_block = 0
+	before.enemies[0].hp = 100
 	before.hand = [chart]
 	before.stars = 3
 	before.temporary_solitaire_actions = 1
 	after = Battle.play_card(before, chart.id, view)
-	assert(view.hits.size() == 4 and view.hits.all(func(hit): return hit.damage == 9))
+	assert(view.hits.size() == 6 and view.hits.all(func(hit): return hit.damage == 9))
 	assert(after.stars == 0 and after.temporary_solitaire_actions == 0 and after.permanent_consumed.has(chart.id))
 
-	var quill := _card("sulfur_quill", 202)
-	var evade: Dictionary = Catalog.SPECIAL_CARDS.filter(func(card): return card.name == "과감한 회피")[0]
-	evade = Catalog._make_card(evade, 203)
-	var discarded_a := Catalog._make_card(Catalog.BASIC_CARDS[0], 204)
-	var discarded_b := Catalog._make_card(Catalog.BASIC_CARDS[1], 205)
+	var clover := _card("dice_twenty_leaf_clover", 202)
+	var draw_pile: Array[Dictionary] = []
+	for index in range(3):
+		draw_pile.append(Catalog._make_card(Catalog.BASIC_CARDS[index], 204 + index))
 	before = _battle()
-	before.enemies[0].physical_block = 0
-	before.hand = [quill, evade, discarded_a, discarded_b]
-	after = Battle.play_card(before, quill.id)
-	assert(after.permanent_consumed.has(quill.id) and after.enemies[0].hp == 50)
-	after = Battle.play_card(after, evade.id, view)
-	assert(after.enemies[0].hp == 0 and after.enemies[1].hp == 50 and view.hits.size() == 4)
-	assert(after.enemy_hp == 50 and after.target_enemy_index == 1)
+	before.hand = [clover]
+	before.piles = [draw_pile]
+	after = Battle.play_card(before, clover.id)
+	assert(clover.tier == 1 and after.energy == before.energy and after.permanent_consumed.has(clover.id))
+	assert(after.dice == [20] and after.pending_draws == 2)
+	after = Battle.draw_from_file(Battle.draw_from_file(after, 0), 0)
+	assert(after.hand.size() == 2 and after.pending_draws == 0)
 
+	var blank_check := _card("blank_contract", 203)
+	blank_check.draw = 1
+	Save._update_saved_cards({"deck": [blank_check]})
+	assert(blank_check.draw == 3 and Formatter.format(blank_check).contains("카드를 3장 뽑습니다."))
 	before = _battle()
-	before.hand = [quill]
-	before.piles = [[discarded_a.duplicate(true)]]
-	after = Battle.play_card(before, quill.id)
-	after.pending_pile_operation = "discardTop"
-	var file_discard_view := {}
-	after = Battle.resolve_pile_operation(after, 0, file_discard_view)
-	assert(file_discard_view.hits.size() == 2 and after.enemies[0].hp == 45 and after.enemies[1].hp == 75)
+	before.hand = [blank_check]
+	before.piles = [draw_pile]
+	after = Battle.play_card(before, blank_check.id)
+	assert(after.pending_draws == 3)
+	for _draw in range(3):
+		after = Battle.draw_from_file(after, 0)
+	assert(after.hand.size() == 3 and after.pending_draws == 0)
+	assert(Battle.effective_card_cost(after, after.hand[0]) == 0)
 
-	before = _battle()
-	before.hand = [quill, discarded_b]
-	before.piles = [[discarded_a.duplicate(true)]]
-	after = Battle.play_card(before, quill.id)
-	after.enemies[0].discard_pile_index = 0
-	Battle._discard_targeted_file_top(after, 0, 1)
-	assert(after.enemies[0].hp == 50 and after.enemies[1].hp == 100)
-	after = Battle.end_turn(after)
-	assert(not after.has("sulfur_quill_damage") and after.enemies[1].hp == 100)
 
-	before = _battle()
-	before.enemies[0].hp = 5
-	before.enemies[0].physical_block = 0
-	before.enemies[1].hp = 5
-	before.hand = [quill, evade, discarded_a, discarded_b]
-	after = Battle.play_card(before, quill.id)
-	after = Battle.play_card(after, evade.id, view)
-	assert(after.status == "won" and after.pending_play_card_id == -1 and after.player_block == 0)
-	assert(view.hits.size() == 2 and after.hand.any(func(card): return card.id == evade.id))
+func _check_region_one_count_table() -> void:
+	var table: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(Model.PERMANENT_TABLE_PATH))
+	var cdf := 0.0
+	var mean := 0.0
+	var second_moment := 0.0
+	var tail := 0.0
+	for row: Array in table.rows[0]:
+		var probability := float(row[3]) - cdf
+		cdf = float(row[3])
+		var count := int(row[0])
+		assert(probability > 0.0 and row[1] == 0 and row[2] == 0)
+		mean += count * probability
+		second_moment += count * count * probability
+		if count >= 4:
+			tail += probability
+	assert(cdf == 1.0)
+	var sigma := sqrt(second_moment - mean * mean)
+	assert(absf(mean - 0.4) < 1e-8 and absf(second_moment - 0.52) < 1e-8)
+	assert(absf(sigma - 0.6) < 1e-8 and absf(tail - 0.001) < 1e-8)
+	print("Region 1 count table: mean=%.9f sigma=%.9f P(4+)=%.9f" % [mean, sigma, tail])
 
 
 func _check_decks() -> void:
+	var fits: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(Model.TABLE_PATH))
+	var samples := 5000
 	for region in range(1, 8):
-		var random := RandomNumberGenerator.new()
-		random.seed = 9074 + region
+		var position := Vector2i(Map.START.x, Map.REGION_STRIDE * region + 18)
+		var fit: Dictionary = fits.regions[region - 1]
 		var counts := [0.0, 0.0, 0.0]
 		var score_sums := [0.0, 0.0]
 		var deck_counts := [0, 0]
-		for sample in range(4500):
-			var deck: Dictionary = Catalog.create_region_deck(region, 100, random).deck
+		var filled_sum := 0.0
+		var empty_sum := 0.0
+		var rare_squared_sum := 0.0
+		for sample in range(samples):
+			var deck: Dictionary = FloorDecks.generate({"seed": 42971 + sample}, position, 100).deck
 			var shape: Dictionary = deck.generation
+			assert(shape.k == region)
+			filled_sum += shape.y1
+			empty_sum += shape.y2
+			var rare_count: int = shape.y1 + shape.y2
+			rare_squared_sum += rare_count * rare_count
 			var actual := [0, 0, 0]
 			for card in deck.cards:
 				if card.rarity == "permanent":
@@ -220,15 +239,23 @@ func _check_decks() -> void:
 				points += actual[i] * Model.PERMANENT_POINTS[i]
 				counts[i] += actual[i]
 			assert(shape.spent == Model.score([shape.x, shape.y1, shape.y2, shape.z, shape.w]) + points)
+			assert(shape.spent <= int(fit.score_cap))
 			var group := int(points > 0)
 			score_sums[group] += shape.spent
 			deck_counts[group] += 1
-		var mean := counts.map(func(count): return count / 4500.0)
+		var mean := counts.map(func(count): return count / float(samples))
 		for i in range(3):
 			assert(absf(mean[i] - TARGETS[region - 1][i]) < .04)
 		assert(absf(mean[0] + mean[1] + mean[2] - .40) < .04)
 		print("Region %d tier means %s, ordinary/with-card scores %.2f / %.2f" % [
 			region, str(mean), score_sums[0] / deck_counts[0], score_sums[1] / deck_counts[1]])
+		var rare_mean := (filled_sum + empty_sum) / samples
+		var rare_sigma := sqrt(rare_squared_sum / samples - rare_mean * rare_mean)
+		assert(absf(filled_sum / samples - float(fit.mean[1])) < 0.05)
+		assert(absf(empty_sum / samples - float(fit.mean[2])) < 0.05)
+		assert(absf(rare_sigma - float(fit.total_rare_sigma)) < 0.06 * float(fit.total_rare_sigma))
+		print("Region %d floor deck rare slots: filled %.4f, empty %.4f, total %.4f +/- %.4f" % [
+			region, filled_sum / samples, empty_sum / samples, rare_mean, rare_sigma])
 
 
 func _check_floor() -> void:
@@ -251,6 +278,7 @@ func _check_floor() -> void:
 
 
 func _initialize() -> void:
+	_check_region_one_count_table()
 	_check_battle()
 	_check_new_permanent_effects()
 	_check_decks()

@@ -261,7 +261,7 @@ func _panel_style() -> StyleBoxFlat:
 	style.content_margin_top = 0
 	style.content_margin_right = 0
 	style.content_margin_bottom = 0
-	style.shadow_color = Color(0.0, 0.0, 0.0, 0.42)
+	style.shadow_color = Color(0.0, 0.0, 0.0, 0.34)
 	style.shadow_size = 16
 	style.shadow_offset = Vector2(0.0, 4.0)
 	return style

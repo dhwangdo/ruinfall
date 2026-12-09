@@ -45,6 +45,7 @@ func play_effect(s: Dictionary, effect: String, forged: bool = false) -> Diction
 
 
 func _initialize() -> void:
+	_check_required_dice()
 	# 1. Verify all 4 editions exist with exact scores and descriptions
 	assert(Editions.SCORES["ace"] == 1 and Editions.NAMES["ace"] == "에이스")
 	assert(Editions.SCORES["openingRoll"] == 1 and Editions.NAMES["openingRoll"] == "오프닝 롤")
@@ -173,11 +174,13 @@ func _initialize() -> void:
 	s = make_state()
 	s["piles"] = [[make_card("strike"), make_card("strike"), make_card("strike"), make_card("strike")]]
 	var palm_stars := int(s["stars"])
+	var palm := make_card("dice_palm_reading")
+	s["hand"].append(palm)
 	s["dice"] = [9]
-	s = play_effect(s, "dice_palm_reading")
-	assert(s["dice"] == [9] and s["hand"].is_empty() and s["stars"] == palm_stars)
+	s = Rules.play_card(s, palm.id)
+	assert(s["dice"] == [9] and s["hand"] == [palm] and s["stars"] == palm_stars)
 	s["dice"] = [10]
-	s = play_effect(s, "dice_palm_reading")
+	s = Rules.play_card(s, palm.id)
 	assert(s["pending_draws"] == 0 and s["hand"].size() == 3 and s["dice"].is_empty())
 	assert(s["piles"][0].size() == 1 and s["stars"] == palm_stars + 1)
 	assert(Formatter.format(make_card("dice_palm_reading")).contains("카드를 무작위로 3장 뽑고"))
@@ -329,3 +332,29 @@ func _initialize() -> void:
 
 	print("PASS: All 29 dice cards, 4 editions, rules, tooltips, and badges verified!")
 	quit()
+
+
+func _check_required_dice() -> void:
+	for test in [
+		["dice_palm_reading", [9]], ["dice_collapse_ray", [14]], ["dice_godsend", [15]],
+		["dice_critical", [16]], ["dice_catastrophe", [17]], ["dice_serendipity", [18]],
+		["dice_echo", [19]], ["dice_fusion", [20]], ["dice_fusion", [12, 9]], ["dice_polarize", [20]],
+	]:
+		var before := make_state()
+		var card := make_card(test[0])
+		before.hand = [card]
+		before.dice = test[1]
+		before.free_card_contracts = [2]
+		before.next_card_echo_triggers = 3
+		var view := {}
+		assert(Rules.play_card(before, card.id, view) == before, test[0])
+		assert(view.hits.is_empty())
+
+	var ace := make_state(["ace"])
+	ace.dice = [1, 2]
+	var fusion := make_card("dice_fusion")
+	ace.hand = [fusion]
+	assert(Rules.play_card(ace, fusion.id) == ace, "Fusion uses the effective dice total")
+	ace.dice = [1]
+	var echo := play_effect(ace, "dice_echo")
+	assert(echo.next_card_echo_triggers == 3 and echo.dice.is_empty())

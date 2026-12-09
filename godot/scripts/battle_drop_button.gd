@@ -39,6 +39,10 @@ var _file_drag_guarded := false
 var _file_drag_elapsed := 0.0
 var _file_drag_armed := false
 var _last_pointer_position := Vector2.INF
+var _file_drag_start := -1
+var _file_frame_style: StyleBoxFlat
+var _empty_file_frame_style: StyleBoxFlat
+var _file_frames: Array[Control] = []
 
 
 func _get_drag_data(at_position: Vector2) -> Variant:
@@ -135,8 +139,61 @@ func _is_guarded_hand_drag() -> bool:
 
 
 func _top_card_local_rect() -> Rect2:
-	var top_y := maxf(0.0, float(file_drag_cards.size() - 1) * file_stack_offset)
-	return Rect2(0.0, top_y, size.x, maxf(0.0, size.y - top_y))
+	var top_y := _file_stack_offset_for_count(_visible_file_count())
+	return Rect2(0.0, top_y, size.x, maxf(0.0, size.y + _file_frame_bottom_offset() - top_y))
+
+
+func set_file_frame_styles(frame: StyleBoxFlat, empty_frame: StyleBoxFlat) -> void:
+	_file_frame_style = frame
+	_empty_file_frame_style = empty_frame
+	add_theme_stylebox_override("normal", frame)
+	add_theme_stylebox_override("hover", frame)
+
+
+func track_file_frame(frame: Control) -> void:
+	_file_frames.append(frame)
+	frame.offset_bottom = _file_frame_bottom_offset()
+
+
+func _visible_file_count() -> int:
+	return file_drag_cards.size() if _file_drag_start < 0 else _file_drag_start
+
+
+func _file_stack_offset_for_count(card_count: int) -> float:
+	return float(maxi(0, card_count - 1)) * file_stack_offset
+
+
+func _file_frame_bottom_offset() -> float:
+	return _file_stack_offset_for_count(_visible_file_count()) - _file_stack_offset_for_count(file_drag_cards.size())
+
+
+func _preview_file_drag(first_dragged_index: int) -> void:
+	if _file_drag_start == first_dragged_index:
+		return
+	_file_drag_start = first_dragged_index
+	var remaining := _visible_file_count()
+	for index in file_drag_previews:
+		var card: Control = file_drag_previews[index]
+		if is_instance_valid(card):
+			card.visible = index < remaining
+
+	# Resize the visuals while keeping the file row and drop layout in place.
+	var bottom_offset := _file_frame_bottom_offset()
+	if _file_frame_style != null:
+		var frame := _empty_file_frame_style if remaining == 0 else _file_frame_style
+		frame.expand_margin_bottom = bottom_offset
+		add_theme_stylebox_override("normal", frame)
+		add_theme_stylebox_override("hover", frame)
+		var pressed := get_theme_stylebox("pressed") as StyleBoxFlat
+		if pressed != null:
+			pressed.expand_margin_bottom = bottom_offset
+	for frame in _file_frames:
+		if is_instance_valid(frame):
+			frame.offset_bottom = bottom_offset
+	for layer in _drop_guide_layers.values():
+		var padding: float = layer.offset_right
+		layer.offset_top = _file_stack_offset_for_count(remaining) - padding
+		layer.offset_bottom = bottom_offset + padding
 
 
 func is_guarded_file_drop_armed(payload: Dictionary, global_point: Vector2) -> bool:
@@ -175,17 +232,14 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_DRAG_BEGIN and not file_drag_cards.is_empty():
 		var data: Variant = get_viewport().gui_get_drag_data()
 		if typeof(data) == TYPE_DICTIONARY and str(data.get("source", "")) == "file" and int(data.get("source_index", -1)) == target_index:
-			for index in range(int(data.get("card_index", 0)), file_drag_cards.size()):
-				var card: Control = file_drag_previews.get(index)
-				if is_instance_valid(card): card.modulate.a = 0.16
+			_preview_file_drag(clampi(int(data.get("card_index", 0)), 0, file_drag_cards.size() - 1))
 	if what == NOTIFICATION_DRAG_BEGIN and is_instance_valid(drag_prompt):
 		var payload: Variant = get_viewport().gui_get_drag_data()
 		drag_prompt.visible = typeof(payload) == TYPE_DICTIONARY and str(payload.get("source", "")) == "hand" and _passes_drop_validator(payload)
 	if what == NOTIFICATION_DRAG_END:
 		if _active_hovered_file == self:
 			_active_hovered_file = null
-		for card in file_drag_previews.values():
-			if is_instance_valid(card): card.modulate.a = 1.0
+		_preview_file_drag(-1)
 		_reset_file_drag_guard()
 		_reset_drag_highlight()
 		if is_instance_valid(drag_prompt):
@@ -357,7 +411,7 @@ func _create_drop_guide_layers() -> void:
 	hover_use_glow.z_index = 102
 	hover_use_glow.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	hover_use_glow.offset_left = 0.0
-	hover_use_glow.offset_top = maxf(0.0, float(file_drag_cards.size() - 1) * file_stack_offset)
+	hover_use_glow.offset_top = _file_stack_offset_for_count(_visible_file_count())
 	hover_use_glow.offset_right = 0.0
 	hover_use_glow.offset_bottom = 0.0
 	add_child(hover_use_glow)
@@ -368,7 +422,7 @@ func _create_drop_guide_layers() -> void:
 	hover_forge_glow.z_index = 102
 	hover_forge_glow.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	hover_forge_glow.offset_left = 0.0
-	hover_forge_glow.offset_top = maxf(0.0, float(file_drag_cards.size() - 1) * file_stack_offset)
+	hover_forge_glow.offset_top = _file_stack_offset_for_count(_visible_file_count())
 	hover_forge_glow.offset_right = 0.0
 	hover_forge_glow.offset_bottom = 0.0
 	var forge_hover_style := (hover_forge_glow.get_theme_stylebox("panel") as StyleBoxFlat).duplicate() as StyleBoxFlat
@@ -389,7 +443,7 @@ func _add_drop_guide_layer(layer_name: String, layer_z: int, padding: float, bor
 	layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	layer.offset_left = -padding
 	# The browser outlines only the top card, or the empty-file slot.
-	layer.offset_top = maxf(0.0, float(file_drag_cards.size() - 1) * file_stack_offset) - padding
+	layer.offset_top = _file_stack_offset_for_count(_visible_file_count()) - padding
 	layer.offset_right = padding
 	# The 48px drop extension is invisible: visual guides stay on the original button/card bounds.
 	layer.offset_bottom = padding

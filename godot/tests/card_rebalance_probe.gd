@@ -108,9 +108,10 @@ func _check_special_defense() -> void:
 func _initialize() -> void:
 	_check_play_stickers()
 	_check_special_defense()
-	var old_quill := {"effect": "sulfur_quill", "rarity": "permanent",
-		"description": "이번 턴에 카드를 {discard}버릴 때마다 모든 적에게 {damage}피해를 25 줍니다."}
-	assert(Formatter.format(old_quill) == "이번 턴에 카드를 버릴 때마다 모든 적에게 피해를 25 줍니다.\n영구 소멸.")
+	var old_quill := {"effect": "sulfur_quill", "rarity": "permanent"}
+	var old_save := {"deck": [old_quill], "floor_cards": [{"card": old_quill}]}
+	RunSave._remove_retired_cards(old_save)
+	assert(old_save.deck.is_empty() and old_save.floor_cards.is_empty())
 	var before := state()
 	var after := play(before, "scale_armor")
 	assert(after.energy == 97 and after.player_block == 7)

@@ -2,15 +2,12 @@ extends SceneTree
 
 class Game extends "res://scripts/main.gd":
 	var moves: Array[Vector2i] = []
-	var waits := 0
 	func _ready() -> void:
 		set_process(false)
 		screen_name = "map"
 		run_state = {"position": Vector2i(40, 40)}
-	func _try_move(position: Vector2i) -> void:
+	func _try_move(position: Vector2i, _confirm_gate: bool = false) -> void:
 		moves.append(position)
-	func _wait_on_map() -> void:
-		waits += 1
 
 func _init() -> void:
 	call_deferred("run")
@@ -36,13 +33,7 @@ func run() -> void:
 			root.push_input(event, true)
 			assert(game.moves.size() == before + 1, "move missing for " + str(code))
 			assert(game.moves.back() == Vector2i(40, 40) + Vector2i(cases[code]))
-	for code in [KEY_5, KEY_KP_5]:
-		var event := InputEventKey.new()
-		event.keycode = code
-		event.pressed = true
-		root.push_input(event, true)
-	assert(game.waits == 2, "both 5 keys must wait")
-	print("PASS: all eight directions for digit/numpad keys, OS repeats, both wait keys (34 input cases)")
+	print("PASS: all eight directions for digit/numpad keys and OS repeats (32 input cases)")
 	game.queue_free()
 	await process_frame
 	quit()

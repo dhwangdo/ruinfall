@@ -1,10 +1,9 @@
 extends RefCounted
 
 const Editions = preload("res://scripts/deck_editions.gd")
-const VALUES := [12, 8, 6, 15, 5]
-# Filled and empty rare slots share one DP stage. Both of their point costs are even.
-const SCORE_GROUPS := [0, 1, 3, 4]
-const RARE_SCORE_STEP := 2
+const VALUES := [12, 8, 5, 15, 5]
+# The last stage groups rare pairs by point cost. Earlier stages can be drawn with a fixed pair.
+const SCORE_GROUPS := [0, 3, 4, 1]
 const TABLE_PATH := "res://assets/data/deck_maxent.json"
 const PERMANENT_TABLE_PATH := "res://assets/data/permanent_deck_counts.json"
 const PERMANENT_POINTS := [6, 9, 15]
@@ -117,11 +116,14 @@ static func _integer_sample(mean: float, variance: float, random: RandomNumberGe
 static func _fallback_roll(region: int, random: RandomNumberGenerator) -> Dictionary:
 	_prepare()
 	var r := maxi(1, region)
-	var variance := pow(6.0 + 2.0 * (r - 1), 2) / 494.0
+	var squared_weights := 0.0
+	for weight in VALUES:
+		squared_weights += weight * weight
+	var variance := pow(6.0 + 2.0 * (r - 1), 2) / squared_weights
 	var edition_total := 0
 	for value in Editions.SCORES.values():
 		edition_total += int(value)
-	var means := [0.7 + r / 2.0, 0.75 + 0.375 * r, 0.25 + 0.125 * r, minf(float(edition_total - 1), 0.3 * r), 0.25 + r / 4.0]
+	var means := [0.7 + r / 2.0, 0.5625 + 0.375 * r, 0.1875 + 0.125 * r, minf(float(edition_total - 1), 0.3 * r), 0.25 + r / 4.0]
 	var v: Array = []
 	while true:
 		v = []
@@ -148,27 +150,23 @@ static func _sample_cdf(cdf: Array, random: RandomNumberGenerator) -> int:
 
 static func _rare_score_options(fit: Dictionary) -> Dictionary:
 	var score_cap := int(fit.score_cap)
-	var filled_mean := float(fit.mean[1])
-	var total_mean := filled_mean + float(fit.mean[2])
-	var filled_beta := float(fit.filled_rare_beta)
+	var total_mean := float(fit.mean[1]) + float(fit.mean[2])
 	var total_beta := float(fit.total_rare_beta)
 	var buckets: Array = []
-	buckets.resize(score_cap / RARE_SCORE_STEP + 1)
+	buckets.resize(score_cap + 1)
 	var max_log_weight := -INF
 	for filled in range(int(fit.upper[1]) + 1):
 		var filled_score := int(VALUES[1]) * filled
-		var filled_delta := float(filled) - filled_mean
-		var filled_log := float(fit.linear[1]) * filled - filled_beta * filled_delta * filled_delta
+		var filled_log := float(fit.linear[1]) * filled
 		for empty in range(int(fit.upper[2]) + 1):
 			var rare_score := filled_score + int(VALUES[2]) * empty
 			if rare_score > score_cap:
 				break
 			var total_delta := float(filled + empty) - total_mean
 			var log_weight := filled_log + float(fit.linear[2]) * empty - total_beta * total_delta * total_delta
-			var index := rare_score / RARE_SCORE_STEP
-			if buckets[index] == null:
-				buckets[index] = []
-			buckets[index].append([filled, empty, log_weight])
+			if buckets[rare_score] == null:
+				buckets[rare_score] = []
+			buckets[rare_score].append([filled, empty, log_weight])
 			max_log_weight = maxf(max_log_weight, log_weight)
 	var weights := PackedFloat64Array()
 	weights.resize(buckets.size())
@@ -204,7 +202,7 @@ static func _get_score_dp_sampler(region: int) -> Dictionary:
 	dp.append(dp0)
 	for stage in range(SCORE_GROUPS.size()):
 		var i: int = SCORE_GROUPS[stage]
-		var ai: int = RARE_SCORE_STEP if i == 1 else VALUES[i]
+		var ai: int = 1 if i == 1 else VALUES[i]
 		var wi := PackedFloat64Array()
 		if i == 1:
 			wi = rare.weights
@@ -265,17 +263,24 @@ static func _get_score_dp_sampler(region: int) -> Dictionary:
 	return sampler
 
 
-static func _draw_shape_at_score(total_score: int, sampler: Dictionary, random: RandomNumberGenerator) -> Array:
+static func _draw_shape_at_score(total_score: int, sampler: Dictionary, random: RandomNumberGenerator,
+		fixed_rare := Vector2i(-1, -1)) -> Array:
 	var dp: Array = sampler["dp"]
 	var wts: Array = sampler["wts"]
-	var available: PackedFloat64Array = dp.back()
-	if total_score < 0 or total_score >= available.size() or available[total_score] <= 0.0:
-		return []
 	var rem_s := total_score
 	var v := [0, 0, 0, 0, 0]
-	for stage in range(SCORE_GROUPS.size() - 1, -1, -1):
+	var last_stage := SCORE_GROUPS.size() - 1
+	if fixed_rare.x >= 0:
+		v[1] = fixed_rare.x
+		v[2] = fixed_rare.y
+		rem_s -= VALUES[1] * fixed_rare.x + VALUES[2] * fixed_rare.y
+		last_stage -= 1
+	var available: PackedFloat64Array = dp[last_stage + 1]
+	if rem_s < 0 or rem_s >= available.size() or available[rem_s] <= 0.0:
+		return []
+	for stage in range(last_stage, -1, -1):
 		var i: int = SCORE_GROUPS[stage]
-		var ai: int = RARE_SCORE_STEP if i == 1 else VALUES[i]
+		var ai: int = 1 if i == 1 else VALUES[i]
 		var prev: PackedFloat64Array = dp[stage]
 		var wi: PackedFloat64Array = wts[stage]
 		var target := random.randf() * float((dp[stage + 1] as PackedFloat64Array)[rem_s])
@@ -354,11 +359,18 @@ static func roll_with_permanents(region: int, random: RandomNumberGenerator) -> 
 	for i in range(PERMANENT_POINTS.size()):
 		points += counts[i] * PERMANENT_POINTS[i]
 	var sampler := _get_score_dp_sampler(r)
+	var rare_slots := Vector2i(int(base.y1), int(base.y2))
+	var minimum_x := maxi(0, ceili((rare_slots.x + rare_slots.y + count + 2 - 20) / 5.0))
+	var fallback_values := [minimum_x, rare_slots.x, rare_slots.y, 0, 0]
+	# Keep the original slots unless even the cheapest deck with them is over the cap.
+	if score(fallback_values) + points > int(_fits[r].score_cap):
+		rare_slots = Vector2i(-1, -1)
+		fallback_values = [0, 0, 0, 0, 0]
 	var shape := {}
 	for _budget_attempt in range(48):
 		var ordinary_budget := int(base.spent) - points
 		for _shape_attempt in range(16):
-			var v := _draw_shape_at_score(ordinary_budget, sampler, random)
+			var v := _draw_shape_at_score(ordinary_budget, sampler, random, rare_slots)
 			if v.is_empty():
 				break
 			if valid(v, count):
@@ -367,9 +379,8 @@ static func roll_with_permanents(region: int, random: RandomNumberGenerator) -> 
 		if not shape.is_empty():
 			break
 		base = roll(r, random)
-	# The tier table bounds counts so even a 20-slot deck always has room.
 	if shape.is_empty():
-		shape = _shape_dict(r, [0, 0, 0, 0, 0])
+		shape = _shape_dict(r, fallback_values)
 	shape["permanent_counts"] = counts
 	shape["spent"] = int(shape.spent) + points
 	return shape

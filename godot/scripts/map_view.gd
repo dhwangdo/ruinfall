@@ -8,6 +8,7 @@ const NonmodalRules = preload("res://scripts/nonmodal_terrain_rules.gd")
 const StickerServices = preload("res://scripts/sticker_services.gd")
 const CurrencyGlyphArt = preload("res://scripts/currency_glyph_art.gd")
 const TileAppearance = preload("res://scripts/map_tile_appearance.gd")
+const RegionExit = preload("res://scripts/region_exit_rules.gd")
 const VoidTileArt = preload("res://scripts/void_tile_art.gd")
 const EnemyCatalog = preload("res://scripts/enemy_catalog.gd")
 const EnemyTileArt = preload("res://scripts/enemy_tile_art.gd")
@@ -16,6 +17,7 @@ const DeckIconArt = preload("res://scripts/deck_icon_art.gd")
 const FloorDeckGeneration = preload("res://scripts/floor_deck_generation.gd")
 const CompactCardView = preload("res://scripts/compact_card_view.gd")
 const MapLightningArt = preload("res://scripts/map_lightning_art.gd")
+const MapWayfinderGlyphArt = preload("res://scripts/map_wayfinder_glyph_art.gd")
 const ConsumableTicketVisual = preload("res://scripts/consumable_ticket_visual.gd")
 const TIME_ROOM_COSMOS_SHADER = preload("res://shaders/time_room_cosmos.gdshader")
 const WEB_MAP_FONT: FontFile = preload("res://assets/fonts/PretendardVariable.woff2")
@@ -42,6 +44,11 @@ const SIMPLE_CARD_TILE_SIZE_THRESHOLD := 44.0
 const ICON_OVERFLOW_BACKDROP_ENABLED := false
 const MISFIRE_POPUP_DURATION := 0.95
 const TERRAIN_PRICE_FAILURE_DURATION := 0.32
+const WAYFINDER_LAUNCH_TIME := 0.18
+const WAYFINDER_ARRIVAL_HOLD := 0.11
+const WAYFINDER_ARRIVAL_TIME := 0.36
+const WAYFINDER_GREEN := Color("#99cf75")
+const WAYFINDER_CORE := Color("#d9f4aa")
 const DESTRUCTION_IMPACT_TIME := 0.075
 const DESTRUCTION_STRIKE_DURATION := 0.37
 const DESTRUCTION_SHAKE_DURATION := 0.14
@@ -128,6 +135,7 @@ var _nonmodal_flash_remaining := 0.0
 var _nonmodal_flash_positions: Array[Vector2i] = []
 const GATE_OPENING_DURATION := 0.26
 var _gate_openings: Dictionary = {}
+var _wayfinder_burst: Dictionary = {}
 var _destruction_strikes: Dictionary = {}
 var _destruction_shake_offset := Vector2.ZERO
 var _lit_altar_draws: Array[Dictionary] = []
@@ -378,6 +386,7 @@ func configure(data: Dictionary, player: Vector2i, defeated: Array, center: Vect
 	var map_changed := not is_same(map_data, data)
 	if map_changed:
 		_gate_openings.clear()
+		_wayfinder_burst.clear()
 		_destruction_strikes.clear()
 		_update_destruction_shake(INF)
 		_terrain_price_failure_remaining = 0.0
@@ -393,7 +402,7 @@ func configure(data: Dictionary, player: Vector2i, defeated: Array, center: Vect
 	floor_consumable_positions.clear()
 	for drop in floor_cards:
 		var drop_position := Vector2i(int(drop.get("x", -1)), int(drop.get("y", -1)))
-		if _tile_in_view_scope(drop_position) and not floor_card_positions.has(drop_position):
+		if drop_position.x >= 0 and _tile_in_view_scope(drop_position) and not floor_card_positions.has(drop_position):
 			floor_card_positions[drop_position] = drop.get("card", {})
 	for drop in floor_deck_drops:
 		var deck_pos := Vector2i(int(drop.get("x", -1)), int(drop.get("y", -1)))
@@ -445,7 +454,7 @@ func configure(data: Dictionary, player: Vector2i, defeated: Array, center: Vect
 	_last_cfg_visible_size = vis_sz
 	var in_time_room := not map_data.is_empty() and MapRules.is_time_room_map(map_data)
 	set_process(in_time_room or gold_popup_remaining > 0.0 or misfire_popup_remaining > 0.0
-		or not _gate_openings.is_empty()
+		or not _gate_openings.is_empty() or not _wayfinder_burst.is_empty()
 		or _terrain_price_failure_remaining > 0.0 or _has_ping() or _motion_is_animating())
 	queue_redraw()
 	call_deferred("_focus_player_if_needed")
@@ -555,6 +564,26 @@ func trigger_nonmodal_flash(positions: Array) -> void:
 
 func play_gate_opening(cell: Vector2i) -> void:
 	_gate_openings[cell] = 0.0
+	set_process(true)
+	if is_instance_valid(_overlay_layer):
+		_overlay_layer.queue_redraw()
+
+
+func play_wayfinder_reveal(origin: Vector2i, targets: Array[Vector2i]) -> void:
+	if DisplayServer.accessibility_should_reduce_animation() == 1:
+		return
+	var shots: Array[Dictionary] = []
+	var duration := 0.0
+	for target in targets:
+		if target == origin or not _tile_in_view_scope(target):
+			continue
+		var delay := shots.size() * 0.023
+		var flight := clampf(Vector2(target - origin).length() / 105.0, 0.20, 0.55)
+		shots.append({"target": target, "delay": delay, "flight": flight})
+		duration = maxf(duration, delay + flight + WAYFINDER_ARRIVAL_TIME)
+	if shots.is_empty():
+		return
+	_wayfinder_burst = {"origin": origin, "shots": shots, "elapsed": 0.0, "duration": duration}
 	set_process(true)
 	if is_instance_valid(_overlay_layer):
 		_overlay_layer.queue_redraw()
@@ -1061,6 +1090,10 @@ func _ensure_region_topology(region_index: int) -> Dictionary:
 	var choice_altars: Dictionary = map_data.get("choice_altar_tiles", {})
 	var service_slots: Dictionary = map_data.get("service_slot_tiles", {})
 	var edit_area := MapRules.safe_area_bounds(map_data, region_index)
+	var exit_room: Rect2i = map_data.get("region_exit_rooms", {}).get(region_index, Rect2i())
+	var victory_tiles: Array[Vector2i] = []
+	if exit_room.has_area():
+		victory_tiles = MapRules.region_exit_marker_tiles(exit_room)
 	var draw_walls := region_index != _gateway_region
 	var w_list: Array[Vector2i] = _topo_bucketed_walkable[region_index]
 	var c_list: Array[Vector2i] = _topo_bucketed_chasms[region_index]
@@ -1087,7 +1120,7 @@ func _ensure_region_topology(region_index: int) -> Dictionary:
 		var kind := 0
 		if is_choice:
 			kind = 1
-		elif is_safe:
+		elif is_safe or victory_tiles.has(pos):
 			kind = 2
 		elif room_types.has(pos):
 			var rt := str(room_types[pos])
@@ -1636,6 +1669,11 @@ func _process(delta: float) -> void:
 			else:
 				_gate_openings[cell] = elapsed
 		overlay_dirty = true
+	if not _wayfinder_burst.is_empty():
+		_wayfinder_burst["elapsed"] += delta
+		if float(_wayfinder_burst["elapsed"]) >= float(_wayfinder_burst["duration"]):
+			_wayfinder_burst.clear()
+		overlay_dirty = true
 	if not _destruction_strikes.is_empty():
 		var latest_impact := INF
 		for position in _destruction_strikes.keys():
@@ -1655,7 +1693,7 @@ func _process(delta: float) -> void:
 		_update_destruction_shake(latest_impact)
 		overlay_dirty = true
 	set_process(in_time_room or has_chasm_stars or has_nonmodal_anim or _nonmodal_flash_remaining > 0.0
-		or not _gate_openings.is_empty()
+		or not _gate_openings.is_empty() or not _wayfinder_burst.is_empty()
 		or not _destruction_strikes.is_empty() or gold_popup_remaining > 0.0
 		or misfire_popup_remaining > 0.0 or _terrain_price_failure_remaining > 0.0 or _has_ping() or _motion_is_animating())
 	if needs_redraw:
@@ -2007,6 +2045,7 @@ func _draw_overlay_markers() -> void:
 		var sprite := Rect2(center - Vector2.ONE * side * 0.5 - Vector2(0.0, side * 0.18 * progress), Vector2.ONE * side)
 		_overlay_layer.draw_texture_rect(TileAppearance.GATE_TEXTURE, sprite, false, Color(1.0, 0.91, 0.68, alpha))
 	_draw_destruction_strikes(_overlay_layer)
+	_draw_wayfinder_reveal(_overlay_layer)
 	_draw_cursor_interact_badge(_overlay_layer)
 	_draw_enemy_hover(_overlay_layer)
 
@@ -2057,6 +2096,44 @@ func _draw_enemy_hover(canvas: CanvasItem) -> void:
 			BAR_WIDTH, HP_FONT_SIZE, 2, Color("#3a1718"))
 		canvas.draw_string(_enemy_name_font, hp_position, hp_text, HORIZONTAL_ALIGNMENT_CENTER,
 			BAR_WIDTH, HP_FONT_SIZE, Color.WHITE)
+
+
+func _draw_wayfinder_reveal(canvas: CanvasItem) -> void:
+	if _wayfinder_burst.is_empty() or not _tile_in_view_scope(_wayfinder_burst["origin"]):
+		return
+	var origin := _cell_rect(_wayfinder_burst["origin"]).get_center()
+	var elapsed: float = _wayfinder_burst["elapsed"]
+	var glyph_side := clampf(tile_size * 0.44, 19.0, 36.0)
+	var bounds := Rect2(Vector2.ZERO, size).grow(glyph_side)
+	if elapsed < WAYFINDER_LAUNCH_TIME:
+		var launch := elapsed / WAYFINDER_LAUNCH_TIME
+		canvas.draw_circle(origin, glyph_side * lerpf(0.23, 0.56, launch), Color(WAYFINDER_GREEN, 0.26 * (1.0 - launch)))
+	var shots: Array = _wayfinder_burst["shots"]
+	for index in shots.size():
+		var shot: Dictionary = shots[index]
+		var time: float = elapsed - shot["delay"]
+		if time <= 0.0:
+			continue
+		var destination := _cell_rect(shot["target"]).get_center()
+		var flight: float = shot["flight"]
+		if time < flight:
+			var progress := time / flight
+			var path := destination - origin
+			var sideways := path.normalized().orthogonal()
+			var bend := minf(path.length() * 0.20, glyph_side * 3.5) * (1.0 if index % 2 == 0 else -1.0)
+			var reach := progress * lerpf(0.22, 1.0, progress)
+			var point := origin.lerp(destination, reach) + sideways * bend * sin(reach * PI)
+			if bounds.has_point(point):
+				var side := glyph_side * lerpf(0.76, 1.0, minf(progress * 4.0, 1.0))
+				MapWayfinderGlyphArt.draw(canvas, point, side, WAYFINDER_GREEN)
+		elif bounds.has_point(destination):
+			var arrival := time - flight
+			if arrival < WAYFINDER_ARRIVAL_HOLD:
+				var hold := arrival / WAYFINDER_ARRIVAL_HOLD
+				MapWayfinderGlyphArt.draw(canvas, destination, glyph_side * lerpf(1.12, 1.0, hold), WAYFINDER_CORE)
+			elif arrival < WAYFINDER_ARRIVAL_TIME:
+				var dissolve := inverse_lerp(WAYFINDER_ARRIVAL_HOLD, WAYFINDER_ARRIVAL_TIME, arrival)
+				MapWayfinderGlyphArt.dissolve(canvas, destination, glyph_side, dissolve, WAYFINDER_CORE, index * 1.7)
 
 
 func _draw_destruction_strikes(canvas: CanvasItem) -> void:
@@ -2148,6 +2225,8 @@ func _draw_cursor_interact_badge(canvas: CanvasItem) -> void:
 	elif _cursor_hint_kind == "tinkerer":
 		var map_seed := int(map_data.get("seed", 0))
 		TileAppearance.draw_tinkerer_sticker(canvas, icon_rect, icon_side, _cursor_hint_tile, map_seed, false, icon_side * 0.85)
+	elif _cursor_hint_kind == "portal" and MapRules.is_region_exit_portal(map_data, _cursor_hint_tile):
+		TileAppearance.draw_region_exit_portal(canvas, icon_rect.grow(4.0), RegionExit.can_enter(map_data, _cursor_hint_tile), Color.WHITE)
 	elif TileAppearance.ROOM_TEXTURES.has(_cursor_hint_kind):
 		var face := -1
 		if _cursor_hint_kind == "leapOfFaith":
@@ -2423,6 +2502,21 @@ func _draw_terrain_sprites() -> void:
 		var icon_rect: Rect2 = item.rect
 		var room_type: String = item.room_type
 		var icon_mod := Color.WHITE if bool(item.get("visible", true)) else Color(0.68, 0.70, 0.74, 1.0)
+		var position: Vector2i = item.position
+		if room_type == "portal" and MapRules.is_region_exit_portal(map_data, position):
+			var region := MapRules.region_index_at(position)
+			var lit := RegionExit.lit_grooves(map_data, region)
+			var markers := MapRules.region_exit_marker_tiles(map_data["region_exit_rooms"][region])
+			var seen: Dictionary = map_data.get("seen", {})
+			var visible: Dictionary = map_data.get("visible_now", {})
+			for index in range(markers.size()):
+				var marker := markers[index]
+				if _can_draw_tile(marker, seen):
+					var marker_mod := Color.WHITE if debug_mode or visible.has(marker) else Color(0.60, 0.61, 0.64)
+					var ink := TileAppearance.VICTORY_GOLD if index < lit else TileAppearance.VICTORY_DIM
+					TileAppearance.draw_victory_glyph(_terrain_sprite_layer, _snapped_cell_rect(marker), ink * marker_mod)
+			TileAppearance.draw_region_exit_portal(_terrain_sprite_layer, icon_rect, lit == markers.size(), icon_mod)
+			continue
 		var face := -1
 		if room_type == "leapOfFaith":
 			var bounds := TileAppearance.room_art_draw_rect(icon_rect, TileAppearance.room_art_used_rect(room_type))

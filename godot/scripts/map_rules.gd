@@ -10,10 +10,12 @@ const REGION_STRIDE := REGION_HEIGHT + ROCK_BARRIER_HEIGHT
 const HEIGHT := REGION_COUNT * REGION_HEIGHT + (REGION_COUNT - 1) * ROCK_BARRIER_HEIGHT
 const START := Vector2i(106, 23)
 const REGION_EXIT_ROOM_SIDE := 5
+const REGION_EXIT_WINS_PER_OPEN := 3
 const TIME_ROOM_ORIGIN := Vector2i(0, 0)
 const TIME_ROOM_LENGTH := 8
 const MAP_VERSION := 36
-const GATE_REPLACEMENT_RATIO := 0.15
+const MIN_REGION_GATE_COUNT := 4
+const MAX_REGION_GATE_COUNT := 6
 const ENEMY_MIN_MANHATTAN_DIST := 4
 const START_COMPONENT_MIN_TILES := 42
 const START_COMPONENT_MAX_TILES := 96
@@ -68,6 +70,7 @@ static func create_empty_map(seed_value: int) -> Dictionary:
 		"enemy_states": [],
 		"portal_positions": [],
 		"region_exit_rooms": {},
+		"region_exit_progress": {},
 		"gateway_centers": {},
 		"safe_area_entries": {},
 		"safe_portals": {},
@@ -115,7 +118,7 @@ static func merge_region_chunk(target_map: Dictionary, chunk: Dictionary, region
 	if is_region_generated(target_map, region_index):
 		return
 	for dict_key in ["walkable", "chasms", "room_types", "protected_cells", "gold_piles",
-			"gates", "enemy_encounters", "region_exit_rooms", "gateway_centers", "safe_area_entries",
+			"gates", "enemy_encounters", "region_exit_rooms", "region_exit_progress", "gateway_centers", "safe_area_entries",
 			"safe_portals", "region_zero_vault_presets",
 			"choice_altar_tiles", "service_slot_tiles"]:
 		if not target_map.has(dict_key):
@@ -250,6 +253,7 @@ static func generate_region(map_data: Dictionary, region_index: int, map_seed: i
 	map_data["choice_altar_tiles"] = choice_altar_tiles
 	map_data["service_slot_tiles"] = service_slot_tiles
 	map_data["gold_piles"] = gold_piles_ref
+	var gate_positions := {}
 	if content_region < 3:
 		var region_cells: Dictionary = {}
 		var main_floor: PackedByteArray = layout["main"]
@@ -260,9 +264,12 @@ static func generate_region(map_data: Dictionary, region_index: int, map_seed: i
 					var cell := Vector2i(x, start_y + local_y)
 					if map_data["walkable"].has(cell):
 						region_cells[cell] = true
-		var gate_positions := _select_non_bridge_gate_positions(region_cells, enemy_cells, region_index, map_seed)
-		if not map_data.has("gates"):
-			map_data["gates"] = {}
+		gate_positions = _select_non_bridge_gate_positions(region_cells, enemy_cells, region_index, map_seed)
+	if gate_positions.is_empty():
+		for enemy_position in enemy_cells:
+			map_data["enemy_positions"].append(enemy_position)
+			map_data["enemy_encounters"][enemy_position] = seeded_region_encounter(enemy_position, map_seed)
+	else:
 		var gates_dict: Dictionary = map_data["gates"]
 		var region_encounters := {}
 		var encounter_counts := {}
@@ -351,26 +358,54 @@ static func region_exit_room_entrance(room: Rect2i) -> Vector2i:
 	return Vector2i(room.get_center().x, room.position.y - 1)
 
 
+static func region_exit_portal(room: Rect2i) -> Vector2i:
+	return room.get_center()
+
+
+static func region_exit_marker_tiles(room: Rect2i) -> Array[Vector2i]:
+	var row_center := region_exit_portal(room) + Vector2i.DOWN
+	return [row_center + Vector2i.LEFT, row_center, row_center + Vector2i.RIGHT]
+
+
+static func is_region_exit_portal(map_data: Dictionary, position: Vector2i) -> bool:
+	var room: Rect2i = map_data.get("region_exit_rooms", {}).get(region_index_at(position), Rect2i())
+	return room.has_area() and position == region_exit_portal(room)
+
+
+static func region_exit_reward_group(region: int) -> String:
+	return "boss-room-altar-r%d" % region
+
+
+static func region_exit_reward_tile(room: Rect2i) -> Vector2i:
+	return region_exit_portal(room) + Vector2i.UP
+
+
+static func has_live_region_enemy(map_data: Dictionary, region: int, defeated: Array) -> bool:
+	for position: Vector2i in map_data.get("enemy_positions", []):
+		if region_index_at(position) == region and not defeated.has(position):
+			return true
+	return false
+
+
+static func initialize_region_exit_progress(map_data: Dictionary, region: int) -> void:
+	var progress: Dictionary = map_data.get("region_exit_progress", {})
+	progress[region] = 0 if has_live_region_enemy(map_data, region, []) else REGION_EXIT_WINS_PER_OPEN
+	map_data["region_exit_progress"] = progress
+
+
 static func _add_region_exit_room(map_data: Dictionary, region: int, room: Rect2i) -> void:
 	for y in range(room.position.y, room.end.y):
 		for x in range(room.position.x, room.end.x):
 			_add_floor(map_data, Vector2i(x, y))
 	var entrance := region_exit_room_entrance(room)
 	_add_floor(map_data, entrance)
-	if region <= 3:
-		map_data["room_types"][entrance] = "boss"
-		map_data["enemy_positions"].append(entrance)
-		map_data["enemy_encounters"][entrance] = 13 + region
-		var altar_center := Vector2i(room.get_center().x, room.position.y + 1)
-		var altar_tiles: Array[Vector2i] = [altar_center + Vector2i.LEFT, altar_center, altar_center + Vector2i.RIGHT]
-		_add_choice_altar(altar_tiles, region, "boss-room-altar-r%d" % region, "rare",
-			map_data["choice_altar_tiles"], map_data["floor_card_spawns"])
-	var portal := Vector2i(room.get_center().x, room.position.y + 3)
+	var portal := region_exit_portal(room)
 	map_data["room_types"][portal] = "portal"
 	map_data["portal_positions"].append(portal)
 	var exit_rooms: Dictionary = map_data.get("region_exit_rooms", {})
 	exit_rooms[region] = room
 	map_data["region_exit_rooms"] = exit_rooms
+	initialize_region_exit_progress(map_data, region)
 
 
 static func _add_choice_altar(tiles: Array[Vector2i], region: int, group_id: String, tier: String,
@@ -381,7 +416,7 @@ static func _add_choice_altar(tiles: Array[Vector2i], region: int, group_id: Str
 			"pos": tile,
 			"region": region,
 			"rarity": tier,
-			"sticker_chance": 1.0,
+			"sticker_chance": 1.0 if tier == "rare" else FIELD_CARD_STICKER_CHANCE,
 			"choice_group": group_id,
 			"altar_tier": tier,
 		})
@@ -541,7 +576,7 @@ static func _generate_region_zero(map_data: Dictionary, map_seed: int) -> void:
 	map_data["room_types"][portal_pos] = "portal"
 	map_data["portal_positions"].append(portal_pos)
 
-	# Region 0 gateway chamber (관문): 3x3 safeArea - 9-tile corridor with boss - 3x3 heal - portal.
+	# Region 0 gateway chamber: 3x3 safe area, corridor, healing room and portal.
 	var safe_entry := Vector2i(133, cy)
 	map_data["safe_area_entries"][0] = safe_entry
 	_add_floor(map_data, safe_entry)
@@ -555,10 +590,6 @@ static func _generate_region_zero(map_data: Dictionary, map_seed: int) -> void:
 		var corridor_pos := Vector2i(x, cy)
 		_add_floor(map_data, corridor_pos)
 		map_data["room_types"][corridor_pos] = "empty"
-	var boss_pos := Vector2i(141, cy)
-	map_data["room_types"][boss_pos] = "boss"
-	map_data["enemy_positions"].append(boss_pos)
-	map_data["enemy_encounters"][boss_pos] = 91
 	for dy in range(-1, 2):
 		for x in range(146, 149):
 			var right_pos := Vector2i(x, cy + dy)
@@ -3002,7 +3033,6 @@ static func _select_non_bridge_gate_positions(
 	active.fill(1)
 	var base_cc := _count_zone_graph_components(num_comps, edge_comps, active, -1)
 
-	var target_count := maxi(1, roundi(float(enemy_cells.size()) * GATE_REPLACEMENT_RATIO))
 	var order: Array[int] = []
 	for i in range(enemy_cells.size()):
 		order.append(i)
@@ -3014,6 +3044,7 @@ static func _select_non_bridge_gate_positions(
 		order[i] = order[j]
 		order[j] = tmp
 
+	var target_count := rng.randi_range(MIN_REGION_GATE_COUNT, MAX_REGION_GATE_COUNT)
 	for idx in order:
 		if selected_gates.size() >= target_count:
 			break
@@ -3139,7 +3170,7 @@ static func ensure_enemy_states(map_data: Dictionary, defeated_positions: Array 
 		states.append({
 			"encounter_index": encounter_index,
 			"awareness": "sleeping",
-			"is_boss": [14, 15, 16, 91].has(encounter_index),
+			"is_boss": false,
 			"permanent_sleep": false,
 			"defeated": defeated_lookup.has(position),
 		})
@@ -3154,7 +3185,7 @@ static func ensure_enemy_states(map_data: Dictionary, defeated_positions: Array 
 			if not state.has("awareness"):
 				state["awareness"] = "sleeping"
 			if not state.has("is_boss"):
-				state["is_boss"] = [14, 15, 16, 91].has(int(state["encounter_index"]))
+				state["is_boss"] = false
 			if not state.has("permanent_sleep"):
 				state["permanent_sleep"] = false
 			if not state.has("defeated"):

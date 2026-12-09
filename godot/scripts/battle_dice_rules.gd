@@ -5,6 +5,15 @@ const BASE_CAPACITY := 6
 const BIG_POCKET_BONUS := 4
 const MIN_FACE := 1
 const MAX_FACE := 20
+const REQUIRED_CARD_FACES := {
+	"dice_palm_reading": 10,
+	"dice_collapse_ray": 15,
+	"dice_godsend": 16,
+	"dice_critical": 17,
+	"dice_catastrophe": 18,
+	"dice_serendipity": 19,
+	"dice_echo": MAX_FACE,
+}
 
 
 static func capacity(state: Dictionary) -> int:
@@ -140,6 +149,22 @@ static func consume_qualifying(state: Dictionary, min_effective: int) -> Diction
 	return {"consumed": true, "value": raw, "effective": effective_value(state, raw)}
 
 
+static func has_required_dice(state: Dictionary, card: Dictionary) -> bool:
+	var effect := str(card.get("effect", ""))
+	if REQUIRED_CARD_FACES.has(effect):
+		return find_lowest_qualifying_index(state, REQUIRED_CARD_FACES[effect]) >= 0
+	if effect == "dice_fusion":
+		var total := _fusion_total(state)
+		return total > 0 and total <= MAX_FACE
+	if effect == "dice_polarize":
+		return state.get("dice", []).size() >= 2
+	return true
+
+
+static func consume_card_die(state: Dictionary, effect: String) -> Dictionary:
+	return consume_qualifying(state, REQUIRED_CARD_FACES[effect])
+
+
 static func discard_lowest(state: Dictionary) -> Dictionary:
 	var idx := find_lowest_index(state)
 	if idx < 0:
@@ -161,16 +186,21 @@ static func consume_all(state: Dictionary) -> Array[int]:
 	return values
 
 
-static func fuse_if_at_most_20(state: Dictionary) -> Dictionary:
+static func _fusion_total(state: Dictionary) -> int:
 	var dice: Array = state.get("dice", [])
 	if dice.size() < 2:
-		return {"fused": false, "value": 0, "count": dice.size()}
+		return 0
 	var total := 0
 	for raw in dice:
 		total += effective_value(state, int(raw))
-	if total > MAX_FACE:
-		return {"fused": false, "value": total, "count": dice.size()}
-	var count := dice.size()
+	return total
+
+
+static func fuse_if_at_most_20(state: Dictionary) -> Dictionary:
+	var total := _fusion_total(state)
+	var count: int = state.get("dice", []).size()
+	if total == 0 or total > MAX_FACE:
+		return {"fused": false, "value": total, "count": count}
 	state["dice"] = [total]
 	return {"fused": true, "value": total, "count": count}
 

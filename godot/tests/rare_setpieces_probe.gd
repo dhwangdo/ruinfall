@@ -63,33 +63,34 @@ func _run() -> void:
 	game.run_state = {"map_seed": SEED, "map": map, "position": entry, "gold": 0, "deck": [],
 		"floor_cards": [], "next_card_id": 1, "inventory_cards": []}
 	var exit_room: Rect2i = map.region_exit_rooms[1]
-	var boss := Rules.region_exit_room_entrance(exit_room)
-	var altar_center := Vector2i(exit_room.get_center().x, exit_room.position.y + 1)
+	var entrance := Rules.region_exit_room_entrance(exit_room)
 	var altar_spawns: Array = map.floor_card_spawns.filter(func(spawn): return spawn.choice_group == BOSS_ALTAR_GROUP)
 	var rare_altars: Array = map.floor_card_spawns.filter(func(spawn): return spawn.get("altar_tier") == "rare")
-	assert(rare_altars == altar_spawns, "Only the boss-room altar can offer three rare cards")
-	assert(altar_spawns.map(func(spawn): return spawn.pos) == [
-		altar_center + Vector2i.LEFT, altar_center, altar_center + Vector2i.RIGHT])
-	for spawn in altar_spawns:
-		assert(spawn.rarity == "rare" and spawn.sticker_chance == 1.0)
-		assert(map.choice_altar_tiles[spawn.pos] == {"group_id": BOSS_ALTAR_GROUP, "tier": "rare"})
-	assert(map.portal_positions == [Vector2i(altar_center.x, exit_room.position.y + 3)])
+	assert(rare_altars.is_empty() and altar_spawns.is_empty(), "Portal rewards unlock after battle wins")
+	assert(not map.choice_altar_tiles.keys().any(func(tile): return exit_room.has_point(tile)))
+	var special_altars: Array = map.floor_card_spawns.filter(func(spawn): return spawn.get("altar_tier") == "special")
+	assert(not special_altars.is_empty())
+	for spawn in special_altars:
+		assert(spawn.rarity == "special" and is_equal_approx(spawn.sticker_chance, 0.20))
+	assert(map.portal_positions == [exit_room.get_center()])
 	var start := Vector2i(Rules.START.x, Rules.REGION_STRIDE)
 	rooms[start] = "wayfinder"
 	game.run_state.position = start
+	var map_view := MapView.new()
+	game.add_child(map_view)
+	game.active_map_view = map_view
+	map_view.configure(map, start, [], Vector2(start) + Vector2(0.5, 0.5), 85.0)
 	game._use_current_map_tile()
+	assert(map_view._wayfinder_burst.origin == start)
+	assert(map_view._wayfinder_burst.shots.any(func(shot): return shot.target == exit_room.get_center()))
 	var reveal_bounds := exit_room.grow(1)
 	for y in range(reveal_bounds.position.y, reveal_bounds.end.y):
 		for x in range(reveal_bounds.position.x, reveal_bounds.end.x):
 			var cell := Vector2i(x, y)
-			if cell != boss:
-				assert(map.seen.has(cell))
+			assert(map.seen.has(cell))
 	assert(not map.seen.has(Vector2i(exit_room.get_center().x, reveal_bounds.end.y)))
-	assert(not map.seen.has(boss) and boss not in map.enemy_memory.values())
+	assert(not map.enemy_encounters.has(entrance))
 	game.run_state.position = entry
-	var map_view := MapView.new()
-	game.add_child(map_view)
-	game.active_map_view = map_view
 	for kind in game.NonmodalTerrainRules.NONMODAL_KINDS:
 		rooms[entry] = kind
 		game._use_current_map_tile()
@@ -125,7 +126,7 @@ func _run() -> void:
 			var group: String = drop.get("choice_group", "")
 			if group == GROUP:
 				counts[drop.card.rarity] += 1
-			if drop.get("altar_tier", "") in ["special", "rare"]:
+			if drop.get("altar_tier", "") == "rare":
 				assert(Stickers.card_sticker_ids(drop.card).size() == 1)
 			if not Stickers.card_sticker_ids(drop.card).is_empty():
 				assert(drop.card.rarity in ["special", "rare"])
@@ -167,7 +168,7 @@ func _run() -> void:
 	game._use_current_map_tile()
 	assert(game.run_state.in_time_room and game.run_state.gold == 0 and game.run_state.floor_deck_drops.is_empty())
 	game._use_current_map_tile()
-	_check_boss_altar(game, boss)
+	_check_portal_reward(game)
 	game.run_state.position = map.portal_positions[0]
 	game._use_current_map_tile()
 	assert(game.run_state.position == map.safe_area_entries[1])
@@ -181,34 +182,38 @@ func _run() -> void:
 	assert(game.screen_name == "portalWarning" and is_instance_valid(game.active_portal_warning_modal))
 	game.queue_free()
 	await process_frame
-	print("PASS rare setpieces: three-choice altars, no boss card drops, time-room entry and safe-area warning")
+	print("PASS rare setpieces: choice altars, portal rewards, time-room entry and safe-area warning")
 	quit()
 
 
-func _check_boss_altar(game: Game, boss: Vector2i) -> void:
+func _check_portal_reward(game: Game) -> void:
 	var floor_cards: Array = game.run_state.floor_cards.duplicate(true)
 	var next_id: int = game.run_state.next_card_id
-	var choices := floor_cards.filter(func(drop): return drop.get("choice_group", "") == BOSS_ALTAR_GROUP)
-	assert(choices.size() == 3)
-	var names := {}
-	for choice in choices:
-		names[choice.card.name] = true
-		assert(choice.card.rarity == "rare" and Stickers.card_sticker_ids(choice.card).size() == 1)
-	assert(names.size() == 3)
 	game.screen_name = "battle"
-	game.run_state.position = boss
-	game.run_state.encounter_position = boss
+	var first_enemy: Vector2i = game.run_state.map.enemy_positions[0]
+	game.run_state.position = first_enemy
+	game.run_state.encounter_position = first_enemy
 	game.run_state.defeated_enemies = []
-	game.battle_state = {"enemy_is_boss": true, "player_hp": game.run_state.max_hp, "enemies": []}
+	game.battle_state = {"player_hp": game.run_state.max_hp, "enemies": []}
 	game._finish_battle_win()
-	assert(game.screen_name == "reward" and game.run_state.defeated_enemies.has(boss))
+	assert(game.screen_name == "reward" and game.run_state.defeated_enemies.has(first_enemy))
+	assert(game.run_state.region_battle_wins == 1 and game.run_state.map.region_exit_progress[1] == 1)
 	assert(game.run_state.floor_cards == floor_cards and game.run_state.next_card_id == next_id)
+	var enemy: Vector2i = game.run_state.map.enemy_positions[1]
+	game.screen_name = "battle"
+	game.run_state.region_battle_wins = 2
+	game.run_state.encounter_position = enemy
+	game._finish_battle_win()
+	var rewards: Array = game.run_state.floor_cards.filter(func(drop): return drop.get("region_exit_milestone") == 3)
+	assert(rewards.size() == 1 and rewards[0].card.rarity == "rare")
+	var reward: Dictionary = rewards[0]
+	assert(Stickers.card_sticker_ids(reward.card).is_empty() and not reward.has("choice_group"))
+	assert(Vector2i(reward.x, reward.y) == Rules.region_exit_reward_tile(game.run_state.map.region_exit_rooms[1]))
 	game.screen_name = "map"
-	var first: Dictionary = choices[0]
-	game.run_state.position = Vector2i(first.x, first.y)
+	game.run_state.position = Vector2i(reward.x, reward.y)
 	var inventory_before: int = game.run_state.inventory_cards.size()
 	Storage.collect_floor_cards(game)
 	assert(game.run_state.inventory_cards.size() == inventory_before + 1)
-	assert(game.run_state.inventory_cards.back().id == first.card.id)
-	assert(game.run_state.floor_cards.size() == floor_cards.size() - 3)
-	assert(game.run_state.map.consumed_choice_altars[BOSS_ALTAR_GROUP])
+	assert(game.run_state.inventory_cards.back().id == reward.card.id)
+	assert(game.run_state.floor_cards.size() == floor_cards.size())
+	assert(not game.run_state.map.consumed_choice_altars.has(BOSS_ALTAR_GROUP))

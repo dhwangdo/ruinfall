@@ -146,4 +146,36 @@ func run() -> void:
 	game.queue_free()
 	await process_frame
 	print("PASS: mandatory discard pauses FIFO and resumes after player selection")
+	await _check_dice_use_and_queue()
 	quit()
+
+
+func _check_dice_use_and_queue() -> void:
+	var critical := Catalog.SPECIAL_CARDS.filter(func(blueprint): return blueprint.effect == "dice_critical")[0] as Dictionary
+	var collapse := Catalog.SPECIAL_CARDS.filter(func(blueprint): return blueprint.effect == "dice_collapse_ray")[0] as Dictionary
+	var game := setup([card(PlainCards.CARDS[1], 300), card(critical, 301), card(collapse, 302)], 3)
+	await process_frame
+	await process_frame
+	var untargeted := {"kind": "battle-card", "source": "hand", "card_id": 301}
+	var targeted := {"kind": "battle-card", "source": "hand", "card_id": 302}
+	assert(not game._is_valid_battle_drop(untargeted, "center", -1))
+	assert(not game._is_valid_battle_drop(targeted, "enemy", 0))
+	assert(game._is_valid_battle_drop(targeted, "file", 0))
+	enqueue(game, 301, -1)
+	assert(game.order.is_empty() and game.battle_play_queue.entries.is_empty())
+
+	game.battle_state.dice = [17]
+	assert(game._is_valid_battle_drop(untargeted, "center", -1))
+	assert(game._is_valid_battle_drop(targeted, "enemy", 0))
+	enqueue(game, 300, -1)
+	enqueue(game, 301, -1)
+	enqueue(game, 302, 0)
+	assert(game.battle_play_queue.entries.size() == 2)
+	await settled(game)
+	assert(game.order == [300, 301], "The second card cannot spend the die used by the first")
+	assert(game.battle_state.dice.is_empty() and game.battle_state.double_next_attack_damage)
+	assert(game.battle_state.enemies[0].hp == 100 and not game._battle_hand_card(302).is_empty())
+	assert(not game.battle_hand_card_widgets[302].drag_payload.is_empty())
+	game.queue_free()
+	await process_frame
+	print("PASS: dice requirements block play drops and revalidate queued cards")

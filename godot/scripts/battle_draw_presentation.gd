@@ -5,8 +5,9 @@ const BattleSpeed = preload("res://scripts/battle_animation_speed.gd")
 const CardFlights = preload("res://scripts/battle_card_flights.gd")
 const CardDepartures = preload("res://scripts/battle_card_departures.gd")
 const CardVisualScale = preload("res://scripts/card_visual_scale.gd")
-const INTRO_DELAY_SECONDS := 0.36
-const TURN_DRAW_DELAY_SECONDS := 0.12
+const HoldGuide = preload("res://scripts/battle_hold_guide.gd")
+const HAND_DRAW_DELAY_SECONDS := 0.36
+const TURN_DRAW_DELAY_SECONDS := 0.18
 const HIDDEN_MODULATE_META := &"draw_original_modulate"
 
 var active := false
@@ -50,8 +51,8 @@ func invalidate() -> void:
 	_cancel_flights()
 
 
-func begin_initial(game, before_draw: Dictionary, final_state: Dictionary) -> void:
-	begin_prepared(game, before_draw, final_state, INTRO_DELAY_SECONDS)
+func begin_hand_draw(game, draw_view: Dictionary, final_state: Dictionary) -> void:
+	begin_prepared(game, draw_view, final_state, HAND_DRAW_DELAY_SECONDS)
 
 
 func begin_confiscations(game, confiscations: Array, card_scale: float) -> void:
@@ -78,7 +79,7 @@ func begin_confiscations(game, confiscations: Array, card_scale: float) -> void:
 		game._show_battle()
 
 
-func begin_prepared(game, before_draw: Dictionary, final_state: Dictionary,
+func begin_prepared(game, draw_view: Dictionary, final_state: Dictionary,
 		delay_seconds: float = TURN_DRAW_DELAY_SECONDS) -> void:
 	if final_state.get("status") != "playing":
 		game.battle_state = final_state
@@ -86,54 +87,28 @@ func begin_prepared(game, before_draw: Dictionary, final_state: Dictionary,
 		return
 	active = true
 	pending_final_state = final_state
-	game.battle_state = before_draw
+	game.battle_state = draw_view["before"]
 	game._show_battle(true)
+	var file_indexes: Array = draw_view.get("file_indexes", [])
+	show_file_lights(game, file_indexes)
 	var ticket := generation
 	await game.get_tree().create_timer(BattleSpeed.seconds(maxf(delay_seconds, 0.0))).timeout
 	if not _is_current(game, ticket):
 		return
 	var origins := capture_origins(game)
-	var next_state := pending_final_state
-	await apply_state(game, next_state, origins)
-
-
-func begin_clear_prepared(game, draw_view: Dictionary, final_state: Dictionary) -> void:
-	if final_state.get("status") != "playing":
-		game.battle_state = final_state
-		game._show_battle()
-		return
-	active = true
-	pending_final_state = final_state
-	var before_draw: Dictionary = draw_view.get("before", {})
 	var cleared: Dictionary = draw_view.get("cleared", {})
-	var refill_before: Dictionary = draw_view.get("refill_before", {})
-	if before_draw.is_empty() or cleared.is_empty() or refill_before.is_empty():
-		begin_prepared(game, before_draw, final_state)
+	if cleared.is_empty():
+		await apply_state(game, final_state, origins, file_indexes)
 		return
-	game.battle_state = before_draw
-	game._show_battle(true)
-	var ticket := generation
-	await game.get_tree().create_timer(BattleSpeed.seconds(TURN_DRAW_DELAY_SECONDS)).timeout
-	if not _is_current(game, ticket):
-		return
-	var old_origins := capture_origins(game)
-	if not await apply_state(game, cleared, old_origins, true, true):
+	if not await apply_state(game, cleared, origins, file_indexes, true):
 		return
 	ticket = generation
+	show_file_lights(game, final_state.get("refill_draw_files", []))
 	_show_clear_notice(game)
 	await game.get_tree().create_timer(BattleSpeed.seconds(0.9)).timeout
 	if not _is_current(game, ticket):
 		return
-	_clear_notice()
-	game.battle_state = refill_before
-	game._show_battle(true)
-	ticket = generation
-	await game.get_tree().process_frame
-	await game.get_tree().process_frame
-	if not _is_current(game, ticket):
-		return
-	var refill_origins := capture_origins(game)
-	await apply_state(game, final_state, refill_origins, false, true)
+	game._show_battle()
 
 
 func capture_origins(game) -> Dictionary:
@@ -152,8 +127,8 @@ func capture_origins(game) -> Dictionary:
 
 
 func apply_state(game, next_state: Dictionary, origins: Dictionary,
-		keep_active := false, preserve_pending := false) -> bool:
-	if not preserve_pending:
+		file_indexes: Array = [], keep_active := false) -> bool:
+	if not keep_active:
 		pending_final_state = {}
 	var previous_ids: Dictionary = {}
 	for card in game.battle_state.get("hand", []):
@@ -163,6 +138,11 @@ func apply_state(game, next_state: Dictionary, origins: Dictionary,
 		var card_id := int(card.get("id", -1))
 		if not previous_ids.has(card_id) and origins.has(card_id):
 			hidden_card_ids[card_id] = true
+	var source_files: Dictionary = {}
+	for file_index in file_indexes:
+		var pile: Array = game.battle_state["piles"][file_index]
+		if not pile.is_empty():
+			source_files[int(pile.back().get("id", -1))] = file_index
 	game.battle_state = next_state
 	if next_state.get("status") != "playing" or hidden_card_ids.is_empty():
 		if not keep_active:
@@ -172,6 +152,7 @@ func apply_state(game, next_state: Dictionary, origins: Dictionary,
 		return true
 	active = true
 	game._show_battle(true)
+	var file_lights := show_file_lights(game, file_indexes)
 	var ticket := generation
 	# The actual fan must finish layout before its target poses are captured.
 	await game.get_tree().process_frame
@@ -197,6 +178,14 @@ func apply_state(game, next_state: Dictionary, origins: Dictionary,
 	active_flights = layer
 	game.add_child(layer)
 	layer.configure(items, Callable(game, "_card_widget").bind(false, false, false), _reduced_motion())
+	if not file_lights.is_empty():
+		layer.flight_started.connect(func(ghost: Control, card_id: int) -> void:
+			var light := file_lights.get(source_files.get(card_id, -1)) as Control
+			if is_instance_valid(light):
+				light.hide()
+				light.queue_free()
+				_add_draw_light(ghost)
+		)
 	var completion: Array[bool] = []
 	var accepted_completion: Array[bool] = []
 	layer.finished.connect(func(cancelled: bool) -> void:
@@ -230,6 +219,31 @@ func apply_state(game, next_state: Dictionary, origins: Dictionary,
 	if is_instance_valid(layer):
 		layer.queue_free()
 	return true
+
+
+func show_file_lights(game, file_indexes: Array) -> Dictionary:
+	var lights: Dictionary = {}
+	for file_index in file_indexes:
+		if file_index < game.battle_pile_widgets.size():
+			var file = game.battle_pile_widgets[file_index]
+			var light := _add_draw_light(file)
+			file.track_file_frame(light)
+			lights[file_index] = light
+	return lights
+
+
+func _add_draw_light(target: Control) -> Panel:
+	var light := HoldGuide.create_use_glow()
+	light.name = "DrawOpportunityLight"
+	var glow := light.get_theme_stylebox("panel") as StyleBoxFlat
+	glow.bg_color = Color.TRANSPARENT
+	glow.border_color = Color("#99d9f2")
+	glow.set_border_width_all(3)
+	glow.shadow_color = Color(0.42, 0.72, 0.84, 0.67)
+	glow.shadow_size = 8
+	target.add_child(light)
+	light.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	return light
 
 
 func _show_clear_notice(game) -> void:

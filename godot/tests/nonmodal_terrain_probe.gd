@@ -5,9 +5,12 @@ const NonmodalRules = preload("res://scripts/nonmodal_terrain_rules.gd")
 const CardStickers = preload("res://scripts/stickers.gd")
 const StickerServices = preload("res://scripts/sticker_services.gd")
 const CardCatalog = preload("res://scripts/card_catalog.gd")
+const TileAppearance = preload("res://scripts/map_tile_appearance.gd")
 
 
 func _initialize() -> void:
+	assert(TileAppearance.room_art_texture("demolitionSite").resource_path.ends_with("/makhleb_flame1.png"))
+	assert(TileAppearance.room_art_texture("stickerAltar").resource_path.ends_with("/kikubaaqudgha.png"))
 	# 1. Verify service footprints and demolition site counts across three seeds.
 	var counts := {"cardTransmuter": 0, "tinkerer": 0, "stickerAltar": 0, "demolitionSite": 0}
 	for raw_seed in [101, 2026, 7777]:
@@ -40,7 +43,7 @@ func _initialize() -> void:
 					assert(slots.has(sp), "Slot tile %s must be registered in service_slot_tiles" % str(sp))
 					assert((slots[sp] as Dictionary).get("terrain_pos") == pos, "Slot back-reference mismatch")
 					assert(NonmodalRules.terrain_for_tile(map_data, sp) == pos, "terrain_for_tile mismatch")
-			assert(demolition_sites == 3, "Expected three demolition sites in region %d" % region)
+			assert(demolition_sites == 6, "Expected six demolition sites in region %d, got %d" % [region, demolition_sites])
 
 	for kind in counts.keys():
 		assert(int(counts[kind]) >= 3 * (MapRules.REGION_COUNT - 1), "Expected %s in every tested region, got %d" % [kind, int(counts[kind])])

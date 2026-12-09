@@ -55,11 +55,13 @@ func _initialize() -> void:
 	curtain.id = 200
 	var state := Rules.start_battle([], 70, {"name": "target", "hp": 1000, "actions": [{"damage": 0}]}, 70)
 	state.hand = [curtain]
+	state.energy = 1
+	assert(curtain.cost == 2 and not Rules.can_pay_card_cost(state, curtain))
 	state.energy = 3
 	var stars := int(state.stars)
+	assert(Formatter.format(curtain) == "방어를 9 얻습니다.\n★을 얻습니다.")
 	state = Rules.play_card(state, 200)
-	assert(state.energy == 2 and state.player_block == 4 and state.stars == stars + 1)
-	assert(Formatter.format(curtain).contains("방어를 4 얻습니다."))
+	assert(state.energy == 1 and state.player_block == 9 and state.stars == stars + 1)
 	print("PASS: automatic basic draws, sealed files, saved cards, block and star defenses, counter strike and previews")
 	quit()
 
@@ -76,7 +78,7 @@ func _check_counter_strike() -> void:
 		state.agility = 3 if boosted else 0
 		var preview := Formatter.format(card, state, true)
 		assert(preview.contains("방어를 %d" % (7 if boosted else 4)))
-		assert(preview.contains("피해를 %d" % (5 if boosted else 3)))
+		assert(preview.contains("피해를 %d" % (6 if boosted else 4)))
 		var after := Rules.play_card(state, 300)
 		assert(after.energy == 2 and after.player_block == (7 if boosted else 4))
-		assert(after.enemies[0].hp == (95 if boosted else 97))
+		assert(after.enemies[0].hp == (94 if boosted else 96))

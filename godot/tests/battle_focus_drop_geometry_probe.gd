@@ -97,16 +97,48 @@ func _run_probe() -> void:
 	piles_row.add_child(short_file)
 	var tall_file := BattleDropButton.new()
 	tall_file.file_drag_cards = [{}, {}, {}, {}]
+	tall_file.target_index = 8
 	tall_file.file_stack_offset = 27.0
 	tall_file.custom_minimum_size = Vector2(100, 272)
 	tall_file.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	var resting_frame := StyleBoxFlat.new()
+	var empty_frame := StyleBoxFlat.new()
+	tall_file.set_file_frame_styles(resting_frame, empty_frame)
+	for index in tall_file.file_drag_cards.size():
+		var preview := Control.new()
+		tall_file.add_child(preview)
+		tall_file.file_drag_previews[index] = preview
 	piles_row.add_child(tall_file)
+	var draw_light := Panel.new()
+	tall_file.add_child(draw_light)
+	draw_light.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	tall_file.track_file_frame(draw_light)
 	await process_frame
 	assert(is_equal_approx(short_file.size.y, 191.0) and is_equal_approx(tall_file.size.y, 272.0),
 		"each file button must retain its own stack height inside the shared HBox row")
 	assert(is_equal_approx(short_file._drop_guide_layers["guide_outline"].offset_bottom, 2.0)
 		and is_equal_approx(tall_file._drop_guide_layers["guide_outline"].offset_bottom, 2.0),
 		"file outlines must end at each file's own top-card bounds")
+	var source_drag := {"kind": "battle-card", "source": "file", "source_index": 8, "card_index": 2}
+	tall_file.force_drag(source_drag, Control.new())
+	tall_file.notification(Control.NOTIFICATION_DRAG_BEGIN)
+	assert(tall_file.file_drag_previews[1].visible and not tall_file.file_drag_previews[2].visible)
+	assert(tall_file.size.y == 272.0 and draw_light.offset_bottom == -54.0)
+	assert(resting_frame.expand_margin_bottom == -54.0)
+	assert(tall_file._drop_guide_layers["guide_outline"].offset_bottom == -52.0)
+	root.gui_cancel_drag()
+	tall_file.notification(Control.NOTIFICATION_DRAG_END)
+	assert(tall_file.file_drag_previews[2].visible and draw_light.offset_bottom == 0.0)
+	assert(resting_frame.expand_margin_bottom == 0.0)
+	source_drag.card_index = 0
+	tall_file.force_drag(source_drag, Control.new())
+	tall_file.notification(Control.NOTIFICATION_DRAG_BEGIN)
+	assert(draw_light.offset_bottom == -81.0 and not tall_file.file_drag_previews[0].visible)
+	assert(tall_file.get_theme_stylebox("normal") == empty_frame)
+	assert(tall_file.get_theme_stylebox("hover") == empty_frame)
+	root.gui_cancel_drag()
+	tall_file.notification(Control.NOTIFICATION_DRAG_END)
+	assert(tall_file.get_theme_stylebox("normal") == resting_frame)
 
 	var file_target := BattleDropButton.new()
 	file_target.position = Vector2(130, 90)

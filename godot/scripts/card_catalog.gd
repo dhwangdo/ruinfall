@@ -13,7 +13,6 @@ const TRAILBLAZING_SLASH_NAME := "개척 베기"
 const RULER_COMPASS_NAME := "자와 컴퍼스"
 const BLANK_CHECK_NAME := "백지 수표"
 const METEOR_DESCRIPTION := "{star}★을 모두 소모하고, 그 수만큼 무작위 적에게 {damage}피해를 9 줍니다."
-const SULFUR_QUILL_DESCRIPTION := "이번 턴에 카드를 버릴 때마다 모든 적에게 {damage}피해를 25 줍니다."
 const STURDY_STANCE_BLOCK_LIMIT := 15
 const QUICK_STEP := {"name": "퀵스텝", "kind": "skill", "effect": "quick_step", "use_mode": "untargeted", "rarity": "special",
 	"cost": 1, "draw": 2, "playable": true, "description": "카드를 2장 뽑습니다."}
@@ -75,13 +74,13 @@ const BASIC_CARDS: Array[Dictionary] = [
 	},
 	{
 		"name": "별의 장막", "basic_role": "defense", "kind": "skill", "effect": "star_guard", "use_mode": "untargeted", "rarity": "basic",
-		"cost": 1, "value": 4,
-		"description": "{defense}방어를 4 얻습니다.\n{star}★을 얻습니다.",
+		"cost": 2, "value": 9,
+		"description": "{defense}방어를 9 얻습니다.\n{star}★을 얻습니다.",
 	},
 	{
 		"name": "맞받아치기", "basic_role": "defense", "kind": "strike", "effect": "counter_strike", "use_mode": "targeted", "rarity": "basic",
-		"cost": 1, "value": 3, "block_value": 4, "grants_block": true,
-		"description": "{defense}방어를 4 얻습니다.\n{damage}피해를 3 줍니다.",
+		"cost": 1, "value": 4, "block_value": 4, "grants_block": true,
+		"description": "{defense}방어를 4 얻습니다.\n{damage}피해를 4 줍니다.",
 	},
 ]
 
@@ -162,8 +161,8 @@ const SPECIAL_CARDS: Array[Dictionary] = [
 	{"name": "파국", "kind": "skill", "effect": "dice_catastrophe", "use_mode": "untargeted", "rarity": "special", "cost": 1, "playable": true, "description": "18+ {die}주사위를 소모해\n모든 적에게 {weak}약화와 {vulnerable}취약을 3 부여합니다."},
 	{"name": "크리티컬", "kind": "skill", "effect": "dice_critical", "use_mode": "untargeted", "rarity": "special", "cost": 0, "playable": true, "description": "17+ {die}주사위를 소모해\n다음 공격 카드의 {damage}피해가 2배가 됩니다."},
 	{"name": "버림수", "kind": "skill", "effect": "dice_discard_lowest", "use_mode": "untargeted", "rarity": "special", "spawn_weight": 0.5, "cost": 0, "playable": true, "description": "{die}주사위를 모두 버리고\n그 수만큼 {star}★을 얻습니다."},
-	{"name": "융합", "kind": "skill", "effect": "dice_fusion", "use_mode": "untargeted", "rarity": "special", "spawn_weight": 0.5, "cost": 0, "playable": true, "description": "모든 {die}주사위 눈의 합이 20 이하라면, 모두 합쳐 {die}주사위 1개로 만듭니다."},
-	{"name": "양극화", "kind": "skill", "effect": "dice_polarize", "use_mode": "untargeted", "rarity": "special", "cost": 1, "playable": true, "description": "가장 낮은 {die}주사위 눈을 3 낮추고, 가장 높은 {die}주사위 눈을 3 높입니다."},
+	{"name": "융합", "kind": "skill", "effect": "dice_fusion", "use_mode": "untargeted", "rarity": "special", "spawn_weight": 0.5, "cost": 0, "playable": true, "description": "{die}주사위가 2개 이상이고 눈의 합이 20 이하일 때, 모두 합쳐 {die}주사위 1개로 만듭니다."},
+	{"name": "양극화", "kind": "skill", "effect": "dice_polarize", "use_mode": "untargeted", "rarity": "special", "cost": 1, "playable": true, "description": "{die}주사위가 2개 이상일 때, 가장 낮은 눈을 3 낮추고 가장 높은 눈을 3 높입니다."},
 	{"name": "황금 주사위", "kind": "skill", "effect": "dice_golden_die", "use_mode": "untargeted", "rarity": "special", "cost": 1, "value": 2, "upgraded_value": 4, "forge_cost": 3, "playable": true, "description": "가장 높은 {die}주사위의 눈을 2[4] 높입니다.\n{forge}재련: [3코스트]"},
 	{"name": "갬블링", "kind": "skill", "effect": "dice_gambling", "use_mode": "untargeted", "rarity": "special", "cost": 0, "playable": true, "description": "보유한 {die}주사위를 모두 다시 굴립니다."},
 	{"name": "운명 뒤집기", "kind": "skill", "effect": "dice_flip_fate", "use_mode": "untargeted", "rarity": "special", "spawn_weight": 0.5, "cost": 0, "playable": true, "description": "가장 낮은 {die}주사위를 뒤집습니다. (21에서 그 눈을 뺍니다.)"},
@@ -206,22 +205,27 @@ const LEGENDARY_CARDS: Array[Dictionary] = [
 	{"name": "호롤로지움", "kind": "skill", "effect": "horologium", "use_mode": "untargeted", "rarity": "legendary", "cost": 0, "value": 1, "exhaust": true, "playable": true, "description": "이 턴이 끝나면 추가 턴을 1번 얻습니다.\n{exhaust}소멸."},
 ]
 
+const SOLAR_FRAGMENT_DAMAGE := 16
+const SOLAR_FRAGMENT_VULNERABLE := 2
 const SOLAR_FRAGMENT := {
 	"name": "태양의 파편", "kind": "strike", "effect": "solar_fragment", "use_mode": "targeted",
-	"cost": 0, "value": 24, "tier": 1, "description": "{damage}피해를 24 줍니다.\n{vulnerable}취약을 3 부여합니다.",
+	"cost": 0, "value": SOLAR_FRAGMENT_DAMAGE, "tier": 1,
+	"description": "{damage}피해를 %d 줍니다.\n{vulnerable}취약을 %d 부여합니다." % [SOLAR_FRAGMENT_DAMAGE, SOLAR_FRAGMENT_VULNERABLE],
 }
+const BLANK_CHECK := {"name": BLANK_CHECK_NAME, "effect": "blank_contract", "use_mode": "untargeted",
+	"cost": 0, "draw": 3, "tier": 1, "description": "다음에 사용하는 카드의 비용이 0이 됩니다.\n카드를 3장 뽑습니다."}
 const STAR_CHART := {"name": "별자리판", "kind": "strike", "effect": "meteor", "use_mode": "untargeted",
-	"cost": 0, "value": 9, "tier": 1, "description": METEOR_DESCRIPTION}
+	"cost": 0, "value": 9, "meteor_star_gain": 2, "tier": 1, "description": "{star}★{star}★을 얻습니다.\n" + METEOR_DESCRIPTION}
 const PERMANENT_CARDS: Array[Dictionary] = [
 	SOLAR_FRAGMENT,
 	{"name": "불멸 부적", "effect": "transcend", "use_mode": "untargeted", "cost": 0, "value": 1, "tier": 1, "description": "{invincible}무적을 1 얻습니다."},
-	{"name": BLANK_CHECK_NAME, "effect": "blank_contract", "use_mode": "untargeted", "cost": 0, "draw": 1, "tier": 1, "description": "다음에 사용하는 카드의 비용이 0이 됩니다.\n카드를 1장 뽑습니다."},
+	BLANK_CHECK,
 	STAR_CHART,
 	{"name": "빛 지팡이", "effect": "large_prism", "use_mode": "untargeted", "cost": 0, "tier": 1, "description": "{radiance}광채 3장을 얻습니다."},
 	{"name": "말벌 떼의 단검", "kind": "strike", "effect": "hornet_swarm_dagger", "use_mode": "targeted", "cost": 0,
 		"value": 1, "attack_hits": 15, "tier": 1, "description": "{damage}피해를 1씩 15번 줍니다."},
-	{"name": "유황 깃펜", "effect": "sulfur_quill", "use_mode": "untargeted", "cost": 0, "value": 25, "tier": 1,
-		"description": SULFUR_QUILL_DESCRIPTION},
+	{"name": "스무잎클로버", "effect": "dice_twenty_leaf_clover", "use_mode": "untargeted", "cost": 0,
+		"value": 20, "draw": 2, "tier": 1, "description": "눈이 20인 {die}주사위를 1개 얻습니다.\n카드를 2장 뽑습니다."},
 	{"name": "사형 선고", "effect": "death_sentence", "use_mode": "targeted", "cost": 0, "tier": 2, "description": "체력이 최대 체력의 절반 이하인 적 하나를 즉시 처치합니다."},
 	{"name": "금서 해방", "effect": "legal_interpretation", "use_mode": "untargeted", "cost": 0, "value": 3, "tier": 2, "description": "파일에서 {rule}룰 카드를 3장 가져옵니다.\n가져온 카드의 비용을 1 감소시킵니다."},
 	{"name": "황금 모래시계", "effect": "last_hourglass", "use_mode": "untargeted", "cost": 0, "tier": 3, "description": "이 턴이 끝나면 추가 턴을 1번 얻습니다."},
@@ -246,7 +250,7 @@ static func create_starter_deck(random: RandomNumberGenerator = null) -> Array[D
 	return create_region_one_starter_deck_a(1, random)
 
 
-## Three copies of each of four basics and two Solar Fragments.
+## Three copies of each of four basics and three Solar Fragments.
 static func create_region_one_starter_deck_a(first_id: int = 1, random: RandomNumberGenerator = null) -> Array[Dictionary]:
 	if random == null:
 		random = RandomNumberGenerator.new()
@@ -262,7 +266,7 @@ static func create_region_one_starter_deck_a(first_id: int = 1, random: RandomNu
 	var deck: Array[Dictionary] = []
 	for blueprint in _shuffled_pool(basic_copies, random, false):
 		deck.append(_make_card(blueprint, first_id + deck.size()))
-	for _copy in range(2):
+	for _copy in range(3):
 		deck.append(_make_permanent_card(SOLAR_FRAGMENT, first_id + deck.size()))
 	return deck
 

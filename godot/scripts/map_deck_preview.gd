@@ -238,7 +238,7 @@ func _panel_style() -> StyleBoxFlat:
 	style.border_color = Color("#db8a3d")
 	style.set_border_width_all(1)
 	style.set_corner_radius_all(5)
-	style.shadow_color = Color(0.0, 0.0, 0.0, 0.6)
+	style.shadow_color = Color(0.0, 0.0, 0.0, 0.48)
 	style.shadow_size = 12
 	return style
 

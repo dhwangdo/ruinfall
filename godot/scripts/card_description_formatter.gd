@@ -16,9 +16,7 @@ static func format_markup(card: Dictionary, battle_state: Dictionary = {}, use_b
 	var description := str(card.get("description", ""))
 	# Saved cards can retain old copy, so current catalog descriptions are normalized below.
 	var effect := str(card.get("effect", ""))
-	if effect == "sulfur_quill":
-		description = CardCatalog.SULFUR_QUILL_DESCRIPTION
-	elif effect in ["strategy_book", "obsidian_dagger", "combat_manual", "exchange"]:
+	if effect in ["strategy_book", "obsidian_dagger", "combat_manual", "exchange"]:
 		var source_cards: Array = CardCatalog.RARE_CARDS
 		if effect in ["exchange", "combat_manual"]:
 			source_cards = CardCatalog.SPECIAL_CARDS

@@ -2,6 +2,7 @@ extends RefCounted
 class_name PortMapTravel
 
 const MapRules = preload("res://scripts/map_rules.gd")
+const RegionExit = preload("res://scripts/region_exit_rules.gd")
 const RunEconomy = preload("res://scripts/run_economy.gd")
 const VISION_RADIUS := MapRules.PLAYER_VISION_RADIUS
 const ALERT_RESET_DISTANCE := 5
@@ -30,6 +31,9 @@ static func find_enemy_avoiding_route(
 	for seen_position in seen.keys():
 		if MapRules.is_walkable(map_data, seen_position):
 			walkable[seen_position] = true
+	for portal: Vector2i in map_data.get("portal_positions", []):
+		if portal != target and RegionExit.can_enter(map_data, portal):
+			walkable.erase(portal)
 	walkable[start] = true
 
 	var enemy_cells: Dictionary = {}
@@ -369,6 +373,9 @@ static func _blocked_rooms_from_history(map_data: Dictionary, history: Dictionar
 	for raw_gate_pos in gates.keys():
 		if raw_gate_pos is Vector2i and MapRules.is_closed_gate_tile(map_data, raw_gate_pos):
 			blocked[raw_gate_pos] = true
+	for portal: Vector2i in map_data.get("portal_positions", []):
+		if RegionExit.can_enter(map_data, portal):
+			blocked[portal] = true
 	return blocked
 
 

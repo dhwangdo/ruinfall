@@ -64,8 +64,42 @@ func _check_opening_preparation() -> void:
 	assert(before.piles.map(func(pile): return pile.size()) == [4, 4, 0, 0, 0, 0])
 
 
+func _check_refill_preparation() -> void:
+	var first := card("strike")
+	var refill := card("strike")
+	var before := state([], [first, refill])
+	before["hand"] = []
+	before["piles"] = [[first], [], []]
+	before["discard"] = [refill]
+	before["pending_iron_song"] = [{"turns": 2, "amount": 5}]
+	var view: Dictionary = {}
+	var prepared := Rules.end_turn(before, view)
+	assert(view.file_indexes == [0, 1, 2] and view.has("cleared"))
+	assert(prepared.refill_draw_files == [1, 2] and prepared.turn == 2)
+	assert(prepared.hand == [first] and prepared.piles[0][0].id == refill.id)
+	assert(Rules.end_turn(prepared).turn == 2 and Rules.play_card(prepared, first.id).hand == [first])
+	assert(prepared.temporary_solitaire_actions == 1)
+	var moved := Rules.move_top_between_files(prepared, 0, 1)
+	assert(moved.temporary_solitaire_actions == 0 and moved.piles[1][0].id == refill.id)
+	var refill_view: Dictionary = {}
+	var after := Rules.draw_refilled_hand(moved, refill_view)
+	assert(refill_view.file_indexes == [1, 2])
+	assert(not Rules.has_pending_hand_draw(after) and after.turn == 2)
+	assert(after.hand.map(func(item): return item.id) == [first.id, refill.id])
+	assert(after.temporary_solitaire_actions == 0)
+	assert(after.player_block == 5 and after.pending_iron_song[0].turns == 1)
+	assert(Rules.draw_refilled_hand(after) == after)
+
+	var without_move := Rules.draw_refilled_hand(prepared)
+	assert(without_move.hand == [first] and without_move.piles[0][0].id == refill.id)
+	before["piles"] = [[first]]
+	var no_remaining_draw := Rules.end_turn(before)
+	assert(no_remaining_draw.reshuffle_count == 1 and not Rules.has_pending_hand_draw(no_remaining_draw))
+
+
 func _initialize() -> void:
 	_check_opening_preparation()
+	_check_refill_preparation()
 	var deck := PlainCards.deck()
 	assert(deck.size() == 16)
 	var starter_strikes := 0

@@ -21,7 +21,7 @@ func configure(count: int, is_sealed := false) -> void:
 	badge_style.content_margin_right = 7
 	badge_style.content_margin_top = 2
 	badge_style.content_margin_bottom = 2
-	badge_style.shadow_color = Color(0, 0, 0, 0.35)
+	badge_style.shadow_color = Color(0, 0, 0, 0.28)
 	badge_style.shadow_size = 3
 	badge_style.shadow_offset = Vector2(0, 1)
 	resized.connect(queue_redraw)

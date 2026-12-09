@@ -87,7 +87,7 @@ func _ready() -> void:
 	panel_style.content_margin_top = 0
 	panel_style.content_margin_right = 0
 	panel_style.content_margin_bottom = 0
-	panel_style.shadow_color = Color(0.0, 0.0, 0.0, 0.5)
+	panel_style.shadow_color = Color(0.0, 0.0, 0.0, 0.4)
 	panel_style.shadow_size = 12
 	panel_style.shadow_offset = Vector2(0, 4)
 	add_theme_stylebox_override("panel", panel_style)

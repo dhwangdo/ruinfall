@@ -11,6 +11,7 @@ const RunEconomy = preload("res://scripts/run_economy.gd")
 const StickerServiceControllerScript = preload("res://scripts/sticker_service_controller.gd")
 const SpecialTerrainControllerScript = preload("res://scripts/special_terrain_controller.gd")
 const DeckStorageService = preload("res://scripts/deck_storage_service.gd")
+const RegionExit = preload("res://scripts/region_exit_rules.gd")
 const DeckEditorView = preload("res://scripts/deck_editor_view.gd")
 const BattleStatusText = preload("res://scripts/battle_status_text.gd")
 
@@ -231,13 +232,12 @@ const SafeAreaLockBadge = preload("res://scripts/safe_area_lock_badge.gd")
 const PlayerTileArt = preload("res://scripts/player_tile_art.gd")
 const MapGateRules = preload("res://scripts/map_gate_rules.gd")
 const GateGlyphArt = preload("res://scripts/gate_glyph_art.gd")
-const GateBodyFont: FontFile = preload("res://assets/fonts/MaruBuri-SemiBold.ttf")
-const GateBoldFont: FontFile = preload("res://assets/fonts/MaruBuri-Bold.ttf")
 var active_portal_warning_modal: Control
 var active_battle_deck_check_modal: Control
 var active_gate_modal: Control
 var active_gate_hover_tooltip: Control
 var gate_hover_anchor := Rect2()
+var gate_hover_position := Vector2i(-1, -1)
 var gate_hover_pinned := false
 var pending_safe_leave_confirmed := false
 var _ui_glyph_warm_chars: Array[String] = []
@@ -399,7 +399,7 @@ func _input(event: InputEvent) -> void:
 			or (event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE):
 		card_info_tooltip.clear()
 		if not (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT \
-				and _gate_hover_panel_contains(event.position)):
+				and (gate_hover_anchor.has_point(event.position) or _gate_hover_panel_contains(event.position))):
 			_hide_gate_hover_tooltip()
 	if event is InputEventMouseMotion or event is InputEventMouseButton:
 		pointer_position = event.position
@@ -594,7 +594,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		auto_travel_path.clear()
 		auto_travel_progress.clear()
 		_clear_map_travel()
-		_try_move(run_state["position"] + movement[key_event.keycode])
+		_try_move(run_state["position"] + movement[key_event.keycode], not key_event.echo)
 		get_viewport().set_input_as_handled()
 	elif key_event.keycode == KEY_O:
 		if auto_travel_active:
@@ -2063,13 +2063,7 @@ func _on_map_tile_pressed(destination: Vector2i) -> void:
 		return
 	var map_data: Dictionary = run_state["map"]
 	if MapRules.is_closed_gate_tile(map_data, destination):
-		if not MapRules.is_cell_seen_for_display(map_data, destination, map_debug_controller.session.active):
-			return
-		var requirement := MapGateRules.single_kill_requirement(MapRules.gate_at(map_data, destination))
-		if requirement.is_empty():
-			_show_gate_panel_at(destination)
-		else:
-			_on_gate_option_selected(destination, requirement)
+		_interact_with_closed_gate(destination)
 		return
 	var current: Vector2i = run_state["position"]
 	if destination == current and _floor_card_count_at(current) \
@@ -2089,7 +2083,7 @@ func _on_map_tile_pressed(destination: Vector2i) -> void:
 	_try_move(destination)
 
 
-func _try_move(destination: Vector2i) -> void:
+func _try_move(destination: Vector2i, confirm_gate: bool = false) -> void:
 	var cancelled_travel := false
 	if not auto_travel_step_in_progress and not map_travel_step_in_progress:
 		cancelled_travel = auto_travel_active or map_travel_active
@@ -2108,7 +2102,10 @@ func _try_move(destination: Vector2i) -> void:
 				_refresh_map_travel_controls()
 			return
 	if MapRules.is_closed_gate_tile(map_data, destination):
-		_show_gate_panel_at(destination)
+		if confirm_gate:
+			_interact_with_closed_gate(destination)
+		else:
+			_show_gate_panel_at(destination)
 		if cancelled_travel:
 			_refresh_map_travel_controls()
 		return
@@ -2149,6 +2146,10 @@ func _try_move(destination: Vector2i) -> void:
 	if enters_encounter:
 		run_state["battle_retreat_position"] = origin
 		_start_battle(destination)
+		return
+	if RegionExit.can_enter(map_data, destination):
+		_clear_map_travel()
+		_use_current_map_tile()
 		return
 	run_state["map_turn"] = int(run_state.get("map_turn", 0)) + 1
 	var enemy_collision := MapEnemies.move_toward_player(
@@ -2251,7 +2252,11 @@ func _use_current_map_tile() -> void:
 		run_state["player_hp"] = int(run_state["max_hp"])
 		map_data["room_types"][current] = "empty"
 	elif room_type == "wayfinder":
-		special_terrain_controller.use_wayfinder(self, current)
+		var targets := special_terrain_controller.use_wayfinder(self, current)
+		_finish_map_tile_interaction()
+		if is_instance_valid(active_map_view):
+			active_map_view.play_wayfinder_reveal(current, targets)
+		return
 	elif room_type == "leapOfFaith":
 		var appearance: Dictionary = map_leap_altar_appearances.get(current, {})
 		var xom3_active := bool(appearance.get("on_screen", false)) and int(appearance.get("face", -1)) == 3
@@ -2273,7 +2278,8 @@ func _use_current_map_tile() -> void:
 		special_terrain_controller.leave_time_room(self)
 	elif room_type == "portal":
 		var entries: Dictionary = map_data.get("safe_area_entries", {})
-		if not entries.has(region_index):
+		var exit_closed := MapRules.is_region_exit_portal(map_data, current) and not RegionExit.can_enter(map_data, current)
+		if exit_closed or not entries.has(region_index):
 			if is_instance_valid(active_map_view):
 				active_map_view.show_misfire_question_popup()
 			return
@@ -2377,7 +2383,7 @@ func _show_map_warning_modal(title_text: String, body_text: String, confirm_labe
 	panel_style.border_color = Color("#db8a3d")
 	panel_style.set_border_width_all(1)
 	panel_style.set_corner_radius_all(5)
-	panel_style.shadow_color = Color(0.0, 0.0, 0.0, 0.6)
+	panel_style.shadow_color = Color(0.0, 0.0, 0.0, 0.48)
 	panel_style.shadow_size = 12
 	panel.add_theme_stylebox_override("panel", panel_style)
 	center.add_child(panel)
@@ -2650,6 +2656,7 @@ func _start_battle_now(enemy_position: Vector2i) -> void:
 	battle_turn_resolving = false
 	run_state["encounter_position"] = enemy_position
 	run_state["battle_retreat_position"] = _find_battle_retreat_tile()
+	RegionExit.on_battle_started(run_state["map"], enemy_position)
 	_write_run_checkpoint()
 	var active_deck: Dictionary = {}
 	for deck in run_state.get("owned_decks", []):
@@ -2715,6 +2722,18 @@ func _close_gate_modal() -> void:
 		active_gate_modal = null
 
 
+func _interact_with_closed_gate(gate_pos: Vector2i) -> void:
+	var map_data: Dictionary = run_state["map"]
+	if not MapRules.is_cell_seen_for_display(map_data, gate_pos, map_debug_controller.session.active):
+		return
+	if is_instance_valid(active_gate_hover_tooltip) and gate_hover_position == gate_pos:
+		var requirement := MapGateRules.single_kill_requirement(MapRules.gate_at(map_data, gate_pos))
+		if not requirement.is_empty():
+			_on_gate_option_selected(gate_pos, requirement)
+			return
+	_show_gate_panel_at(gate_pos)
+
+
 func _show_gate_panel_at(gate_pos: Vector2i) -> void:
 	if is_instance_valid(active_map_view) and MapRules.is_cell_seen_for_display(run_state["map"],
 			gate_pos, map_debug_controller.session.active):
@@ -2730,7 +2749,7 @@ func _show_map_gate_hover_tooltip(gate_pos: Vector2i, anchor_rect: Rect2, pinned
 	if gate.is_empty() or bool(gate.get("opened", false)):
 		return
 	if is_instance_valid(active_gate_hover_tooltip):
-		if gate_hover_anchor == anchor_rect:
+		if gate_hover_position == gate_pos and gate_hover_anchor == anchor_rect:
 			gate_hover_pinned = gate_hover_pinned or pinned
 			return
 		if gate_hover_pinned and not pinned:
@@ -2757,6 +2776,7 @@ func _show_map_gate_hover_tooltip(gate_pos: Vector2i, anchor_rect: Rect2, pinned
 	panel.position = Vector2(roundf(x), roundf(y))
 	panel.size = preferred_size
 	gate_hover_anchor = anchor_rect
+	gate_hover_position = gate_pos
 	gate_hover_pinned = pinned
 	active_gate_hover_tooltip = panel
 
@@ -2782,6 +2802,7 @@ func _hide_gate_hover_tooltip() -> void:
 		var tooltip := active_gate_hover_tooltip
 		active_gate_hover_tooltip = null
 		gate_hover_anchor = Rect2()
+		gate_hover_position = Vector2i(-1, -1)
 		gate_hover_pinned = false
 		tooltip.hide()
 		tooltip.queue_free()
@@ -2805,165 +2826,145 @@ func _make_gate_glyph_control(icon_size: float) -> Control:
 
 
 func _build_gate_panel(gate: Dictionary, gate_pos: Vector2i) -> PanelContainer:
-	var viewport_size := get_viewport_rect().size
-	var panel_w := minf(580.0, viewport_size.x - 48.0)
-	var font_sz := 16
-	var row_h := 48.0
-	var sticker_px := 22.0
-	var read_only := not MapGateRules.single_kill_requirement(gate).is_empty()
-
+	var requirement := MapGateRules.single_kill_requirement(gate)
+	var read_only := not requirement.is_empty()
+	var region := int(gate.get("region", MapRules.region_index_at(gate_pos)))
 	var panel := PanelContainer.new()
-	if not read_only:
-		panel.custom_minimum_size = Vector2(panel_w, 0.0)
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE if read_only else Control.MOUSE_FILTER_STOP
-	# Palette D: Neutral stone obsidian + warm bronze border + shadow
-	var panel_style: StyleBoxFlat = _button_style(Color("#141415", 0.96), Color("#d09540"))
+	var panel_style := _button_style(Color("#141415", 0.96), Color("#d09540"))
 	panel_style.set_border_width_all(2)
-	panel_style.shadow_color = Color(0.0, 0.0, 0.0, 0.62)
+	panel_style.shadow_color = Color(0.0, 0.0, 0.0, 0.5)
 	panel_style.shadow_size = 16
-	panel_style.content_margin_left = 16
-	panel_style.content_margin_top = 14
-	panel_style.content_margin_right = 16
-	panel_style.content_margin_bottom = 14
+	panel_style.content_margin_left = 12
+	panel_style.content_margin_top = 10
+	panel_style.content_margin_right = 12
+	panel_style.content_margin_bottom = 10
 	panel.add_theme_stylebox_override("panel", panel_style)
+	if read_only:
+		var evaluation := MapGateRules.evaluate_option(run_state, requirement, region)
+		panel.add_child(_gate_option_icons(requirement, evaluation))
+		return panel
 
 	var body := VBoxContainer.new()
-	body.add_theme_constant_override("separation", 8)
+	body.add_theme_constant_override("separation", 7)
 	body.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(body)
-
-	var glyph_row := HBoxContainer.new()
-	glyph_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	glyph_row.add_child(_make_gate_glyph_control(38.0))
-	body.add_child(glyph_row)
-
-	var options_box := VBoxContainer.new()
-	options_box.add_theme_constant_override("separation", 7)
-	options_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	body.add_child(options_box)
+	var glyph := _make_gate_glyph_control(32.0)
+	glyph.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	body.add_child(glyph)
 
 	for option in MapGateRules.ordered_options(gate):
-		var eval := MapGateRules.evaluate_option(run_state, option, int(gate.get("region", MapRules.region_index_at(gate_pos))))
-		var eligible := bool(eval.get("ok", false))
-		var parts := MapGateRules.option_display_parts(option, eval)
-		var fg := Color.WHITE if eligible else Color("#e46e76")
-
-		var line := HBoxContainer.new()
-		line.add_theme_constant_override("separation", 4)
-		line.alignment = BoxContainer.ALIGNMENT_BEGIN
-		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		if read_only:
-			options_box.add_child(line)
-		else:
-			var opt_btn := Button.new()
-			opt_btn.custom_minimum_size = Vector2(0.0, row_h)
-			opt_btn.disabled = not eligible
-			opt_btn.focus_mode = Control.FOCUS_NONE
-			opt_btn.mouse_default_cursor_shape = Control.CURSOR_ARROW if opt_btn.disabled else Control.CURSOR_POINTING_HAND
-			var normal_style: StyleBoxFlat = _button_style(Color("#2d2d30"), Color("#6c6c72")) if eligible else _button_style(Color("#1a1819"), Color("#562d30"))
-			normal_style.set_border_width_all(1)
-			var hover_style: StyleBoxFlat = _button_style(Color("#3e3e42"), Color.WHITE)
-			hover_style.set_border_width_all(2)
-			opt_btn.add_theme_stylebox_override("normal", normal_style)
-			opt_btn.add_theme_stylebox_override("hover", hover_style)
-			opt_btn.add_theme_stylebox_override("pressed", hover_style)
-			opt_btn.add_theme_stylebox_override("disabled", normal_style)
-			opt_btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-			if eligible:
-				opt_btn.pressed.connect(_on_gate_option_selected.bind(gate_pos, option))
-			options_box.add_child(opt_btn)
-			line.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-			line.offset_left = 14.0
-			line.offset_right = -line.offset_left
-			line.offset_top = 4.0
-			line.offset_bottom = -4.0
-			opt_btn.add_child(line)
-
-		var tag := str(parts["tag"])
-		if not tag.is_empty():
-			var tag_lbl := _label(tag, font_sz, fg)
-			tag_lbl.add_theme_font_override("font", GateBoldFont)
-			tag_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			tag_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
-			tag_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			line.add_child(tag_lbl)
-
-			var dash_lbl := _label(" - ", font_sz, fg)
-			dash_lbl.add_theme_font_override("font", GateBodyFont)
-			dash_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			dash_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
-			dash_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			line.add_child(dash_lbl)
-
-		var before_text := str(parts.get("before", ""))
-		if not before_text.is_empty():
-			var before_lbl := _label(before_text, font_sz, fg)
-			before_lbl.add_theme_font_override("font", GateBodyFont)
-			before_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			before_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
-			before_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			line.add_child(before_lbl)
-
-		if bool(parts.get("currency", false)):
-			line.add_child(CurrencyGlyphArt.make_control(float(font_sz) + 6.0, Color("#f2cf69")))
-
-		var ename := str(parts.get("enemy_name", ""))
-		if not ename.is_empty():
-			var etex: Texture2D = EnemyTileArt.texture_for({"name": ename})
-			if etex != null:
-				var e_wrap := CenterContainer.new()
-				e_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-				e_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
-				var e_rect := TextureRect.new()
-				e_rect.texture = etex
-				e_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-				e_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-				e_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-				e_rect.custom_minimum_size = Vector2(sticker_px, sticker_px)
-				e_rect.size = Vector2(sticker_px, sticker_px)
-				e_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-				e_wrap.add_child(e_rect)
-				line.add_child(e_wrap)
-
-		var tkind := str(parts.get("terrain_kind", ""))
-		if not tkind.is_empty():
-			var ttex: Texture2D = PortMapTileAppearance.room_art_texture(tkind)
-			if ttex != null:
-				var t_wrap := CenterContainer.new()
-				t_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-				t_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
-				var t_rect := TextureRect.new()
-				t_rect.texture = ttex
-				t_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-				t_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-				t_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-				t_rect.custom_minimum_size = Vector2(sticker_px, sticker_px)
-				t_rect.size = Vector2(sticker_px, sticker_px)
-				t_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-				t_wrap.add_child(t_rect)
-				line.add_child(t_wrap)
-
-		var sid := str(parts.get("sticker_id", ""))
-		if not sid.is_empty():
-			var icon_wrap := CenterContainer.new()
-			icon_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			icon_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
-			var icon = StickerArtScript.new()
-			icon.configure(sid, sticker_px)
-			icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			icon_wrap.add_child(icon)
-			line.add_child(icon_wrap)
-
-		var after_text := str(parts.get("after", ""))
-		if not after_text.is_empty():
-			var after_lbl := _label(after_text, font_sz, fg)
-			after_lbl.add_theme_font_override("font", GateBodyFont)
-			after_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			after_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
-			after_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			line.add_child(after_lbl)
-
+		var evaluation := MapGateRules.evaluate_option(run_state, option, region)
+		var eligible := bool(evaluation.get("ok", false))
+		var line := _gate_option_icons(option, evaluation)
+		var opt_btn := Button.new()
+		opt_btn.custom_minimum_size = line.get_combined_minimum_size() + Vector2(24.0, 8.0)
+		opt_btn.disabled = not eligible
+		opt_btn.focus_mode = Control.FOCUS_NONE
+		opt_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if eligible else Control.CURSOR_ARROW
+		var normal_style := _button_style(Color("#2d2d30"), Color("#6c6c72")) if eligible else _button_style(Color("#1a1819"), Color("#562d30"))
+		normal_style.set_border_width_all(1)
+		var hover_style := _button_style(Color("#3e3e42"), Color.WHITE)
+		hover_style.set_border_width_all(2)
+		opt_btn.add_theme_stylebox_override("normal", normal_style)
+		opt_btn.add_theme_stylebox_override("hover", hover_style)
+		opt_btn.add_theme_stylebox_override("pressed", hover_style)
+		opt_btn.add_theme_stylebox_override("disabled", normal_style)
+		opt_btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+		if eligible:
+			opt_btn.pressed.connect(_on_gate_option_selected.bind(gate_pos, option))
+		body.add_child(opt_btn)
+		opt_btn.add_child(line)
+		line.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		line.offset_left = 12.0
+		line.offset_right = -12.0
+		line.offset_top = 4.0
+		line.offset_bottom = -4.0
 	return panel
+
+
+func _gate_option_icons(option: Dictionary, evaluation: Dictionary) -> HBoxContainer:
+	var line := HBoxContainer.new()
+	line.add_theme_constant_override("separation", 3)
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var kind := str(option.get("kind", ""))
+	if kind == "proof_kill_enemy":
+		var portrait := EnemyTileArt.texture_for({"name": option.get("enemy_name", "")})
+		line.add_child(_gate_texture_icon(portrait, 40.0))
+	if kind in ["proof_kill_enemy", "proof_region_wins"]:
+		var current := int(evaluation.get("current_count", 0))
+		for index in range(int(option.get("threshold", 2))):
+			line.add_child(PortMapTileAppearance.make_victory_mark(32.0, index < current), true)
+		return line
+
+	_append_legacy_gate_icons(line, option)
+	return line
+
+
+func _gate_texture_icon(texture: Texture2D, icon_size := 30.0) -> TextureRect:
+	var icon := TextureRect.new()
+	icon.texture = texture
+	icon.custom_minimum_size = Vector2.ONE * icon_size
+	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return icon
+
+
+func _append_legacy_gate_icons(line: HBoxContainer, option: Dictionary) -> void:
+	var kind := str(option.get("kind", ""))
+	var icon: Texture2D
+	var count := int(option.get("amount", option.get("threshold", 1)))
+	var pip_color := Color("#bdb2a7")
+	match kind:
+		"gold":
+			line.add_child(CurrencyGlyphArt.make_control(30.0, Color("#f2cf69")))
+			count /= MapGateRules.GOLD_COST_STEP
+		"hp", "proof_low_hp":
+			pip_color = Color("#d5757c")
+			var heart := Control.new()
+			heart.custom_minimum_size = Vector2(30.0, 30.0)
+			heart.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			heart.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			heart.draw.connect(func() -> void:
+				heart.draw_colored_polygon(PackedVector2Array([
+					Vector2(15, 25), Vector2(5, 15), Vector2(5, 9), Vector2(10, 6),
+					Vector2(15, 9), Vector2(20, 6), Vector2(25, 9), Vector2(25, 15),
+				]), pip_color)
+			)
+			line.add_child(heart)
+		"proof_leap_of_faith":
+			icon = PortMapTileAppearance.room_art_texture("leapOfFaith")
+		"inv_rare_card", "proof_deck_rare_count":
+			icon = preload("res://scripts/deck_icon_art.gd").RARE
+		"inv_specific_sticker_card":
+			var sticker := StickerArtScript.new()
+			sticker.configure(str(option.get("sticker_id", "")), 28.0)
+			sticker.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			line.add_child(sticker)
+		"inv_sticker_card", "proof_deck_sticker_count", "proof_deck_edition_count":
+			icon = BattleIndicatorBadge.ICONS["edition"]
+		"proof_deck_keyword":
+			var keyword_icons := {"dice": "dice", "radiance": "edition_sharpLight", "forge": "edition_quickHammer", "rule": "rule"}
+			icon = BattleIndicatorBadge.ICONS[keyword_icons.get(option.get("keyword", ""), "trait")]
+		"debt_enemy_strength":
+			icon = BattleIndicatorBadge.ICONS["buff"]
+		"debt_random_debuff":
+			icon = BattleIndicatorBadge.ICONS["confusion"]
+		_:
+			icon = BattleIndicatorBadge.ICONS["trait"]
+	if icon != null:
+		line.add_child(_gate_texture_icon(icon))
+	if count > 1:
+		for index in range(count):
+			var pip := ColorRect.new()
+			pip.custom_minimum_size = Vector2(4.0, 9.0 if index % 5 == 0 else 5.0)
+			pip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			pip.color = pip_color
+			pip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			line.add_child(pip)
 
 
 func _on_gate_option_selected(gate_pos: Vector2i, option: Dictionary) -> void:
@@ -3048,7 +3049,7 @@ func _open_gate_card_picker(gate_pos: Vector2i, option: Dictionary) -> void:
 	panel.offset_top = -26.0
 	var panel_style: StyleBoxFlat = _button_style(Color("#141415", 0.96), Color("#d09540"))
 	panel_style.set_border_width_all(2)
-	panel_style.shadow_color = Color(0.0, 0.0, 0.0, 0.62)
+	panel_style.shadow_color = Color(0.0, 0.0, 0.0, 0.5)
 	panel_style.shadow_size = 16
 	panel_style.content_margin_left = 22
 	panel_style.content_margin_top = 18
@@ -3192,7 +3193,7 @@ func _show_battle_deck_check() -> void:
 	panel_style.border_color = Color("#db8a3d")
 	panel_style.set_border_width_all(1)
 	panel_style.set_corner_radius_all(6)
-	panel_style.shadow_color = Color(0.0, 0.0, 0.0, 0.45)
+	panel_style.shadow_color = Color(0.0, 0.0, 0.0, 0.36)
 	panel_style.shadow_size = 20
 	panel_style.shadow_offset = Vector2(0, 6)
 	panel.add_theme_stylebox_override("panel", panel_style)
@@ -3589,6 +3590,10 @@ func _show_battle(keep_draw_phase: bool = false) -> void:
 		var pile_widget := _pile_button(pile_index)
 		battle_pile_widgets.append(pile_widget)
 		piles_row.add_child(pile_widget)
+	var draw_files: Array = battle_state.get("refill_draw_files", [])
+	if battle_state.get("opening_draw_pending", false) and not battle_draw_presentation.active:
+		draw_files = BattleRules.unsealed_file_indexes(battle_state)
+	battle_draw_presentation.show_file_lights(self, draw_files)
 
 	# The file scroll's empty lower area must not intercept player portrait hover.
 	# Hand cards are added afterwards and retain input priority in their own area.
@@ -3625,8 +3630,10 @@ func _show_battle(keep_draw_phase: bool = false) -> void:
 			exclusions.append(enemy_widget)
 		pile_widget.drop_exclusion_controls = exclusions
 
-	var opening_draw_pending := bool(battle_state.get("opening_draw_pending", false))
-	var advance_label := "첫 손패 뽑기" if opening_draw_pending else "%d턴 종료" % int(battle_state.get("turn", 1))
+	var hand_draw_pending := BattleRules.has_pending_hand_draw(battle_state)
+	var advance_label := "%d턴 종료" % int(battle_state.get("turn", 1))
+	if hand_draw_pending:
+		advance_label = "첫 손패 뽑기" if battle_state.get("opening_draw_pending", false) else "카드 뽑기"
 	var end_button := _button(advance_label, Callable(self, "_end_turn"), Vector2(164, 60))
 	active_battle_end_button = end_button
 	if battle_turn_resolving:
@@ -3669,11 +3676,11 @@ func _show_battle(keep_draw_phase: bool = false) -> void:
 		hold_guide.name = "BattleHoldGuide"
 		hold_guide.game_ref = weakref(self)
 		add_child(hold_guide)
-		if opening_draw_pending:
-			var opening_focus := BattleChoiceFocus.new()
-			opening_focus.name = "BattleChoiceFocus"
-			opening_focus.configure([], [piles_scroll, end_button, resource_cluster, flee_button], "", false, [], false)
-			add_child(opening_focus)
+		if hand_draw_pending:
+			var draw_focus := BattleChoiceFocus.new()
+			draw_focus.name = "BattleChoiceFocus"
+			draw_focus.configure([], [piles_scroll, end_button, resource_cluster, flee_button], "", false, [], false)
+			add_child(draw_focus)
 		else:
 			_add_battle_choice_focus()
 
@@ -3815,13 +3822,18 @@ func _show_battle_card_ledger() -> void:
 				cards_flow.add_child(card_view)
 
 
+func _battle_state_for_card_play() -> Dictionary:
+	return battle_draw_presentation.pending_final_state if battle_play_queue.accepting(self) else battle_state
+
+
 func _can_begin_card_play(card: Dictionary) -> bool:
-	var state := battle_draw_presentation.pending_final_state if battle_play_queue.accepting(self) else battle_state
-	return _battle_drop_available() and not bool(state.get("opening_draw_pending", false)) \
+	var state := _battle_state_for_card_play()
+	return _battle_drop_available() and not BattleRules.has_pending_hand_draw(state) \
 		and battle_card_ledger_open.is_empty() and CardUse.is_playable(card) \
 		and not battle_play_queue.contains(int(card.get("id", -1))) \
 		and BattleRules._hand_card_index(state.get("hand", []), int(card.get("id", -1))) >= 0 \
 		and not BattleRules.StatusRules.card_limit_reached(state) \
+		and BattleRules.DiceRules.has_required_dice(state, card) \
 		and BattleRules.can_pay_card_cost(state, card) \
 		and state.get("hand", []).size() - 1 >= int(card.get("discard_cost", 0))
 
@@ -4004,8 +4016,8 @@ func _pile_button(pile_index: int) -> Button:
 	button.card_dropped.connect(_on_battle_card_dropped)
 	button.file_drag_cards = pile.duplicate(true)
 	button.file_stack_offset = PILE_STACK_OFFSET
-	button.add_theme_stylebox_override("normal", _pile_target_style(Color("#777d77") if pile.is_empty() else Color(0, 0, 0, 0)))
-	button.add_theme_stylebox_override("hover", _pile_target_style(Color(0, 0, 0, 0)))
+	var empty_frame := _pile_target_style(Color("#777d77"))
+	var frame := empty_frame if pile.is_empty() else _pile_target_style(Color.TRANSPARENT)
 	button.add_theme_stylebox_override("pressed", _pile_target_style(COLOR_GOLD))
 	if not pile.is_empty():
 		var visible_stack_count := pile.size() - 1
@@ -4061,19 +4073,20 @@ func _pile_button(pile_index: int) -> Button:
 	button.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	if selected_source.get("type") == "pile" and selected_source.get("pile_index") == pile_index:
 		button.add_theme_color_override("font_color", COLOR_GOLD)
-		button.add_theme_stylebox_override("normal", _pile_target_style(COLOR_GOLD))
+		frame = _pile_target_style(COLOR_GOLD)
 	elif pending_pile_operation != "" and not pile.is_empty():
 		button.add_theme_color_override("font_color", COLOR_ORANGE)
-		button.add_theme_stylebox_override("normal", _pile_target_style(COLOR_ORANGE))
+		frame = _pile_target_style(COLOR_ORANGE)
 	elif str(battle_state.get("pending_pile_operation", "")) == "" and BattleRules.can_draw_from_file(battle_state, pile_index):
 		button.add_theme_color_override("font_color", COLOR_ORANGE)
-		button.add_theme_stylebox_override("normal", _pile_target_style(COLOR_ORANGE))
+		frame = _pile_target_style(COLOR_ORANGE)
 	elif discard_target_count > 0:
 		button.add_theme_color_override("font_color", COLOR_RED)
 		var discard_style := _pile_target_style(COLOR_RED)
 		discard_style.bg_color = Color("#b92727")
 		discard_style.bg_color.a = 0.13
-		button.add_theme_stylebox_override("normal", discard_style)
+		frame = discard_style
+	button.set_file_frame_styles(frame, empty_frame)
 	if discard_target_count > 0 or sealed:
 		var discard_warning = BattleFileDiscardWarning.new()
 		discard_warning.name = "BattleFileDiscardWarning"
@@ -4081,6 +4094,7 @@ func _pile_button(pile_index: int) -> Button:
 		discard_warning.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		discard_warning.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		button.add_child(discard_warning)
+		button.track_file_frame(discard_warning)
 	return button
 
 
@@ -4497,12 +4511,13 @@ func _is_valid_battle_drop(payload: Dictionary, drop_kind: String, target_index:
 		if battle_play_queue.busy or not battle_play_queue.entries.is_empty():
 			return false
 		return SolitaireRules.move_error(battle_state, payload, target_index) == ""
-	if source != "hand" or bool(battle_state.get("opening_draw_pending", false)):
+	var state := _battle_state_for_card_play()
+	if source != "hand" or BattleRules.has_pending_hand_draw(state):
 		return false
 	var card := _battle_hand_card(int(payload.get("card_id", -1)))
 	if card.is_empty() or battle_play_queue.contains(int(card.get("id", -1))):
 		return false
-	if not CardUse.is_playable(card):
+	if not CardUse.is_playable(card) or not BattleRules.DiceRules.has_required_dice(state, card):
 		return false
 	if drop_kind == "center":
 		return not _card_can_target_enemy(card)
@@ -4593,10 +4608,9 @@ func _on_pile_pressed(pile_index: int) -> void:
 		if not has_pile_operation:
 			selected_source = {}
 		var origins := battle_draw_presentation.capture_origins(self)
-		var play_view := {}
-		var resolved := BattleRules.resolve_pile_operation(battle_state, pile_index, play_view) if has_pile_operation \
-			else BattleRules.draw_from_file(battle_state, pile_index, play_view)
-		var next_state := battle_card_presentation.prepare_action(self, battle_state, resolved, play_view)
+		var resolved := BattleRules.resolve_pile_operation(battle_state, pile_index) if has_pile_operation \
+			else BattleRules.draw_from_file(battle_state, pile_index)
+		var next_state := battle_card_presentation.prepare_action(self, battle_state, resolved, {})
 		battle_card_presentation.commit_queued(self)
 		battle_draw_presentation.apply_state(self, next_state, origins)
 		return
@@ -4623,12 +4637,14 @@ func _end_turn() -> void:
 		return
 	if get_viewport().gui_is_dragging():
 		get_viewport().gui_cancel_drag()
-	if bool(battle_state.get("opening_draw_pending", false)):
-		var opening_view: Dictionary = {}
-		var opening_state := BattleRules.draw_opening_hand(battle_state, opening_view)
+	if BattleRules.has_pending_hand_draw(battle_state):
+		var hand_draw_view: Dictionary = {}
+		var opening := bool(battle_state.get("opening_draw_pending", false))
+		var drawn_state := BattleRules.draw_opening_hand(battle_state, hand_draw_view) if opening \
+			else BattleRules.draw_refilled_hand(battle_state, hand_draw_view)
 		selected_source = {}
 		selected_battle_hand_card_id = -1
-		battle_draw_presentation.begin_initial(self, opening_view["before"], opening_state)
+		battle_draw_presentation.begin_hand_draw(self, hand_draw_view, drawn_state)
 		return
 	battle_turn_resolving = true
 	var draw_view: Dictionary = {}
@@ -4737,6 +4753,7 @@ func _finish_battle_win() -> void:
 					enemy_counts[ename] = int(enemy_counts.get(ename, 0)) + 1
 		run_state["defeated_enemy_counts"] = enemy_counts
 		MapRules.mark_enemy_defeated(run_state["map"], position)
+		RegionExit.on_victory(run_state, position)
 		run_state["player_hp"] = int(battle_state["player_hp"])
 	run_state.erase("encounter_position")
 	run_state.erase("battle_retreat_position")
@@ -4747,6 +4764,7 @@ func _finish_battle_win() -> void:
 func _show_battle_result(title_text: String, save_on_close: bool = true) -> void:
 	screen_name = "reward"
 	_sync_build_stamp_visibility()
+	var won := title_text == "승리!"
 	var backdrop := ColorRect.new()
 	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	backdrop.z_index = 200
@@ -4761,11 +4779,11 @@ func _show_battle_result(title_text: String, save_on_close: bool = true) -> void
 	var result_panel := PanelContainer.new()
 	result_panel.custom_minimum_size.x = 340
 	var result_style := StyleBoxFlat.new()
-	result_style.bg_color = Color("#f7f5ef")
+	result_style.bg_color = Color.BLACK if won else Color("#f7f5ef")
 	result_style.border_color = Color("#5b574f")
 	result_style.set_border_width_all(1)
 	result_style.set_corner_radius_all(4)
-	result_style.shadow_color = Color(0, 0, 0, 0.3)
+	result_style.shadow_color = Color(0, 0, 0, 0.24)
 	result_style.shadow_size = 24
 	result_style.shadow_offset = Vector2(0, 8)
 	result_panel.add_theme_stylebox_override("panel", result_style)
@@ -4774,12 +4792,16 @@ func _show_battle_result(title_text: String, save_on_close: bool = true) -> void
 	for margin_name in ["margin_left", "margin_top", "margin_right", "margin_bottom"]:
 		inset.add_theme_constant_override(margin_name, 34)
 	result_panel.add_child(inset)
-	var body := VBoxContainer.new()
+	var body := HBoxContainer.new()
+	var title_color := PortMapTileAppearance.VICTORY_GOLD if won else Color("#24241f")
 	body.alignment = BoxContainer.ALIGNMENT_CENTER
-	body.add_theme_constant_override("separation", 0)
+	body.add_theme_constant_override("separation", 2 if won else 8)
 	inset.add_child(body)
-	var title := _label(title_text, 32, Color("#24241f"))
+	if won:
+		body.add_child(PortMapTileAppearance.make_victory_mark(58.0, true))
+	var title := _label("!" if won else title_text, 46 if won else 32, title_color)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	title.add_theme_font_override("font", DeckEditorHeadingFont)
 	body.add_child(title)
 	var result_generation := battle_session_generation

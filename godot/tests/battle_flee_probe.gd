@@ -176,6 +176,7 @@ func _run() -> void:
 	await create_timer(0.35).timeout
 	assert(game.screen_name == "reward")
 	var flee_result := _result_panel(game, "도주!")
+	assert(flee_result.find_children("LitVictoryMark*", "Control", true, false).is_empty())
 	var flee_result_style := flee_result.get_theme_stylebox("panel") as StyleBoxFlat
 	var flee_result_width := flee_result.custom_minimum_size.x
 	var flee_timer := flee_result.get_parent().get_child(1) as Timer
@@ -197,10 +198,15 @@ func _run() -> void:
 	game._finish_map_encounter(ENCOUNTER, game.map_encounter_generation)
 	assert(game.battle_state.battle_seed != first_seed and game.active_battle_flee_button.disabled)
 	game._debug_kill_all_enemies()
-	var win_result := _result_panel(game, "승리!")
+	var win_result := _result_panel(game, "!")
+	assert(win_result.find_children("LitVictoryMark*", "Control", true, false).size() == 1)
+	assert(win_result.find_children("*", "Label", true, false).size() == 1)
 	var win_result_style := win_result.get_theme_stylebox("panel") as StyleBoxFlat
 	assert(win_result.custom_minimum_size.x == flee_result_width)
-	assert(win_result_style.bg_color == flee_result_style.bg_color and win_result_style.border_color == flee_result_style.border_color)
+	assert(win_result_style.bg_color == Color.BLACK and flee_result_style.bg_color == Color("#f7f5ef"))
+	assert(win_result_style.border_color == flee_result_style.border_color)
+	var win_title := win_result.find_children("*", "Label", true, false)[0] as Label
+	assert(win_title.get_theme_color("font_color") == PortMapTileAppearance.VICTORY_GOLD)
 	saved = RunSave.read_saved_run(save_path).get("state", {})
 	assert(saved.get("defeated_enemies", []).has(ENCOUNTER) and not saved.has("encounter_position"))
 	game.queue_free()

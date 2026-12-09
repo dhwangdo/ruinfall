@@ -49,7 +49,7 @@ func _initialize() -> void:
 	var dog: Dictionary = candidates[0]
 	assert(dog.name == "굶주린 들개")
 	assert(dog.actions.size() == 3)
-	assert(dog.actions[0].damage == 11 and dog.actions[1].damage == 11)
+	assert(dog.actions[0].damage == 11 and dog.actions[1].damage == 8 and dog.actions[1].strength_gain == 3)
 	assert(dog.actions[2].player_vulnerable_gain == 2)
 	for action in dog.actions:
 		assert(action.random_no_repeat)
@@ -65,7 +65,7 @@ func _initialize() -> void:
 	assert(after.status == "won" and after.enemies[0].hp == 0)
 	var sewer_rat: Dictionary = candidates[3]
 	assert(sewer_rat.name == "하수구 쥐")
-	assert(sewer_rat.actions[0].player_weak_gain == 2)
+	assert(sewer_rat.actions[0].player_weak_gain == 2 and sewer_rat.actions[0].strength_gain == 2)
 	assert(sewer_rat.actions[1].damage == 4 and sewer_rat.actions[1].hits == 2)
 	assert(sewer_rat.actions[2].damage == 6 and sewer_rat.actions[2].player_vulnerable_gain == 1)
 	for action in sewer_rat.actions:
