@@ -75,6 +75,18 @@ static func _bind(control: Control, kind: String, payload: Variant) -> void:
 	control.mouse_entered.connect(Callable(binding_script, "_on_mouse_entered").bind(control_ref))
 	control.mouse_exited.connect(Callable(binding_script, "_on_mouse_exited").bind(control_ref))
 	control.tree_exiting.connect(Callable(binding_script, "_on_mouse_exited").bind(control_ref))
+	control.gui_input.connect(Callable(binding_script, "_on_touch_input").bind(control_ref))
+
+
+static func _on_touch_input(event: InputEvent, control_ref: WeakRef) -> void:
+	if not event is InputEventScreenTouch or not event.pressed:
+		return
+	var control := control_ref.get_ref() as Control
+	if not is_instance_valid(control):
+		return
+	var bridge := _find_bridge(control)
+	if bridge and bridge.has_method("_queue_touch_inspection") and bridge.has_method("_show_touch_tooltip"):
+		bridge.call("_queue_touch_inspection", event.index, Callable(bridge, "_show_touch_tooltip").bind(control_ref))
 
 
 static func _on_mouse_entered(control_ref: WeakRef) -> void:

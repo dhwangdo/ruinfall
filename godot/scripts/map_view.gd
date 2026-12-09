@@ -76,6 +76,7 @@ signal floor_card_hover_requested(anchor_global_rect: Rect2, card: Dictionary)
 signal floor_card_hover_clear_requested
 signal gate_hover_requested(position: Vector2i, anchor_global_rect: Rect2)
 signal gate_hover_clear_requested
+signal touch_inspection_requested(index: int, position: Vector2)
 
 
 var map_data: Dictionary = {}
@@ -112,6 +113,7 @@ var _dragged := false
 var _press_position := Vector2.ZERO
 var _screen_touches: Dictionary = {}
 var _ignore_touch_mouse_release := false
+var touch_preview_active := false
 var _last_ping_arrow_click_msec := 0
 var _hovered_deck_position := Vector2i(-1, -1)
 var _hovered_floor_card_position := Vector2i(-1, -1)
@@ -208,7 +210,10 @@ var _debug_fast_enemy_positions: Array[Vector2i] = []
 
 
 func _ready() -> void:
-	mouse_exited.connect(_clear_deck_hover)
+	mouse_exited.connect(func() -> void:
+		if not touch_preview_active:
+			_clear_deck_hover()
+	)
 	_enemy_hover_timer = Timer.new()
 	_enemy_hover_timer.one_shot = true
 	_enemy_hover_timer.wait_time = HOVER_PREVIEW_DELAY
@@ -379,6 +384,7 @@ func configure(data: Dictionary, player: Vector2i, defeated: Array, center: Vect
 	floor_cards: Array = [], floor_deck_drops: Array = [], floor_consumable_drops: Array = [],
 	ping: Vector2i = Vector2i(-1, -1), ping_text: String = "",
 	motion: RefCounted = null, camera_duration_ms: float = 0.0) -> void:
+	touch_preview_active = false
 	_clear_deck_hover()
 	var old_player := _last_cfg_player
 	_motion = motion
@@ -2957,6 +2963,8 @@ func _gui_input(event: InputEvent) -> void:
 		var touch := event as InputEventScreenTouch
 		if touch.pressed:
 			_screen_touches[touch.index] = touch.position
+			if _screen_touches.size() == 1:
+				touch_inspection_requested.emit(touch.index, touch.position)
 		else:
 			_screen_touches.erase(touch.index)
 		if _screen_touches.size() >= 2:
@@ -2987,6 +2995,10 @@ func _gui_input(event: InputEvent) -> void:
 		accept_event()
 	elif event is InputEventMouseMotion:
 		var motion := event as InputEventMouseMotion
+		if touch_preview_active:
+			if motion.device == InputEvent.DEVICE_ID_EMULATION:
+				return
+			clear_touch_preview()
 		if _mouse_down:
 			if not _dragged and motion.position.distance_to(_press_position) > 6.0:
 				_dragged = true
@@ -3000,6 +3012,34 @@ func _gui_input(event: InputEvent) -> void:
 				accept_event()
 		else:
 			_update_deck_hover(motion.position)
+
+
+func show_touch_preview(point: Vector2) -> void:
+	if _screen_touches.size() != 1 or _dragged:
+		return
+	_clear_deck_hover()
+	touch_preview_active = true
+	_update_deck_hover(point)
+	touch_preview_active = _hovered_enemy_position.x >= 0 or _hovered_deck_position.x >= 0 \
+		or _hovered_floor_card_position.x >= 0 or _hovered_gate_position.x >= 0
+	if touch_preview_active:
+		# This gesture was an inspection. Its emulated mouse release must not move or interact.
+		_mouse_down = false
+
+
+func clear_touch_preview() -> void:
+	if touch_preview_active:
+		touch_preview_active = false
+		_clear_deck_hover()
+
+
+func reset_touch_input() -> void:
+	if _screen_touches.is_empty() and not touch_preview_active:
+		return
+	_screen_touches.clear()
+	_ignore_touch_mouse_release = false
+	_mouse_down = false
+	clear_touch_preview()
 
 
 func focus_if_player_left_view() -> void:

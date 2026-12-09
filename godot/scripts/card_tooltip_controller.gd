@@ -30,7 +30,7 @@ var _preview_factory: Callable
 
 
 func request(game: Node, kind: String, payload: Variant, anchor: Control,
-		placement_anchor: Control = null, preview_factory: Callable = Callable()) -> void:
+		placement_anchor: Control = null, preview_factory: Callable = Callable(), immediate := false) -> void:
 	if not is_instance_valid(game) or not is_instance_valid(anchor):
 		return
 	if not ["keyword", "sticker", "edition", "status", "debuff", "enemy", "rule", "effects"].has(kind):
@@ -62,7 +62,7 @@ func request(game: Node, kind: String, payload: Variant, anchor: Control,
 		return
 	_generation += 1
 	var request_generation := _generation
-	if kind == "keyword":
+	if kind == "keyword" and not immediate:
 		_pending = true
 		await game.get_tree().create_timer(KEYWORD_DELAY_SECONDS).timeout
 	if not _request_is_current(request_generation):

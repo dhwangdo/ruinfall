@@ -168,6 +168,14 @@ var pending_map_deck_preview_position := Vector2i(-1, -1)
 var pending_map_deck_preview_anchor := Rect2()
 var map_deck_preview_hover_remaining := -1.0
 var pointer_position := Vector2.ZERO
+const TOUCH_INSPECTION_DELAY := 0.42
+const TOUCH_INSPECTION_SLOP := 9.0
+var _inspection_touches := {}
+var _inspection_touch_index := -1
+var _inspection_touch_origin := Vector2.ZERO
+var _inspection_generation := 0
+var _inspection_queued := false
+var _touch_tooltip_anchor: WeakRef
 var map_encounter_generation := 0
 var map_settings_overlay
 var run_reset_hold := RunResetHoldScript.new()
@@ -390,6 +398,7 @@ func _close_settings() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	_handle_touch_inspection_input(event)
 	if screen_name == "battleFlee":
 		get_viewport().set_input_as_handled()
 		return
@@ -482,6 +491,78 @@ func _input(event: InputEvent) -> void:
 		return
 	if BattleFileChoiceInput.handle_input(event, self) or battle_keyboard_drag.handle_input(event, self):
 		get_viewport().set_input_as_handled()
+
+
+func _handle_touch_inspection_input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			pointer_position = event.position
+			_clear_touch_tooltip()
+			if is_instance_valid(active_map_view) and active_map_view.touch_preview_active \
+					and not (is_instance_valid(active_map_deck_preview) \
+						and active_map_deck_preview.contains_global_point(event.position)):
+				active_map_view.clear_touch_preview()
+				_clear_map_deck_preview()
+				if not gate_hover_anchor.has_point(event.position):
+					_hide_gate_hover_tooltip()
+			_cancel_touch_inspection()
+			if _inspection_touches.is_empty():
+				_inspection_touch_index = event.index
+				_inspection_touch_origin = event.position
+			_inspection_touches[event.index] = true
+		else:
+			_inspection_touches.erase(event.index)
+			if event.index == _inspection_touch_index:
+				_cancel_touch_inspection()
+	elif event is InputEventScreenDrag and event.index == _inspection_touch_index:
+		if _inspection_touch_origin.distance_to(event.position) > TOUCH_INSPECTION_SLOP:
+			_cancel_touch_inspection()
+	elif event is InputEventMouseMotion and event.device != InputEvent.DEVICE_ID_EMULATION and _inspection_touches.is_empty():
+		_clear_touch_tooltip()
+		if is_instance_valid(active_map_view) and active_map_view.touch_preview_active:
+			active_map_view.clear_touch_preview()
+			_hide_gate_hover_tooltip()
+
+
+func _queue_touch_inspection(index: int, action: Callable) -> void:
+	if index != _inspection_touch_index or _inspection_queued:
+		return
+	_inspection_queued = true
+	var generation := _inspection_generation
+	await get_tree().create_timer(TOUCH_INSPECTION_DELAY, true, false, true).timeout
+	if generation != _inspection_generation or not action.is_valid() or get_viewport().gui_is_dragging():
+		return
+	if screen_name == "map" and (auto_travel_active or map_travel_active):
+		return
+	action.call()
+
+
+func _cancel_touch_inspection() -> void:
+	_inspection_generation += 1
+	_inspection_touch_index = -1
+	_inspection_queued = false
+
+
+func _show_touch_tooltip(source_ref: WeakRef) -> void:
+	var source := source_ref.get_ref() as Control
+	if not is_instance_valid(source) or not source.is_visible_in_tree() or source.is_queued_for_deletion():
+		return
+	var kind := str(source.get_meta(TooltipBindings.KIND_META, ""))
+	var payload: Variant = source.get_meta(TooltipBindings.PAYLOAD_META)
+	_touch_tooltip_anchor = source_ref
+	if kind == "keyword" and payload is Dictionary:
+		var inside_deck_preview := is_instance_valid(active_map_deck_preview) and active_map_deck_preview.is_ancestor_of(source)
+		_show_card_hover_preview(source, payload, not inside_deck_preview, true)
+	else:
+		_present_info_tooltip(kind, payload, source, true)
+
+
+func _clear_touch_tooltip() -> void:
+	if _touch_tooltip_anchor == null:
+		return
+	_touch_tooltip_anchor = null
+	_hide_card_hover_preview()
+	card_info_tooltip.clear()
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -1721,6 +1802,9 @@ func _show_map() -> void:
 	map_view.floor_card_hover_clear_requested.connect(_hide_card_hover_preview)
 	map_view.gate_hover_requested.connect(_show_map_gate_hover_tooltip)
 	map_view.gate_hover_clear_requested.connect(_request_gate_hover_clear)
+	map_view.touch_inspection_requested.connect(func(index: int, point: Vector2) -> void:
+		_queue_touch_inspection(index, Callable(map_view, "show_touch_preview").bind(point))
+	)
 	map_view.set_nonmodal_evals(_compute_nonmodal_terrain_evals())
 	map_viewport.add_child(map_view)
 	active_map_top_hud = toolbar_frame
@@ -1926,6 +2010,9 @@ func _schedule_map_deck_preview(position: Vector2i, anchor: Rect2) -> void:
 		or is_instance_valid(player_name_setup_overlay) or is_instance_valid(map_settings_overlay):
 		_cancel_pending_map_deck_preview()
 		return
+	if is_instance_valid(active_map_view) and active_map_view.touch_preview_active:
+		_show_map_deck_preview(position, anchor)
+		return
 	if is_instance_valid(active_map_deck_preview) and position == map_deck_preview_position:
 		_cancel_pending_map_deck_preview()
 		return
@@ -1992,6 +2079,8 @@ func _request_map_deck_preview_clear() -> void:
 func _close_map_deck_preview_if_outside() -> void:
 	if not is_instance_valid(active_map_deck_preview):
 		return
+	if is_instance_valid(active_map_view) and active_map_view.touch_preview_active:
+		return
 	var point := pointer_position
 	if map_deck_preview_anchor.has_point(point) or active_map_deck_preview.contains_global_point(point):
 		return
@@ -2015,10 +2104,17 @@ func _clear_map_deck_preview() -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_DRAG_BEGIN:
+		_cancel_touch_inspection()
+		_clear_touch_tooltip()
 		card_info_tooltip.clear()
 		_hide_card_hover_preview()
 		_hide_card_mechanic_preview()
 	if what in [NOTIFICATION_WM_WINDOW_FOCUS_OUT, NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
+		_cancel_touch_inspection()
+		_inspection_touches.clear()
+		_clear_touch_tooltip()
+		if is_instance_valid(active_map_view):
+			active_map_view.reset_touch_input()
 		card_info_tooltip.clear()
 		run_reset_hold.cancel()
 		battle_flee_hold.cancel()
@@ -2741,10 +2837,12 @@ func _show_gate_panel_at(gate_pos: Vector2i) -> void:
 
 
 func _show_map_gate_hover_tooltip(gate_pos: Vector2i, anchor_rect: Rect2, pinned: bool = false) -> void:
+	var touch: bool = is_instance_valid(active_map_view) and active_map_view.touch_preview_active
 	if screen_name != "map" or is_instance_valid(active_gate_modal) or is_instance_valid(map_settings_overlay) \
 			or auto_travel_active or map_travel_active or get_viewport().gui_is_dragging() \
-			or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			or (not touch and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)):
 		return
+	pinned = pinned or touch
 	var gate := MapRules.gate_at(run_state.get("map", {}), gate_pos)
 	if gate.is_empty() or bool(gate.get("opened", false)):
 		return
@@ -4980,7 +5078,7 @@ func _deck_editor_card_widget(card: Dictionary, count: int = 1) -> BattleCardDra
 	return DeckEditorView.card_widget(self, card, count)
 
 
-func _show_card_hover_preview(source: Control, card: Dictionary, show_keywords := true) -> void:
+func _show_card_hover_preview(source: Control, card: Dictionary, show_keywords := true, touch := false) -> void:
 	_hide_card_hover_preview()
 	if get_viewport().gui_is_dragging() or not is_instance_valid(source) or card.is_empty():
 		return
@@ -4994,7 +5092,10 @@ func _show_card_hover_preview(source: Control, card: Dictionary, show_keywords :
 	frame.global_position = CardHoverPreview.position_for(source_rect, viewport_size)
 	active_card_hover_preview = frame
 	if show_keywords:
-		_request_info_tooltip("keyword", card, source)
+		if touch:
+			_present_info_tooltip("keyword", card, source, true)
+		else:
+			_request_info_tooltip("keyword", card, source)
 
 
 func _show_map_card_hover_preview(anchor_rect: Rect2, card: Dictionary) -> void:
@@ -5056,8 +5157,12 @@ func _hide_card_hover_preview() -> void:
 
 
 func _request_info_tooltip(kind: String, payload: Variant, anchor: Control) -> void:
+	_present_info_tooltip(kind, payload, anchor, false)
+
+
+func _present_info_tooltip(kind: String, payload: Variant, anchor: Control, touch: bool) -> void:
 	if not is_instance_valid(anchor) or get_viewport().gui_is_dragging() \
-			or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			or (not touch and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)):
 		return
 	var placement_anchor := anchor
 	if kind == "sticker":
@@ -5070,10 +5175,13 @@ func _request_info_tooltip(kind: String, payload: Variant, anchor: Control) -> v
 		if is_instance_valid(active_card_hover_preview) and not active_card_hover_preview.is_queued_for_deletion():
 			placement_anchor = active_card_hover_preview
 	card_info_tooltip.request(self, kind, payload, anchor, placement_anchor,
-		Callable(self, "_tooltip_preview_card"))
+		Callable(self, "_tooltip_preview_card"), touch)
 
 
 func _clear_info_tooltip(anchor: Control) -> void:
+	if is_instance_valid(anchor) and _touch_tooltip_anchor != null \
+			and _touch_tooltip_anchor.get_ref() == anchor and not anchor.is_queued_for_deletion():
+		return
 	card_info_tooltip.clear_for(anchor)
 
 
@@ -5669,6 +5777,8 @@ func _card_header_style(card: Dictionary) -> StyleBoxFlat:
 
 func _clear_screen() -> void:
 	_sync_build_stamp_visibility()
+	_cancel_touch_inspection()
+	_clear_touch_tooltip()
 	if screen_name != "deck":
 		deck_editor_effect_started_usec = -1
 	card_info_tooltip.clear()
