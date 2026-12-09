@@ -10,7 +10,7 @@ func _initialize() -> void:
 	var candidates := Catalog._region_one_pair_candidates()
 	var dog: Dictionary = candidates[0]
 	assert(dog.name == "굶주린 들개")
-	assert(dog.actions.map(func(action: Dictionary) -> int: return int(action.get("damage", 0))) == [10, 10, 0])
+	assert(dog.actions.map(func(action: Dictionary) -> int: return int(action.get("damage", 0))) == [11, 11, 0])
 	assert(dog.actions[2].player_vulnerable_gain == 2)
 	var rat: Dictionary = candidates[3]
 	assert(rat.name == "하수구 쥐")
@@ -30,6 +30,17 @@ func _initialize() -> void:
 	assert(Art.texture_for(wisp) != null)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 42
+	var prepared_dog := Catalog._prepare_enemy(dog, 0, rng)
+	for attack in [[prepared_dog, 0, 11], [prepared_dog, 1, 11],
+			[Catalog.create_encounter(1, rng), 0, 13], [Catalog.create_encounter(19, rng), 0, 15]]:
+		var attacker: Dictionary = attack[0].duplicate(true)
+		attacker.action_index = attack[1]
+		var battle := Rules.start_battle([], 70, attacker, 70)
+		assert(battle.enemy_attack == attack[2])
+		var trace := {}
+		Rules.end_turn(battle, null, trace)
+		var hits: Array = trace.steps.filter(func(step): return step.get("attack", false))
+		assert(hits.size() == 1 and hits[0].damage == attack[2])
 	var puppeteer: Dictionary = Catalog.create_encounter(20, rng).enemies[1]
 	assert(puppeteer.name == "인형술사" and puppeteer.hp == 6 and puppeteer.max_hp == 6)
 	for index in range(1000):
@@ -57,5 +68,5 @@ func _initialize() -> void:
 		assert(entry.encounter_index != 22)
 		for group in entry.enemies:
 			assert(group.enemy.actions.all(func(action): return not action.has("name")))
-	print("PASS: puppeteer HP, no region-one spiders, dog and rat patterns, wisp cycle, unnamed enemy actions")
+	print("PASS: region-one attack damage, puppeteer HP, rat patterns, wisp cycle, unnamed enemy actions")
 	quit()

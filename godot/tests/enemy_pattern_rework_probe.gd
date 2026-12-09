@@ -32,9 +32,9 @@ func _initialize() -> void:
 		before = state(Catalog.create_encounter(22, rng))
 		select_action(before, index)
 		after = Rules.end_turn(before)
-		assert(after.player_hp == 10000 - [0, 16, 10][index])
+		assert(after.player_hp == 10000 - [0, 14, 9][index])
 		assert(after.player_vulnerable == (2 if index == 0 else 0))
-		assert(after.enemies[0].strength == (4 if index == 2 else 0))
+		assert(after.enemies[0].strength == (3 if index == 2 else 0))
 
 	before = state(Catalog.create_encounter(2, rng))
 	assert(before.enemies[0].action_index == 0)
@@ -43,13 +43,13 @@ func _initialize() -> void:
 	after = Rules.end_turn(after)
 	assert(after.player_paralysis == 2 and after.enemies[0].action_index == 2)
 	after = Rules.end_turn(after)
-	assert(after.player_hp == 9967 and after.enemies[0].strength == 7 and after.enemies[0].action_index == 0)
+	assert(after.player_hp == 9971 and after.enemies[0].strength == 6 and after.enemies[0].action_index == 0)
 
 	var candidates := Catalog._region_one_pair_candidates()
 	var dog: Dictionary = candidates[0]
 	assert(dog.name == "굶주린 들개")
 	assert(dog.actions.size() == 3)
-	assert(dog.actions[0].damage == 10 and dog.actions[1].damage == 10)
+	assert(dog.actions[0].damage == 11 and dog.actions[1].damage == 11)
 	assert(dog.actions[2].player_vulnerable_gain == 2)
 	for action in dog.actions:
 		assert(action.random_no_repeat)
@@ -81,7 +81,7 @@ func _initialize() -> void:
 		select_action(before, index)
 		before.magic_resistance = 1
 		var action: Dictionary = before.enemies[0].actions[index]
-		assert(action.damage == 16)
+		assert(action.damage == 14)
 		var selected := ""
 		for kind in Rules.StatusRules.DEBUFFS:
 			if int(action.get("player_" + kind + "_gain", 0)) == 2:
@@ -91,7 +91,7 @@ func _initialize() -> void:
 		assert(Intent.description(action, before.enemies[0]).contains(Rules.StatusRules.LABELS[selected]))
 		var trace := {}
 		after = Rules.end_turn(before, {}, trace)
-		assert(after.player_hp == 9984 and trace.steps[0].attack)
+		assert(after.player_hp == 9986 and trace.steps[0].attack)
 		assert(after["player_" + selected] == 1, "curse did not pass through resistance")
 	assert(kinds.size() == 5)
 	before = state(priest)

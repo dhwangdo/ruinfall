@@ -2,6 +2,7 @@ extends RefCounted
 class_name PortEnemyCatalog
 
 const StatusRules = preload("res://scripts/battle_status_rules.gd")
+const ORANGE_SLIME_ATTACK_DAMAGE := 13
 
 const ROACH_SUMMON_COUNT := 2
 const ROACH_BASE_HP := 7
@@ -96,7 +97,7 @@ static func encounter_blueprints(encounter_index: int) -> Array[Dictionary]:
 	else:
 		blueprints = _single_encounter_blueprints(encounter_index)
 	if blueprints.is_empty():
-		blueprints.append(_enemy("주황 슬라임", 58, [{"damage": 12, "random_no_repeat": true}]))
+		blueprints.append(_enemy("주황 슬라임", 58, [{"damage": ORANGE_SLIME_ATTACK_DAMAGE, "random_no_repeat": true}]))
 	return blueprints
 
 
@@ -104,7 +105,7 @@ static func _single_encounter_blueprints(encounter_index: int) -> Array[Dictiona
 	match encounter_index:
 		1:
 			return [_enemy("주황 슬라임", 58, [
-				{"damage": 12, "random_no_repeat": true},
+				{"damage": ORANGE_SLIME_ATTACK_DAMAGE, "random_no_repeat": true},
 				{"player_corrosion_gain": 2, "random_no_repeat": true},
 				{"damage": 9, "toxic_slime_count": 1, "random_no_repeat": true},
 			], {"gives_toxic_slime": true, "trait": "전투 시작 시 유독성 점액을 손패에 넣습니다."})]
@@ -166,7 +167,7 @@ static func _single_encounter_blueprints(encounter_index: int) -> Array[Dictiona
 			], {"is_boss": true, "trait": "첫 행동에는 모든 파일에 돌 2장, 이후 1장을 놓습니다."})]
 		19:
 			return [_enemy("진흙 인형", 58, [
-				{"damage": 14, "random_no_repeat": true},
+				{"damage": 15, "random_no_repeat": true},
 				{"damage": 10, "heal_gain": 6, "random_no_repeat": true},
 				{"player_vulnerable_gain": 2, "random_no_repeat": true},
 			])]
@@ -243,8 +244,8 @@ static func _region_one_pair_blueprints(encounter_index: int) -> Array[Dictionar
 static func _region_one_pair_candidates() -> Array[Dictionary]:
 	return [
 		_enemy("굶주린 들개", 33, [
-			{"damage": 10, "random_no_repeat": true},
-			{"damage": 10, "random_no_repeat": true},
+			{"damage": 11, "random_no_repeat": true},
+			{"damage": 11, "random_no_repeat": true},
 			{"player_vulnerable_gain": 2, "random_no_repeat": true},
 		]),
 		_enemy("칼잡이", 28, [
