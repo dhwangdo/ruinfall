@@ -16,11 +16,10 @@ Music by Kevin MacLeod ([incompetech.com](https://incompetech.com/music/royalty-
 
 | 재생 위치 | 원문 | 등록자 | 파일 |
 |---|---|---|---|
-| 제목 화면 | [Loading screen loop](https://opengameart.org/content/loading-screen-loop) | HaelDB | title.ogg |
 | 3지역 | [Desert theme](https://opengameart.org/content/desert-theme) | yd | region_3.ogg |
 | 4지역 | [Crystal Cave (song18)](https://opengameart.org/content/crystal-cave-song18) | cynicmusic | region_4.mp3 |
 | 5지역 | [Rune Halls · 04 Goblin Tunnels](https://sheetwise.itch.io/rune-halls-bgm-loops) | Sheetwise Studio | region_5.ogg |
 | 6지역 | [I swear I saw it - background track](https://opengameart.org/content/i-swear-i-saw-it-background-track) | yd | region_6.ogg |
 | 7지역 | [Cave Theme](https://opengameart.org/content/cave-theme) | HaelDB | region_7.ogg |
 
-제목 곡은 첫 번째 첨부 파일 `b423b42.wav`, 5지역 곡은 Rune Halls WAV 팩의 `04 Goblin Tunnels - 96bpm - G minor.wav`를 Ogg Vorbis로 변환했다. 나머지는 원본 음원을 사용한다. Godot 가져오기 설정에서 반복 재생을 켜고 `game_audio.gd`에서 곡별 음량을 보정한다.
+5지역 곡은 Rune Halls WAV 팩의 `04 Goblin Tunnels - 96bpm - G minor.wav`를 Ogg Vorbis로 변환했다. 나머지는 원본 음원을 사용한다. Godot 가져오기 설정에서 반복 재생을 켜고 `game_audio.gd`에서 곡별 음량을 보정한다.

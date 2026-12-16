@@ -4,7 +4,6 @@ const CardUse = preload("res://scripts/card_use.gd")
 const MapRules = preload("res://scripts/map_rules.gd")
 # Per-track gain in dB compensates for the different source masters.
 const MUSIC := {
-	"title": ["title.ogg", -11.0],
 	"sanctuary": ["sanctuary.ogg", -14.0],
 	"region_1": ["region_1.mp3", -15.5],
 	"region_2": ["region_2.mp3", -15.0],

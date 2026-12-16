@@ -75,7 +75,7 @@ map_deck_preview.gd는 DeckCardView.create(deck, false)로 일반 빈 슬롯만 
 
 `main.gd`와 `run_save.gd`가 `user://run_state.save` 자동 저장과 이어하기를 담당한다. 시작 시 `title_screen.gd`가 `MapView.draw_stars()`로 낭떠러지와 같은 별을 그린다. F5로 다시 불러올 때만 제목을 건너뛴다. 적 타일에 들어가기 전 지도 위치를 저장하고, 전투를 시작할 때 적 좌표와 직전 타일을 저장한다. 진행 중이던 조우의 저장을 불러오면 직전 지도 타일에서 탐험을 재개한다. 도주하면 적별 도주 횟수를 지도에 저장해 다음 전투 시드에 반영한다. `run_save.gd`는 불러올 때 저장된 지도의 버전과 `MapRules.MAP_VERSION`을 비교하고, 유효한 저장의 카드와 덱 ID 및 시야 상태를 보정한다. 특수 지형, 바닥 카드·덱, 지도 위치 등 진행 상태를 바꾸는 기능은 저장·복원 경로도 함께 확인한다. 설정은 `user://settings.cfg`에 저장한다. 탐험 실패 화면도 제목 화면과 같은 별 배경을 사용한다. `title_screen_probe.gd`는 별도 저장 파일로 시작, 이어하기, 패배 후 저장 삭제와 다시 시작을 검증한다. `settings_layout_probe.gd`가 설정 창 크기와 단축키 탭 전환을 확인한다. 단축키 표시는 `run_shortcuts.gd`가 제공한다. R을 길게 누르면 새 탐험을 시작하고 F5는 마지막 저장점을 불러온다. 지도에서 E·>·Enter로 상호작용하고 휠·핀치로 확대한다.
 
-`game_audio.gd`는 `main.gd`의 내부 자식으로 배경 음악과 효과음 플레이어를 두어 화면을 다시 그릴 때도 재생을 유지한다. `settings.cfg`의 `audio` 섹션에 `music`(기본 70)과 `effects`(기본 80)를 저장한다. `game_audio_probe.gd`는 [배경 음악 9곡](MUSIC.md)과 효과음 18개의 로딩과 반복 여부, 안전구역 진입과 퇴장 시 곡 전환, 오디오 출력과 음소거를 검사한다.
+`game_audio.gd`는 `main.gd`의 내부 자식으로 배경 음악과 효과음 플레이어를 두어 화면을 다시 그릴 때도 재생을 유지한다. `settings.cfg`의 `audio` 섹션에 `music`(기본 70)과 `effects`(기본 80)를 저장한다. `game_audio_probe.gd`는 [배경 음악 8곡](MUSIC.md)과 효과음 18개의 로딩과 반복 여부, 안전구역 진입과 퇴장 시 곡 전환, 오디오 출력과 음소거를 검사한다.
 
 ## 화면·자산
 

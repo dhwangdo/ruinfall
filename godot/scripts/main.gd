@@ -1128,7 +1128,7 @@ func _web_weight_font(base_font: FontFile, weight_axis: int, weight: int) -> Fon
 
 
 func _show_title() -> void:
-	game_audio.music("title")
+	game_audio.music()
 	screen_name = "title"
 	_clear_screen()
 	var title := TitleScreen.new()

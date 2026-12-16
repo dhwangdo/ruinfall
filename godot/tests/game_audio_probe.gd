@@ -68,7 +68,7 @@ func run() -> void:
 	await create_timer(1.7).timeout
 	AudioServer.remove_bus_effect(0, AudioServer.get_bus_effect_count(0) - 1)
 	host.free()
-	print("PASS: 9 looping tracks, sanctuary transitions, 18 effects, audio output and independent volume")
+	print("PASS: 8 looping tracks, sanctuary transitions, 18 effects, audio output and independent volume")
 	quit()
 
 

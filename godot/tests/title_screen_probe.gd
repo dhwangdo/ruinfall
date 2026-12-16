@@ -38,6 +38,7 @@ func run() -> void:
 	var game := _launch(path)
 	await process_frame
 	assert(game.screen_name == "title" and game.run_state.is_empty())
+	assert(not game.game_audio._music_player.playing)
 	assert(game.game_audio._sounds.is_empty())
 	assert(not FileAccess.file_exists(path))
 	var items := _menu(game)
@@ -48,6 +49,7 @@ func run() -> void:
 	items["탐험 시작"].pressed.emit()
 	await process_frame
 	assert(game.screen_name == "map" and game._save_run())
+	assert(game.game_audio._music_player.playing)
 	assert(game.game_audio._sounds.is_empty())
 	var seed_value: int = game.run_state.map_seed
 	game.queue_free()
@@ -55,10 +57,12 @@ func run() -> void:
 	game = _launch(path)
 	items = _menu(game)
 	assert(game.screen_name == "title" and items.keys() == ["이어하기", "새 탐험", "설정"])
+	assert(not game.game_audio._music_player.playing)
 	items["새 탐험"].pressed.emit()
 	assert(game.run_state.is_empty() and Save.read_saved_run(path).state.map_seed == seed_value)
 	items["이어하기"].pressed.emit()
 	assert(game.screen_name == "map" and game.run_state.map_seed == seed_value)
+	assert(game.game_audio._music_player.playing)
 	game.queue_free()
 	await process_frame
 	set_meta("resume_after_f5", true)
