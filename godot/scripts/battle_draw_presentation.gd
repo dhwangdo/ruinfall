@@ -298,6 +298,8 @@ func play_departures(game, items: Array, final_state: Dictionary, mode: String,
 	lock_hand_input(game.active_battle_hand_area, game.battle_play_queue.accepting(game))
 	var layer := CardDepartures.new()
 	layer.name = "BattleCardDepartures"
+	if mode == "discard" and not items.is_empty():
+		game.game_audio.effect("discard")
 	layer.z_index = 110
 	active_flights = layer
 	game.add_child(layer)

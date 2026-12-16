@@ -337,7 +337,7 @@ func _add_card_group(host: Node, parent: VBoxContainer, title: String, cards: Ar
 	card_flow.add_theme_constant_override("h_separation", 8)
 	card_flow.add_theme_constant_override("v_separation", 8)
 	parent.add_child(card_flow)
-	var sorted_cards := DeckCardView.sort_cards_by_rarity_desc(cards)
+	var sorted_cards := DeckCardView.sorted_cards(cards)
 	for card_value in sorted_cards:
 		var card: Dictionary = card_value
 		var card_slot := Control.new()

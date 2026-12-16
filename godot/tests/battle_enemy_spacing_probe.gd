@@ -31,7 +31,7 @@ func _run() -> void:
 		card.merge({"id": 100 + index, "revealed": true}, true)
 		cards.append(card)
 	for variant in [[Vector2i(1280, 850), 1, 4], [Vector2i(1280, 850), 2, 4], [Vector2i(1280, 850), 3, 8],
-		[Vector2i(1920, 1080), 6, 8], [Vector2i(800, 600), 2, 4]]:
+		[Vector2i(1280, 850), 4, 4], [Vector2i(1920, 1080), 6, 8], [Vector2i(800, 600), 2, 4]]:
 		root.size = variant[0]
 		game.size = Vector2(variant[0])
 		var enemies := []
@@ -121,5 +121,5 @@ func _run() -> void:
 			root.get_texture().get_image().save_png(ProjectSettings.globalize_path("res://../work/battle-enemy-spacing.png"))
 	game.queue_free()
 	await process_frame
-	print("PASS: 5 viewport/formation cases, separate file/enemy x ranges, independent left-aligned files, precise nonoverlapping square targets")
+	print("PASS: 6 viewport/formation cases, separate file/enemy x ranges, independent left-aligned files, precise nonoverlapping square targets")
 	quit()

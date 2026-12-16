@@ -10,9 +10,10 @@ const DeckCardView = preload("res://scripts/deck_card_view.gd")
 const MapRules = preload("res://scripts/map_rules.gd")
 const RunEconomy = preload("res://scripts/run_economy.gd")
 const StickerServices = preload("res://scripts/sticker_services.gd")
+const NonmodalRules = preload("res://scripts/nonmodal_terrain_rules.gd")
 const UI_FONT: FontFile = preload("res://assets/fonts/PretendardVariable.woff2")
 const TIME_ROOM_ENTRY_PRICE := 500
-const SPECIAL_TERRAIN_KINDS := ["stickerAltar", "tinkerer", "cardTransmuter", "demolitionSite",
+const SPECIAL_TERRAIN_KINDS := NonmodalRules.NONMODAL_KINDS + [
 	"leapOfFaith", "timeRoomGate", "choiceRoomEntrance", "wayfinder"]
 
 var active_kind := ""
@@ -137,9 +138,9 @@ func use_wayfinder(host: Node, position: Vector2i) -> Array[Vector2i]:
 	var map_data: Dictionary = run_state["map"]
 	var seen: Dictionary = map_data.get("seen", {})
 	var region_index := MapRules.region_index_at(position)
-	var exit_room: Rect2i = map_data.get("region_exit_rooms", {}).get(region_index, Rect2i())
-	var revealed_exit_room := false
-	if exit_room.has_area():
+	var revealed_exits: Array[Vector2i] = []
+	for exit_room in MapRules.exit_rooms_in_region(map_data, region_index):
+		var revealed_exit_room := false
 		var entrance := MapRules.region_exit_room_entrance(exit_room)
 		var reveal_bounds := exit_room.grow(1)
 		for y in range(reveal_bounds.position.y, reveal_bounds.end.y):
@@ -149,6 +150,8 @@ func use_wayfinder(host: Node, position: Vector2i) -> Array[Vector2i]:
 						and (exit_room.has_point(cell) or cell == entrance or MapRules.room_type_at(map_data, cell) == "rock"):
 					revealed_exit_room = revealed_exit_room or not seen.has(cell)
 					seen[cell] = true
+		if revealed_exit_room:
+			revealed_exits.append(exit_room.get_center())
 	var deck_set: Dictionary = {}
 	var deck_candidates: Array[Vector2i] = []
 	for drop in run_state.get("floor_deck_drops", []):
@@ -194,8 +197,7 @@ func use_wayfinder(host: Node, position: Vector2i) -> Array[Vector2i]:
 					seen[cell] = true
 	map_data["seen"] = seen
 	map_data["room_types"][position] = "empty"
-	if revealed_exit_room:
-		targets.append(exit_room.get_center())
+	targets.append_array(revealed_exits)
 	return targets
 
 
@@ -489,7 +491,7 @@ func _show_demolition_site(host: Node) -> void:
 	if deck_cards.is_empty():
 		card_flow.add_child(_label(host, "이 덱에는 카드가 없습니다. 카드 추출 없이 덱만 파괴할 수 있습니다.", 15, host.COLOR_MUTED))
 	else:
-		var sorted_deck_cards := DeckCardView.sort_cards_by_rarity_desc(deck_cards)
+		var sorted_deck_cards := DeckCardView.sorted_cards(deck_cards)
 		for card_val in sorted_deck_cards:
 			var card: Dictionary = card_val
 			var card_id := int(card.get("id", -1))

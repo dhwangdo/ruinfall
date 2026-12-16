@@ -38,6 +38,8 @@ static func create_all_cards_deck(first_id: int) -> Dictionary:
 
 
 static func create_sticker_test_deck(first_id: int) -> Dictionary:
+	if not CardStickers.ENABLED:
+		return {"deck": {}, "next_card_id": first_id}
 	var next_card_id := first_id
 	var available_blueprints := _all_card_blueprints()
 	var cards: Array[Dictionary] = []

@@ -296,18 +296,45 @@ static func get_floor_atlas_rect(region_index: int, position: Vector2i = Vector2
 	return _pack_tile_into_atlas(pal_idx, slot_key, img)
 
 
-static func get_floor_shadow_atlas_rect(region_index: int, wall_mask_8bit: int) -> Rect2:
+static func get_floor_shadow_atlas_rect(region_index: int, wall_mask_8bit: int,
+		position := Vector2i(-1, -1)) -> Rect2:
 	var mask := wall_mask_8bit & 255
 	if mask == 0:
 		return Rect2()
 	var pal_idx := region_index if region_index >= 0 and region_index < REGION_PALETTES.size() else 0
-	var slot_key := 0x20000 | mask
+	# Adjacent slabs share a weathering patch. Never mark the edit-area threshold.
+	var wear := 0
+	if position.x >= 0 and mask < 16 and _pos_hash(position / 2, 79) % 5 == 0:
+		wear = 1 + (_pos_hash(position, 80) & 1)
+	var slot_key := 0x20000 | (wear << 8) | mask
 	var atlas := _get_or_create_atlas(pal_idx)
 	var slots: Dictionary = atlas["slots"]
 	if slots.has(slot_key):
 		return slots[slot_key]
 	var img := _build_floor_shadow_image(pal_idx, mask)
+	if wear:
+		_weather_edge(img, pal_idx, mask, wear)
 	return _pack_tile_into_atlas(pal_idx, slot_key, img)
+
+
+static func _weather_edge(img: Image, pal_idx: int, mask: int, wear: int) -> void:
+	var palette: Dictionary = REGION_PALETTES[pal_idx]
+	var stone: Color = palette.floor_dark
+	var shade := stone.lerp(palette.ink, 0.46)
+	var moss := stone.lerp(Color("#657e45"), 0.32 if pal_idx in [1, 4] else 0.08)
+	var edge := mask & -mask
+	for x in range(2, 30):
+		var h := _pos_hash(Vector2i(x, wear), 18)
+		var depth := maxi(0, 5 - absi(x - (9 if wear == 1 else 22)) / 2) + (h & 1)
+		for y in range(1, depth + 1):
+			if ((h >> (y * 2)) & 3) == 0:
+				continue
+			var p := Vector2i(x, y)
+			match edge:
+				2: p = Vector2i(31 - y, x)
+				4: p = Vector2i(x, 31 - y)
+				8: p = Vector2i(y, x)
+			img.set_pixelv(p, Color(shade if y < 3 else moss, 0.50 if y < depth else 0.31))
 
 
 static func _wall_variant_for(mask: int, position: Vector2i) -> int:
@@ -822,7 +849,16 @@ static func _build_wall_image(pal_idx: int, mask: int, variant: int) -> Image:
 		bytes[off + 1] = pal_bytes[p + 1]
 		bytes[off + 2] = pal_bytes[p + 2]
 		bytes[off + 3] = pal_bytes[p + 3]
-	return Image.create_from_data(TILE_PX, TILE_PX, false, Image.FORMAT_RGBA8, bytes)
+	var img := Image.create_from_data(TILE_PX, TILE_PX, false, Image.FORMAT_RGBA8, bytes)
+	if mask == 4 and variant == 7:
+		# A split joint and a chip on a straight, south-facing course of stone.
+		var face: Color = REGION_PALETTES[pal_idx].wall_face
+		var fissure := [12, 13, 13, 14, 15, 15, 14, 14, 13, 12]
+		for i in range(fissure.size()):
+			img.set_pixel(fissure[i], 20 + i, face.darkened(0.61))
+			img.set_pixel(fissure[i] + 1, 20 + i, face.lightened(0.10))
+		img.fill_rect(Rect2i(11, 19, 4, 2), face.darkened(0.4))
+	return img
 
 
 static func _ruin_cliff_cid(x: int, fy: int, variant: int) -> int:
@@ -1086,23 +1122,19 @@ static func _build_safe_area_image(pal_idx: int, variant: int, tone_idx: int) ->
 	return img
 
 
-static var _service_groove_lit_texture: ImageTexture = null
-static var _service_groove_unlit_texture: ImageTexture = null
+static var _service_groove_texture: ImageTexture
 
 
-## Transparent 32x32 1px inner-groove channel (S1) for non-modal service altar slots.
-## Unlit: subtle powered-off gray channel; Lit: warm golden channel illuminating the exact same line.
-static func get_service_groove_texture(lit: bool) -> ImageTexture:
-	if lit and _service_groove_lit_texture != null:
-		return _service_groove_lit_texture
-	if not lit and _service_groove_unlit_texture != null:
-		return _service_groove_unlit_texture
+## Gray inner groove for non-modal service slots.
+static func get_service_groove_texture() -> ImageTexture:
+	if _service_groove_texture != null:
+		return _service_groove_texture
 
 	var img := Image.create(TILE_PX, TILE_PX, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0.0, 0.0, 0.0, 0.0))
 
-	var hi_col := Color("#e4af48", 1.0) if lit else Color("#343945", 0.82)
-	var lo_col := Color("#b28130", 1.0) if lit else Color("#272b35", 0.78)
+	var hi_col := Color("#343945", 0.82)
+	var lo_col := Color("#272b35", 0.78)
 
 	for i in range(4, TILE_PX - 4):
 		img.set_pixel(i, 4, lo_col)
@@ -1114,12 +1146,8 @@ static func get_service_groove_texture(lit: bool) -> ImageTexture:
 	img.set_pixel(4, TILE_PX - 5, hi_col)
 	img.set_pixel(TILE_PX - 5, TILE_PX - 5, hi_col)
 
-	var tex := ImageTexture.create_from_image(img)
-	if lit:
-		_service_groove_lit_texture = tex
-	else:
-		_service_groove_unlit_texture = tex
-	return tex
+	_service_groove_texture = ImageTexture.create_from_image(img)
+	return _service_groove_texture
 
 
 static func _build_choice_altar_image(pal_idx: int, variant: int, tone_idx: int) -> Image:

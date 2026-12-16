@@ -1,6 +1,7 @@
 extends RefCounted
 
 const CardUse = preload("res://scripts/card_use.gd")
+const RoleMark = preload("res://scripts/card_role_mark.gd")
 
 const CardStickers = preload("res://scripts/stickers.gd")
 const TooltipBindings = preload("res://scripts/tooltip_bindings.gd")
@@ -14,7 +15,7 @@ const CARD_SIZE := Vector2(82.0, 82.0)
 const CARD_INSET := 4.0
 const CARD_PAPER := Color("#e1dfd8")
 const CARD_TEXT := Color("#272725")
-const NATIVE_TOKEN_COLOR := Color("#5e7d3e")
+const NATIVE_TOKEN_COLOR := Color("#53c9ba")
 const COUNT_BACKGROUND := Color("#17234f")
 const COUNT_TEXT := Color("#ffd166")
 
@@ -35,6 +36,8 @@ static func draw_map_preview(canvas: CanvasItem, card: Dictionary, rect: Rect2) 
 	canvas.draw_set_transform(rect.position, 0.0, rect.size / CARD_SIZE)
 	frame.draw(canvas.get_canvas_item(), Rect2(Vector2.ZERO, CARD_SIZE))
 	canvas.draw_rect(Rect2(4.0, 4.0, 74.0, 19.6), rarity_band_color(rarity, is_native_token(card)))
+	if RoleMark.shows_on(card):
+		RoleMark.draw_mark(canvas, Rect2(56, 4, 22, 19.6), CardUse.role(card))
 	if card.has("cost") and CardUse.is_playable(card):
 		var cost_baseline := 4.0 + (19.6 - _cost_font.get_height(16)) * 0.5 + _cost_font.get_ascent(16)
 		canvas.draw_string(_cost_font, Vector2(9.0, cost_baseline),
@@ -156,7 +159,7 @@ static func create(
 	visual.offset_bottom = -CARD_INSET
 	wrapper.add_child(visual)
 
-	var band := Panel.new()
+	var band := RoleMark.new(card)
 	band.name = "RarityBand"
 	band.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	band.offset_bottom = 19.6
@@ -229,14 +232,13 @@ static func rarity_frame_color(card: Dictionary) -> Color:
 
 static func rarity_band_color(rarity: String, native_token: bool = false) -> Color:
 	if native_token:
-		return NATIVE_TOKEN_COLOR
+		return Color("#176260")
 	match rarity:
-		"starter", "basic": return Color("#555b60")
+		"starter", "basic", "special": return Color("#34485b")
 		"status": return Color("#e34b58")
-		"special": return Color("#3472a2")
-		"rare": return Color("#7138a6")
-		"permanent": return Color("#823b2e")
-		"legendary": return Color("#d5a928")
+		"rare": return Color("#7041b7")
+		"permanent": return Color("#892b48")
+		"legendary": return Color("#805307")
 		_: return Color("#756a60")
 
 

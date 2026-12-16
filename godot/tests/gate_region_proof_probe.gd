@@ -112,7 +112,7 @@ func _check_leap_components() -> void:
 	map.room_types[origin] = "leapOfFaith"
 	map.enemy_positions = [Vector2i(97, y), Vector2i(103, y), Vector2i(115, y)]
 	map.gates[gate] = {"opened": false}
-	map.room_types[Vector2i(94, y)] = "stickerAltar"
+	map.room_types[Vector2i(94, y)] = "cardTransmuter"
 	map.room_types[Vector2i(108, y)] = "wayfinder"
 	map.room_types[Vector2i(109, y)] = "choiceRoomEntrance"
 	map.gold_piles = {Vector2i(95, y): 100, Vector2i(110, y): 15, Vector2i(111, y): 10}
@@ -389,8 +389,10 @@ func run() -> void:
 	for _frame in range(8):
 		game._process_map_travel(1.0)
 	assert(not game.map_travel_active and travel_gate.opened and game.run_state.position == corridor_end)
-	var groups := Grouping.group_cards([{"name": "A", "rarity": "basic", "cost": 1}, {"name": "A", "rarity": "basic", "cost": 1}, {"name": "B", "rarity": "rare", "cost": 2}])
-	assert(groups.size() == 2 and groups[0].card.name == "B" and groups[1].count == 2)
+	var groups := Grouping.group_cards([{"name": "A", "rarity": "basic", "cost": 1},
+		{"name": "A", "rarity": "basic", "cost": 1, "stickers": ["bookmark"]},
+		{"name": "B", "rarity": "rare", "cost": 2}])
+	assert(groups.size() == 2 and groups[0].card.name == "B" and groups[1].card.name == "A" and groups[1].count == 2)
 	game.queue_free()
 	host.free()
 	await process_frame

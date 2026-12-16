@@ -44,6 +44,7 @@ func run() -> void:
 	await create_timer(0.3).timeout
 	var placement_origin: Dictionary = game.battle_keyboard_drag.capture_origin(game)
 	var stars_before: int = game.battle_state["stars"]
+	var temporary_before: int = game.battle_state["temporary_solitaire_actions"]
 	game.battle_keyboard_drag._commit_or_cancel(game, file.get_global_rect().get_center())
 	assert(game.battle_draw_presentation.active, "file placement must animate")
 	assert(game.get_node_or_null("ReleasedCardSource") == null)
@@ -68,7 +69,8 @@ func run() -> void:
 	var landed: Control = game.battle_pile_widgets[0].drag_preview_widget
 	assert(landed.get_global_transform_with_canvas().origin.distance_to(landing.origin) < 0.1, "landing must match final file card position")
 	assert(game.battle_state["piles"][0].back()["id"] == 303)
-	assert(game.battle_state["stars"] == stars_before - 1)
+	assert(temporary_before == 2 and game.battle_state["temporary_solitaire_actions"] == 1)
+	assert(game.battle_state["stars"] == stars_before)
 	var defend_widget: Control = game.battle_hand_card_widgets[300]
 	var tap_point := defend_widget.get_global_transform_with_canvas() * (defend_widget.size * 0.5)
 	move_pointer(tap_point)
@@ -114,7 +116,8 @@ func run() -> void:
 	orb.configure(3, 3)
 	game.battle_keyboard_drag._select(game, 300)
 	move_pointer(game.battle_pile_widgets[0].get_global_rect().get_center())
-	await process_frame
+	# Untargeted cards use the play area until the file hover lock expires.
+	await create_timer(preload("res://scripts/battle_drop_button.gd").HAND_FILE_DROP_LOCK_SEC + 0.1).timeout
 	guide._process(0)
 	assert(not guide.use_glow.visible, "file placement must not show card-use glow")
 	move_pointer(point)
@@ -298,7 +301,7 @@ func run() -> void:
 	var tooltip: Control = game.card_info_tooltip._get_ref(game.card_info_tooltip._view_ref)
 	assert(is_instance_valid(tooltip) and tooltip.modulate.a == 1.0, "enemy tooltip must appear without a hover timer")
 	var tooltip_panel: PanelContainer = tooltip.get_node("Sections").get_child(0)
-	assert(tooltip_panel.get_theme_stylebox("panel").bg_color == tooltip.PANEL_PURPLE)
+	assert(tooltip_panel.get_theme_stylebox("panel").bg_color == tooltip.PANEL_BLUE)
 	print("PASS: yellow use glow, energy-shortage flashing, stable center under late cursor movement, lower-right exit, native lift latch, opaque file placement and enemy use")
 	game.queue_free()
 	await process_frame

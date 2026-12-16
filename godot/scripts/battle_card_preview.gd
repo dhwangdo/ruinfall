@@ -5,11 +5,6 @@ const BattleRules = preload("res://scripts/battle_rules.gd")
 const CardUse = preload("res://scripts/card_use.gd")
 const TARGET_FROM_STATE := -2
 
-const DEFENSE_EFFECTS := [
-	"defend", "scale_armor", "deflect", "star_guard",
-	"iron_wave", "iron_song", "water_wave",
-	"suppression",
-]
 const FIXED_DEFENSE_VALUES := {
 	"iron_wave": 5,
 	"water_wave": 5,
@@ -21,10 +16,9 @@ static var _defense_pattern: RegEx
 
 static func describe(card: Dictionary, source: String, state: Dictionary, target_index: int = TARGET_FROM_STATE) -> String:
 	var result := source
-	var effect := str(card.get("effect", ""))
 	if CardUse.is_attack(card) and result.contains("피해를"):
 		result = _preview_attack_text(card, result, state, target_index)
-	if (DEFENSE_EFFECTS.has(effect) or bool(card.get("grants_block", false))) and result.contains("방어"):
+	if CardUse.grants_base_block(card) and result.contains("방어"):
 		result = _preview_defense_text(card, result, state)
 	return result
 
@@ -78,10 +72,6 @@ static func _damage_per_hit_for_base(card: Dictionary, state: Dictionary, base_d
 static func _preview_defense_text(card: Dictionary, source: String, state: Dictionary) -> String:
 	var effect := str(card.get("effect", ""))
 	var base_value := int(card.get("block_value", FIXED_DEFENSE_VALUES.get(effect, card.get("value", 0))))
-	if not bool(card.get("grants_block", false)) and not FIXED_DEFENSE_VALUES.has(effect) and effect not in [
-		"defend", "scale_armor", "deflect", "star_guard", "iron_song",
-	]:
-		return source
 	var multiplier := float(state.get("defense_multiplier", 1.0))
 	var agility := int(state.get("agility", 0)) + BattleRules.hand_stat_bonus_delta(state)
 	var defense := maxi(0, int(floor(float(base_value + agility) * multiplier)))

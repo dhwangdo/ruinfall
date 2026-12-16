@@ -7,7 +7,7 @@ const CARD_SIZE := Vector2(149.6, 210.1)
 const COLUMNS := 5
 const CARD_GAP_X := 12.0
 const CARD_GAP_Y := 16.0
-const RARITY_ORDER := {"legendary": 0, "rare": 1, "special": 2, "basic": 3, "starter": 4, "status": 5}
+const DeckCardView = preload("res://scripts/deck_card_view.gd")
 
 var _cards: Array[Dictionary] = []
 var _game: Control
@@ -19,11 +19,7 @@ var _visuals: Array[Control] = []
 
 func configure(game: Control, cards: Array) -> void:
 	_game = game
-	_cards.clear()
-	for card in cards:
-		if card is Dictionary:
-			_cards.append(card.duplicate(true))
-	_cards.sort_custom(_card_less)
+	_cards = DeckCardView.sorted_cards(cards.duplicate(true))
 	_build()
 
 
@@ -165,18 +161,6 @@ func _layout() -> void:
 		if index < _visuals.size():
 			var visual := _visuals[index]
 			visual.scale = Vector2.ONE * scale_factor
-
-
-func _card_less(left: Dictionary, right: Dictionary) -> bool:
-	var left_rarity := int(RARITY_ORDER.get(str(left.get("rarity", "")), 99))
-	var right_rarity := int(RARITY_ORDER.get(str(right.get("rarity", "")), 99))
-	if left_rarity != right_rarity:
-		return left_rarity < right_rarity
-	var left_cost := int(left.get("cost", -1)) if bool(left.get("playable", true)) else -1
-	var right_cost := int(right.get("cost", -1)) if bool(right.get("playable", true)) else -1
-	if left_cost != right_cost:
-		return left_cost < right_cost
-	return str(left.get("name", "")).naturalnocasecmp_to(str(right.get("name", ""))) < 0
 
 
 func _panel_style() -> StyleBoxFlat:

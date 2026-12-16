@@ -20,6 +20,8 @@ func _run() -> void:
 			Art.get_special_atlas_rect(region, kind)
 		for mask in range(1, 16):
 			Art.get_floor_shadow_atlas_rect(region, mask)
+			for x in range(32):
+				Art.get_floor_shadow_atlas_rect(region, mask, Vector2i(x, 5))
 		var atlas: Dictionary = Art._region_atlases[region]
 		var image: Image = atlas.image
 		for rect in atlas.slots.values():

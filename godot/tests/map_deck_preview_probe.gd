@@ -30,10 +30,10 @@ func run() -> void:
 	var deck := {"name": "preview", "capacity": 25, "rare_slot_capacity": 3, "cards": cards}
 	var ordinary := View.create(deck)
 	var compact := View.create(deck, false)
-	assert(ordinary.items.filter(func(i): return i.kind == "normal-slot").size() == 13)
+	assert(ordinary.items.filter(func(i): return i.kind == "normal-slot").size() == 22 - Catalog.BASIC_CARDS.size())
 	assert(compact.items.filter(func(i): return i.kind == "normal-slot").is_empty())
 	assert(compact.items.filter(func(i): return i.kind == "rare-slot").size() == 2)
-	assert(compact.items.filter(func(i): return i.kind == "card").size() == 10)
+	assert(compact.items.filter(func(i): return i.kind == "card").size() == cards.size())
 	var rare_only := View.create({"capacity": 20, "rare_slot_capacity": 3, "cards": [cards[-1]]}, false)
 	assert(rare_only.items.filter(func(i): return i.kind == "divider").is_empty())
 	for width in [1280, 640, 400]:
@@ -60,6 +60,7 @@ func run() -> void:
 		await process_frame
 	var game := Game.new()
 	root.add_child(game)
+	await _check_titles(game)
 	var source := Control.new()
 	game.add_child(source)
 	game._show_card_hover_preview(source, cards[0], false)
@@ -70,3 +71,30 @@ func run() -> void:
 	await process_frame
 	print("PASS: map preview slots and viewport bounds, full-card preview with keyword suppression, default keyword behavior preserved")
 	quit()
+
+
+func _check_titles(game: Game) -> void:
+	var widgets: Array[Control] = []
+	var pool: Array = Catalog.BASIC_CARDS + Catalog.SPECIAL_CARDS + Catalog.RARE_CARDS + Catalog.LEGENDARY_CARDS
+	for blueprint in Catalog.PERMANENT_CARDS:
+		pool.append(Catalog._make_permanent_card(blueprint, 1))
+	pool.append(Catalog.create_radiance_card(2))
+	for card in pool:
+		var widget := game._card_widget(card.duplicate(true), false, false, false, false)
+		game.add_child(widget)
+		widgets.append(widget)
+	for frame in 4:
+		await process_frame
+	for widget in widgets:
+		var title := widget.find_child("CardTitle", true, false) as Label
+		var body := widget.find_child("BattleCardDescription", true, false) as RichTextLabel
+		assert(body.get_content_width() <= body.size.x + 1.0 and body.get_content_height() <= body.size.y + 1.0, title.text)
+		var parsed := body.get_parsed_text()
+		for i in range(1, parsed.length() - 1):
+			if parsed[i] == "\u2060":
+				assert(body.get_character_line(i - 1) == body.get_character_line(i + 1), title.text)
+		assert(absf(title.get_global_rect().get_center().x - widget.get_global_rect().get_center().x) < 1.0, title.text)
+		var font := title.get_theme_font("font")
+		assert(font.get_string_size(title.text, HORIZONTAL_ALIGNMENT_LEFT, -1, title.get_theme_font_size("font_size")).x <= title.size.x, title.text)
+		widget.queue_free()
+	await process_frame

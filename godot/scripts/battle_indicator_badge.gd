@@ -139,7 +139,8 @@ static func create(indicator: Dictionary, _font_size := 13) -> Control:
 			count_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 			count_label.add_theme_font_override("font", preload("res://assets/fonts/PretendardVariable700.tres"))
 			count_label.add_theme_font_size_override("font_size", 20)
-			count_label.add_theme_color_override("font_color", Color.WHITE)
+			var is_block := str(indicator.get("title", "")) == "방어"
+			count_label.add_theme_color_override("font_color", preload("res://scripts/card_role_mark.gd").DEFENSE if is_block else Color.WHITE)
 			count_label.add_theme_color_override("font_outline_color", Color.BLACK)
 			count_label.add_theme_constant_override("outline_size", 12)
 		badge.add_child(count_label)

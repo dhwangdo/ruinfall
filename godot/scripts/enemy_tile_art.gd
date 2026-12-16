@@ -1,7 +1,9 @@
 extends RefCounted
 
-# Original transparent PNGs from the official, CC0-cleared crawl/tiles exports.
+# Source paths and licensing are recorded in assets/enemies/dcss/PROVENANCE.md.
 const TILES := {
+	"유리 기사": preload("res://assets/enemies/dcss/deep_elf_knight.png"),
+	"유리 벌": preload("res://assets/enemies/dcss/simulacrum_bee.png"),
 	"주황 슬라임": preload("res://assets/enemies/dcss/jelly.png"),
 	"쥐": preload("res://assets/enemies/dcss/rat.png"),
 	"하수구 쥐": preload("res://assets/enemies/dcss/river_rat.png"),
@@ -47,6 +49,11 @@ static func battle_rect(enemy: Dictionary, available: Vector2) -> Rect2:
 static func map_rects(cell: Rect2, count: int) -> Array[Rect2]:
 	var result: Array[Rect2] = []
 	var side := cell.size.x * 0.56
+	if count == 4:
+		for index in count:
+			var offset := Vector2(index % 2 - 0.5, index / 2 - 0.5) * cell.size.x * 0.46
+			result.append(Rect2(cell.get_center() + offset - Vector2.ONE * side * 0.5, Vector2.ONE * side))
+		return result
 	var step := cell.size.x * 0.32
 	for index in count:
 		var offset := (index - (count - 1) * 0.5) * step

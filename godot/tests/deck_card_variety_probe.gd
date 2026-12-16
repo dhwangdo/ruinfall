@@ -13,46 +13,44 @@ func _initialize() -> void:
 	random.seed = 20261201
 	_check_catalogue()
 	_check_kind_distribution(random)
-	var starter_signatures := {}
 	for sample in range(1000):
 		var starter := Catalog.create_region_one_starter_deck_a(100, random)
-		assert(starter.size() == 15)
+		assert(starter.size() == 13)
 		var basics := starter.filter(func(card): return card.rarity == "basic")
-		assert(basics.size() == 12 and starter.filter(func(card): return card.effect == "solar_fragment").size() == 3)
+		assert(basics.size() == 10 and starter.filter(func(card): return card.effect == "solar_fragment").size() == 3)
 		var names := _check_basics(basics)
-		assert(names.size() == 4 and names.has("개척 베기") and names.has("기회 창출"))
-		assert(names.values().all(func(count): return count == 3))
-		var signature := names.keys()
-		signature.sort()
-		starter_signatures[str(signature)] = true
+		assert(names == {"몸 사리기": 3, "반격": 3, "길 트기": 2, "자세 정비": 2})
+		assert(basics.all(func(card): return card.cost == 1))
 		for index in range(starter.size()):
 			assert(starter[index].id == 100 + index)
 	for capacity in [12, 20, 25, 27, 30, 40, 80]:
 		for count in [2, 3, 7, 17, 40]:
 			for sample in range(80):
-				var basics := Sampling.basic_cards(Catalog.BASIC_CARDS, count, capacity, random)
+				var basics := Sampling.basic_cards(Catalog.field_basics(), count, capacity, random)
 				assert(basics.size() == count)
 				_check_basics(basics)
 				var specials := Sampling.special_cards(Catalog.SPECIAL_CARDS, count, capacity, random)
 				assert(specials.size() == count)
-	assert(starter_signatures.size() == 12)
 	_check_copy_distribution(random)
 	_check_basic_bag(random)
 	_check_generated_decks(random)
 	for preset in [0, 1]:
 		var zero: Dictionary = Catalog.create_region_zero_deck(preset, 1000, random).deck
-		_check_basics(zero.cards.filter(func(c): return c.rarity == "basic"))
+		assert(zero.cards.size() == (13 if preset == 0 else 16))
+		assert(zero.cards.all(func(card): return card.rarity == "special"))
+		assert(zero.cards.all(func(card): return not Catalog.STARTER_COPIES.has(card.name)))
 	var a := RandomNumberGenerator.new()
 	var b := RandomNumberGenerator.new()
 	a.seed = 91
 	b.seed = 91
 	assert(Catalog.create_region_one_starter_deck_a(12, a) == Catalog.create_region_one_starter_deck_a(12, b))
-	print("PASS: card pool, 15-card starter, capacity distributions, basic roles, 1.33x copy bags, editing and generated deck invariants")
+	print("PASS: card pool, 13-card starter, capacity distributions, basic roles, 1.33x copy bags, editing and generated deck invariants")
 	quit()
 
 
 func _check_catalogue() -> void:
-	assert(Catalog.BASIC_CARDS.size() == 9)
+	assert(Catalog.field_basics().size() == 8)
+	assert(Catalog.field_basics().all(func(card): return not Catalog.STARTER_COPIES.has(card.name)))
 	assert(Catalog.BASIC_CARDS.all(func(c): return c.cost == (2 if c.name == "별의 장막" else 1) and c.name != "잽"))
 	var all: Array = Catalog.BASIC_CARDS + Catalog.SPECIAL_CARDS + Catalog.RARE_CARDS + Catalog.LEGENDARY_CARDS
 	for card in all:
@@ -60,7 +58,7 @@ func _check_catalogue() -> void:
 	var manual: Dictionary = Catalog.SPECIAL_CARDS.filter(func(c): return c.effect == "combat_manual")[0]
 	assert(manual.rarity == "special" and manual.value == 3)
 	assert(Formatter.format(manual).contains("힘과 강인함을 3"))
-	assert(Compact.rarity_band_color("basic") == Color("#555b60"))
+	assert(Compact.rarity_band_color("basic") == Compact.rarity_band_color("special"))
 	var radiance := Catalog.create_radiance_card(1)
 	assert(Compact.rarity_frame_color(radiance) == Compact.NATIVE_TOKEN_COLOR)
 	var rare_token := Catalog.create_random_rare_token(2, RandomNumberGenerator.new())
@@ -99,13 +97,14 @@ func _check_kind_distribution(random: RandomNumberGenerator) -> void:
 		[25, true, {2: 0.25, 3: 0.5, 4: 0.25}, 3.0],
 		[30, true, {3: 0.5, 4: 0.5}, 3.5],
 		[40, true, {4: 0.5, 5: 0.5}, 4.5],
-		[10, false, {2: 0.8, 3: 0.2}, 2.2],
-		[20, false, {2: 0.2, 3: 0.6, 4: 0.2}, 3.0],
-		[24, false, {2: 0.04, 3: 0.44, 4: 0.36, 5: 0.16}, 3.64],
-		[25, false, {3: 0.4, 4: 0.4, 5: 0.2}, 3.8],
-		[28, false, {3: 0.28, 4: 0.52, 5: 0.20}, 3.92],
-		[30, false, {3: 0.2, 4: 0.6, 5: 0.2}, 4.0],
-		[35, false, {4: 0.4, 5: 0.4, 6: 0.2}, 4.8],
+		[10, false, {2: 1.0}, 2.0],
+		[20, false, {4: 1.0}, 4.0],
+		[24, false, {4: 0.2, 5: 0.8}, 4.8],
+		[25, false, {5: 1.0}, 5.0],
+		[28, false, {5: 0.4, 6: 0.6}, 5.6],
+		[30, false, {6: 1.0}, 6.0],
+		[35, false, {7: 1.0}, 7.0],
+		[40, false, {8: 1.0}, 8.0],
 	]:
 		var counts := {}
 		var sum := 0.0
@@ -119,6 +118,10 @@ func _check_kind_distribution(random: RandomNumberGenerator) -> void:
 			assert(absf(float(counts.get(k, 0)) / 20000.0 - float(expected[k])) < 0.015)
 		assert(absf(sum / 20000.0 - float(spec[3])) < 0.025)
 		print("Kinds at capacity ", spec[0], " basic=", spec[1], ": ", counts)
+	for sample in range(100):
+		assert(Sampling.roll_kind_count(20, 1, 5, random) == 4)
+		assert(Sampling.roll_kind_count(25, 1, 4, random) == 4)
+		assert(Sampling.roll_kind_count(4, 1, 3, random) == 1)
 	assert(Sampling.special_cards(Catalog.SPECIAL_CARDS, 0, 25, random).is_empty())
 	assert(Sampling.special_cards(Catalog.SPECIAL_CARDS, 1, 25, random).size() == 1)
 
@@ -148,17 +151,19 @@ func _check_generated_decks(random: RandomNumberGenerator) -> void:
 	for region in range(1, 11):
 		for sample in range(100):
 			var deck: Dictionary = Catalog.create_region_deck(region, 500, random).deck
-			var basics: Array = deck.cards.filter(func(c): return c.rarity == "basic")
-			if basics.is_empty():
+			assert(not deck.cards.is_empty())
+			assert(deck.cards.all(func(c): return c.rarity != "basic"))
+			var royal: bool = deck.editions.has("royal")
+			var filler: Array = deck.cards.filter(func(c): return royal or not Editor.is_high_rarity(c))
+			var slots: int = deck.capacity if royal else deck.capacity - deck.rare_slot_capacity
+			if filler.size() == slots:
 				single += 1
-				var filler: Array = deck.cards.filter(func(c): return not Editor.is_high_rarity(c) or deck.editions.has("royal"))
 				assert(not filler.is_empty())
-				var expected_names: Array = Catalog.ROYAL_SINGLE_CARD_DECK_NAMES if deck.editions.has("royal") else Catalog.SINGLE_CARD_DECK_NAMES
+				var expected_names: Array = Catalog.ROYAL_SINGLE_CARD_DECK_NAMES if royal else Catalog.SINGLE_CARD_DECK_NAMES
 				for card in filler:
 					assert(card.name == filler[0].name and expected_names.has(card.name))
 			else:
 				ordinary += 1
-				_check_basics(basics)
 	assert(ordinary > 950 and single > 0)
 
 

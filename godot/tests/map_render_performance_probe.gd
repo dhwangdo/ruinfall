@@ -194,13 +194,12 @@ func _run() -> void:
 	var altar := player + Vector2i(2, 0)
 	var preview_slot := altar + Vector2i.DOWN
 	var input_slot := preview_slot + Vector2i.LEFT
-	map_data["room_types"] = {altar: "demolitionSite", player: "timeRoomGate"}
+	map_data["room_types"] = {altar: "stickerAltar", player: "timeRoomGate"}
 	map_data["service_slot_tiles"] = {
-		input_slot: {"terrain_pos": altar}, preview_slot: {"terrain_pos": altar},
+		input_slot: {"terrain_pos": altar, "kind": "stickerAltar"}, preview_slot: {"terrain_pos": altar, "kind": "stickerAltar"},
 	}
 	map_view.time_room_entry_price = 500
 	map_view.set_nonmodal_evals({altar: {"slots_ok": true, "price": 150,
-		"slot_lit": {input_slot: true, preview_slot: true},
 		"slot_preview_cards": {preview_slot: {"name": "테스트", "rarity": "rare"}},
 	}})
 	await process_frame
@@ -208,7 +207,7 @@ func _run() -> void:
 	assert(map_view.drawn_terrain_prices == {altar: 150, player: 500})
 	assert(map_view._preview_card_group.visible and map_view._preview_card_layer.get_parent() == map_view._preview_card_group)
 	assert(map_view._preview_card_draws.size() == 1 and map_view._preview_card_draws[0].groove.pos == preview_slot)
-	assert(map_view._lit_altar_draws.size() == 1 and map_view._lit_altar_draws[0].pos == input_slot)
+	assert(map_view._service_groove_draws.size() == 1 and map_view._service_groove_draws[0].pos == input_slot)
 	var previous_alpha: float = map_view._preview_card_group.self_modulate.a
 	world_before = map_view.world_draws
 	map_view.show_misfire_question_popup()

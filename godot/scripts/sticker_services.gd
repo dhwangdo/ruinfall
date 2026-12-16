@@ -45,11 +45,13 @@ static func transmuter_candidates(card: Dictionary) -> Array[Dictionary]:
 	if bool(card.get("edition_bound", false)):
 		return candidates
 	var rarity := str(card.get("rarity", ""))
+	if rarity == "basic":
+		rarity = "special"
 	var permanent := rarity == "permanent"
 	var source_tier := int(card.get("tier", 0))
 	var closest_tier_distance := 3
 	var pools := [CardCatalog.PERMANENT_CARDS] if permanent else [
-		CardCatalog.BASIC_CARDS, CardCatalog.SPECIAL_CARDS, CardCatalog.RARE_CARDS, CardCatalog.LEGENDARY_CARDS]
+		CardCatalog.SPECIAL_CARDS, CardCatalog.RARE_CARDS, CardCatalog.LEGENDARY_CARDS]
 	var has_stickers := not CardStickers.card_sticker_ids(card).is_empty()
 	for pool in pools:
 		for blueprint in pool:
@@ -132,6 +134,8 @@ static func resolve(
 	uses: int,
 	random: RandomNumberGenerator
 ) -> Dictionary:
+	if not CardStickers.ENABLED and kind in CardStickers.TERRAIN_KINDS:
+		return {"ok": false, "message": ""}
 	var primary: Dictionary = {}
 	var secondary: Dictionary = {}
 	for card in cards:

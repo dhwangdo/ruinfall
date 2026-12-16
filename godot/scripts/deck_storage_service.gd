@@ -96,7 +96,7 @@ static func quick_pick_up_floor_items(host: Node) -> void:
 				continue
 			filtered_cards.append(drop)
 		remaining_cards = filtered_cards
-		_mark_choice_altars_consumed(run_state, consumed_choice_groups)
+		_mark_choice_altars_consumed(host, consumed_choice_groups)
 	for drop in run_state.get("floor_consumable_drops", []):
 		if int(drop.get("x", -1)) == position.x and int(drop.get("y", -1)) == position.y and free_item_slots > 0:
 			var consumable: Dictionary = drop.get("consumable", {})
@@ -133,6 +133,7 @@ static func quick_pick_up_floor_items(host: Node) -> void:
 	run_state["floor_consumable_drops"] = remaining_consumables
 	run_state["floor_deck_drops"] = remaining_deck_drops
 	if total_picked > 0:
+		host.game_audio.effect("pickup")
 		host._save_run()
 		host._show_map()
 
@@ -168,11 +169,12 @@ static func collect_floor_cards(host: Node) -> void:
 				continue
 			filtered.append(drop)
 		remaining = filtered
-		_mark_choice_altars_consumed(run_state, consumed_choice_groups)
+		_mark_choice_altars_consumed(host, consumed_choice_groups)
 	if collected == 0:
 		return
 	run_state["inventory_cards"] = inventory
 	run_state["floor_cards"] = remaining
+	host.game_audio.effect("pickup")
 	host._save_run()
 	host._show_map()
 
@@ -197,6 +199,7 @@ static func collect_floor_deck_drops(host: Node) -> void:
 		return
 	run_state["owned_decks"] = decks
 	run_state["floor_deck_drops"] = remaining
+	host.game_audio.effect("pickup")
 	host._save_run()
 	host._show_map()
 
@@ -223,6 +226,7 @@ static func collect_floor_consumable_drops(host: Node) -> void:
 		return
 	run_state["inventory_consumables"] = inventory
 	run_state["floor_consumable_drops"] = remaining
+	host.game_audio.effect("pickup")
 	host._save_run()
 	host._show_map()
 
@@ -472,7 +476,8 @@ static func move_external_card_to_deck(host: Node, card_id: int, source_area: St
 		var removed_drop: Dictionary = floor_cards[source_index]
 		floor_cards.remove_at(source_index)
 		run_state["floor_cards"] = floor_cards
-		_consume_choice_group(run_state, str(removed_drop.get("choice_group", "")))
+		_consume_choice_group(host, str(removed_drop.get("choice_group", "")))
+	host.game_audio.effect("insert")
 	set_owned_deck_cards(host, target_deck_id, deck_cards)
 	host.deck_editor_selected_deck_id = target_deck_id
 	if is_rare_slot_card(card):
@@ -491,6 +496,7 @@ static func move_inventory_card_to_floor(host: Node, card_id: int) -> void:
 		inventory.remove_at(index)
 		run_state["inventory_cards"] = inventory
 		put_card_on_current_tile(run_state, card)
+		host.game_audio.effect("drop")
 		host.deck_editor_high_rarity_return_area_by_card_id.erase(card_id)
 		host._sync_active_deck()
 		host._show_deck()
@@ -517,7 +523,8 @@ static func move_floor_card_to_inventory(host: Node, card_id: int) -> void:
 		inventory.append(card.duplicate(true))
 		run_state["floor_cards"] = floor_cards
 		run_state["inventory_cards"] = inventory
-		_consume_choice_group(run_state, str(removed_drop.get("choice_group", "")))
+		_consume_choice_group(host, str(removed_drop.get("choice_group", "")))
+		host.game_audio.effect("pickup")
 		if is_rare_slot_card(card):
 			host.deck_editor_high_rarity_return_area_by_card_id[card_id] = "inventory"
 		host._sync_active_deck()
@@ -525,20 +532,24 @@ static func move_floor_card_to_inventory(host: Node, card_id: int) -> void:
 		return
 
 
-static func _mark_choice_altars_consumed(run_state: Dictionary, groups: Dictionary) -> void:
-	var map_data: Dictionary = run_state.get("map", {})
+static func _mark_choice_altars_consumed(host: Node, groups: Dictionary) -> void:
+	var map_data: Dictionary = host.run_state.get("map", {})
 	if map_data.is_empty():
 		return
 	var consumed: Dictionary = map_data.get("consumed_choice_altars", {})
 	for group_id in groups.keys():
 		if not str(group_id).is_empty():
 			consumed[str(group_id)] = true
+	for pos in map_data.get("choice_altar_tiles", {}):
+		if groups.has(map_data.choice_altar_tiles[pos].group_id) and map_data.room_types.get(pos) == "heal":
+			map_data.room_types[pos] = "empty"
 	map_data["consumed_choice_altars"] = consumed
 
 
-static func _consume_choice_group(run_state: Dictionary, group_id: String) -> int:
+static func _consume_choice_group(host: Node, group_id: String) -> int:
 	if group_id.is_empty():
 		return 0
+	var run_state: Dictionary = host.run_state
 	var remaining: Array = []
 	var vanished := 0
 	for drop in run_state.get("floor_cards", []):
@@ -547,7 +558,7 @@ static func _consume_choice_group(run_state: Dictionary, group_id: String) -> in
 		else:
 			remaining.append(drop)
 	run_state["floor_cards"] = remaining
-	_mark_choice_altars_consumed(run_state, {group_id: true})
+	_mark_choice_altars_consumed(host, {group_id: true})
 	return vanished
 
 
@@ -587,6 +598,7 @@ static func move_deck_card_to_floor(host: Node, card_id: int, source_deck_id: St
 			run_state["inventory_cards"] = inventory
 		else:
 			put_card_on_current_tile(run_state, card)
+		host.game_audio.effect("remove")
 		host.deck_editor_high_rarity_return_area_by_card_id.erase(card_id)
 		host._show_deck()
 		return
@@ -605,6 +617,7 @@ static func move_inventory_consumable_to_floor(host: Node, consumable_id: String
 		drops.append({"x": position.x, "y": position.y, "consumable": consumable.duplicate(true)})
 		run_state["inventory_consumables"] = inventory
 		run_state["floor_consumable_drops"] = drops
+		host.game_audio.effect("drop")
 		if host.extraction_ticket_mode and host.extraction_ticket_source == "inventory" and host.extraction_ticket_id == consumable_id:
 			host.extraction_ticket_mode = false
 			host.extraction_ticket_id = ""
@@ -630,6 +643,7 @@ static func move_floor_consumable_to_inventory(host: Node, consumable_id: String
 		inventory.append(consumable.duplicate(true))
 		run_state["floor_consumable_drops"] = drops
 		run_state["inventory_consumables"] = inventory
+		host.game_audio.effect("pickup")
 		if host.extraction_ticket_mode and host.extraction_ticket_source == "floor" and host.extraction_ticket_id == consumable_id:
 			host.extraction_ticket_mode = false
 			host.extraction_ticket_id = ""
@@ -659,6 +673,7 @@ static func restore_pending_deck_card(host: Node, card_id: int) -> void:
 			if rare_count >= rare_capacity:
 				return
 		host.deck_editor_pending_removals.remove_at(index)
+		host.game_audio.effect("insert")
 		if deck_id == str(run_state.get("active_deck_id", "starter")):
 			run_state["deck"].append(card.duplicate(true))
 			host._sync_active_deck()
@@ -705,6 +720,7 @@ static func move_deck_card_to_inventory(host: Node, card_id: int, requested_deck
 		var inventory: Array = run_state.get("inventory_cards", [])
 		inventory.append(card.duplicate(true))
 		run_state["inventory_cards"] = inventory
+		host.game_audio.effect("remove")
 		host.deck_editor_high_rarity_return_area_by_card_id.erase(card_id)
 		host._show_deck()
 		return
@@ -746,6 +762,7 @@ static func move_card_between_decks_by_id(host: Node, card_id: int, source_deck_
 	target_cards.append(card.duplicate(true))
 	set_owned_deck_cards(host, source_deck_id, source_cards)
 	set_owned_deck_cards(host, target_deck_id, target_cards)
+	host.game_audio.effect("insert")
 	host.deck_editor_selected_deck_id = target_deck_id
 	host._show_deck()
 
@@ -814,6 +831,7 @@ static func swap_owned_decks(host: Node, source_id: String, target_id: String) -
 	decks[source_index] = decks[target_index]
 	decks[target_index] = source_deck
 	run_state["owned_decks"] = decks
+	host.game_audio.effect("place")
 	host._sync_active_deck()
 	host._save_run()
 	host._show_deck()
@@ -839,6 +857,7 @@ static func pick_up_floor_deck(host: Node, deck_id: String) -> void:
 		floor_drops.remove_at(index)
 		run_state["owned_decks"] = decks
 		run_state["floor_deck_drops"] = floor_drops
+		host.game_audio.effect("pickup")
 		host._save_run()
 		host._show_deck()
 		return
@@ -868,6 +887,7 @@ static func drop_owned_deck(host: Node, deck_id: String) -> void:
 	var floor_drops: Array = run_state.get("floor_deck_drops", []).duplicate(true)
 	floor_drops.append({"x": position.x, "y": position.y, "deck": dropped_deck, "player_dropped": true})
 	run_state["floor_deck_drops"] = floor_drops
+	host.game_audio.effect("drop")
 	host._sync_active_deck()
 	host._save_run()
 	host._show_deck()
@@ -970,6 +990,7 @@ static func extract_owned_deck_card(host: Node, deck_id: String, card_id: int) -
 				inventory.append(card.duplicate(true))
 				run_state["inventory_cards"] = inventory
 			host.deck_editor_origins_by_card_id[card_id] = null
+			host.game_audio.effect("remove")
 			host.deck_editor_high_rarity_return_area_by_card_id.erase(card_id)
 			if host.extraction_ticket_source == "inventory":
 				var tickets: Array = run_state.get("inventory_consumables", [])

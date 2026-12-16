@@ -2,6 +2,7 @@ extends RefCounted
 
 const Portrait = preload("res://scripts/battle_enemy_portrait.gd")
 const Intent = preload("res://scripts/battle_enemy_intent.gd")
+const RoleMark = preload("res://scripts/card_role_mark.gd")
 const BattleHPBar = preload("res://scripts/battle_hp_bar.gd")
 const BattleIndicatorBadge = preload("res://scripts/battle_indicator_badge.gd")
 
@@ -95,8 +96,9 @@ static func populate(target: Button, enemy: Dictionary, state: Dictionary, statu
 		var tag := PanelContainer.new()
 		tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var tag_style := StyleBoxFlat.new()
-		tag_style.bg_color = Color("#43294f")
-		tag_style.border_color = Color("#9870b2")
+		var guarding: bool = intent.has_block
+		tag_style.bg_color = Color("#153349") if guarding else Color("#43294f")
+		tag_style.border_color = RoleMark.DEFENSE if guarding else Color("#9870b2")
 		tag_style.set_border_width_all(1)
 		tag_style.set_corner_radius_all(2)
 		tag_style.content_margin_left = 8
@@ -104,7 +106,7 @@ static func populate(target: Button, enemy: Dictionary, state: Dictionary, statu
 		tag_style.content_margin_top = 5
 		tag_style.content_margin_bottom = 5
 		tag.add_theme_stylebox_override("panel", tag_style)
-		var description := _label(intent.secondary, 14, Color.WHITE)
+		var description := _label(intent.secondary, 14, RoleMark.DEFENSE if guarding else Color.WHITE)
 		target.set_meta("intent_description_label", description)
 		description.autowrap_mode = TextServer.AUTOWRAP_OFF
 		var font: Font

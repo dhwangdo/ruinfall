@@ -33,6 +33,8 @@ static func normalize_loaded_run(run_state: Dictionary, random_player_name: Call
 		if map_data is Dictionary:
 			MapGateRules.normalize_closed_gate_costs(map_data)
 			_remove_retired_bosses(run_state, map_data, map_key == "map")
+			if not CardStickers.ENABLED:
+				_clear_sticker_terrain(map_data)
 	run_state["max_hp"] = PLAYER_MAX_HP
 	run_state["player_hp"] = clampi(int(run_state.get("player_hp", PLAYER_MAX_HP)), 0, PLAYER_MAX_HP)
 	if not run_state.has("player_name") or str(run_state.get("player_name", "")).strip_edges().is_empty():
@@ -92,6 +94,18 @@ static func normalize_loaded_run(run_state: Dictionary, random_player_name: Call
 	MapRules.ensure_enemy_states(run_state["map"], run_state.get("defeated_enemies", []))
 	var vision_radius := maxi(1, MapRules.PLAYER_VISION_RADIUS - int(run_state.get("gate_vision_penalty", 0)))
 	MapRules.reveal_visible(run_state["map"], run_state["position"], vision_radius)
+
+
+static func _clear_sticker_terrain(map_data: Dictionary) -> void:
+	# Leave the floor and any items the player put on the service slots intact.
+	var rooms: Dictionary = map_data.get("room_types", {})
+	var slots: Dictionary = map_data.get("service_slot_tiles", {})
+	for tile in slots.keys():
+		if slots[tile].get("kind") in CardStickers.TERRAIN_KINDS:
+			slots.erase(tile)
+	for tile in rooms.keys():
+		if rooms[tile] in CardStickers.TERRAIN_KINDS:
+			rooms.erase(tile)
 
 
 static func _remove_retired_bosses(run_state: Dictionary, map_data: Dictionary, active_map: bool) -> void:
@@ -257,7 +271,7 @@ static func _update_saved_cards(saved: Dictionary) -> void:
 			# Old permanent blueprints kept this flag on their cards.
 			if str(card.get("rarity", "")) == "permanent" and bool(card.get("comet", false)):
 				card.erase("comet")
-				var stickers := CardStickers.card_sticker_ids(card)
+				var stickers := CardStickers.saved_sticker_ids(card)
 				stickers.erase("comet")
 				card.erase("sticker")
 				if stickers.is_empty():
@@ -277,6 +291,9 @@ static func _update_saved_cards(saved: Dictionary) -> void:
 				if rebalanced_basics.has(name):
 					card.merge(rebalanced_basics[name], true)
 			match card.get("effect"):
+				"diy":
+					if not CardStickers.ENABLED:
+						card["description"] = ""
 				"solar_fragment":
 					card.merge(CardCatalog.SOLAR_FRAGMENT, true)
 				"star_flood", "meteor":

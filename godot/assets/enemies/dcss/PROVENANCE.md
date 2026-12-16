@@ -37,6 +37,8 @@ The current river rat and will-o'-the-wisp tiles are documented separately below
 | crystal_guardian.png | releases/Nov-2015/mon/nonliving/crystal_guardian.png |
 | azure_jelly.png | releases/Nov-2015/mon/amorphous/azure_jelly.png |
 | orc_knight.png | releases/Nov-2015/mon/orc_knight.png |
+| deep_elf_knight.png | releases/Nov-2015/mon/deep_elf_knight.png |
+| simulacrum_bee.png | releases/Nov-2015/mon/undead/simulacra/simulacrum_bee.png |
 
 Artwork by the Dungeon Crawl Stone Soup / RLTiles contributors.
 

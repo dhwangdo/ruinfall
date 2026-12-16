@@ -4,7 +4,20 @@ class_name PortCardDescriptionText
 const EMPHASIS_700_FONT := "res://assets/fonts/PretendardVariable700.tres"
 const Colors = preload("res://scripts/keyword_colors.gd")
 const Keywords = preload("res://scripts/card_keywords.gd")
+const CardUse = preload("res://scripts/card_use.gd")
 static var _numbers: RegEx
+static var _word_boundary: RegEx
+
+
+# Join Hangul within each word and numbers to their counters, only for display.
+static func for_card(source: String) -> String:
+	return keep_words(to_bbcode(source))
+
+
+static func keep_words(text: String) -> String:
+	if _word_boundary == null:
+		_word_boundary = RegEx.create_from_string("(?<=[가-힣0-9])(?=[가-힣])|(?<=\\d\\[/b\\])(?=[가-힣])")
+	return _word_boundary.sub(text, "\u2060", true)
 
 
 static func _escape(text: String) -> String:
@@ -25,7 +38,13 @@ static func to_bbcode(source: String, _context_source: String = "") -> String:
 			rendered = "[font=%s]★[/font]" % EMPHASIS_700_FONT
 		result += "[color=%s]%s[/color]" % [Colors.color_for(token), rendered]
 		offset = int(span.end)
-	return result + _emphasize_numbers(source.substr(offset))
+	result += _emphasize_numbers(source.substr(offset))
+	if source.contains("{forge}재련"):
+		for requirement: String in CardUse.FORGE_ROLES:
+			var role := requirement.trim_suffix(" 카드")
+			var colored := "[color=%s][b]%s[/b][/color]" % [Colors.color_for(role), role]
+			result = result.replace("[lb]" + requirement + "[rb]", "[lb]" + colored + " 카드[rb]")
+	return result
 
 
 static func _emphasize_numbers(source: String) -> String:

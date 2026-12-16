@@ -4,6 +4,7 @@ class_name PortCardDescriptionFormatter
 const BattleCardPreview = preload("res://scripts/battle_card_preview.gd")
 const CardCatalog = preload("res://scripts/card_catalog.gd")
 const CardKeywords = preload("res://scripts/card_keywords.gd")
+const CardUse = preload("res://scripts/card_use.gd")
 
 static var _forge_condition: RegEx
 
@@ -12,7 +13,11 @@ static func format(card: Dictionary, battle_state: Dictionary = {}, use_battle_c
 	return CardKeywords.plain_text(format_markup(card, battle_state, use_battle_context))
 
 
-static func format_markup(card: Dictionary, battle_state: Dictionary = {}, use_battle_context: bool = false) -> String:
+static func format_compact(card: Dictionary) -> String:
+	return CardKeywords.plain_text(format_markup(card, {}, false, true))
+
+
+static func format_markup(card: Dictionary, battle_state: Dictionary = {}, use_battle_context: bool = false, compact: bool = false) -> String:
 	var description := str(card.get("description", ""))
 	# Saved cards can retain old copy, so current catalog descriptions are normalized below.
 	var effect := str(card.get("effect", ""))
@@ -37,7 +42,9 @@ static func format_markup(card: Dictionary, battle_state: Dictionary = {}, use_b
 				"피해를 %d씩 %d번 줍니다." % [int(card.get("value", 11)), hits]
 			)
 			description += "\n{forge_done}재련됨."
-		description += "\n{forge}재련 x%d: [공격]" % maxi(0, 99 - completed_forges.size())
+		var remaining := CardUse.MAX_OBSIDIAN_FORGES - completed_forges.size()
+		if remaining > 0:
+			description += "\n{forge}재련 x%d: [공격 카드]" % remaining
 	elif bool(card.get("forged", false)):
 		if effect == "double_hit":
 			description = description.replace("1[2]번", "2번")
@@ -50,6 +57,8 @@ static func format_markup(card: Dictionary, battle_state: Dictionary = {}, use_b
 			var base_value := int(card.get("value", 0))
 			var forged_value := int(card.get("upgraded_value", base_value))
 			description = description.replace("%d[%d]" % [base_value, forged_value], str(forged_value))
+	elif effect == "double_hit" and not compact:
+		description = description.replace("씩 1[2]번 줍니다.", " 줍니다.\n[한 번 더 공격합니다.]")
 	description = _star_gain_description(card, description)
 	if use_battle_context:
 		# File/hand cards show ordinary damage. Enemy-specific mitigation belongs
@@ -84,10 +93,13 @@ static func _append_forge_description(card: Dictionary, description: String) -> 
 		requirement = " 또는 ".join(costs) + "코스트"
 	elif card.has("forge_target_name"):
 		requirement = str(card["forge_target_name"])
+	elif effect == "exchange":
+		requirement = "비용이 있는 카드"
 	elif bool(card.get("forge_any", false)):
 		requirement = "아무거나"
-	if requirement == "사용 불가 카드":
-		requirement = "{unusable}사용 불가 카드"
+	match requirement:
+		"사용 불가 카드": requirement = "{unusable}사용 불가 카드"
+		"소멸 카드": requirement = "{exhaust}소멸 카드"
 	return description if requirement.is_empty() else description + "\n{forge}재련: [%s]" % requirement
 
 

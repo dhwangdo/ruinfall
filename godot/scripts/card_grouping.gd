@@ -3,7 +3,6 @@ class_name PortCardGrouping
 
 const CardStickers = preload("res://scripts/stickers.gd")
 const DeckCardView = preload("res://scripts/deck_card_view.gd")
-const CARD_RARITY_ORDER := {"legendary": 0, "rare": 1, "special": 2, "basic": 3, "starter": 4, "status": 5}
 
 static func group_cards(raw_cards: Array) -> Array[Dictionary]:
 	var groups: Dictionary = {}
@@ -13,28 +12,12 @@ static func group_cards(raw_cards: Array) -> Array[Dictionary]:
 		var card: Dictionary = raw_card
 		var group_key := _card_group_key(card)
 		if not groups.has(group_key):
-			groups[group_key] = {"card": card, "count": 0}
+			groups[group_key] = {"card": card, "count": 0, "source_index": groups.size()}
 		groups[group_key]["count"] += 1
 	var result: Array[Dictionary] = []
 	for group in groups.values():
 		result.append(group)
-	result.sort_custom(func(left: Dictionary, right: Dictionary) -> bool:
-		var left_card: Dictionary = left["card"]
-		var right_card: Dictionary = right["card"]
-		var left_rare := str(left_card.get("rarity", "")) in ["rare", "legendary"]
-		var right_rare := str(right_card.get("rarity", "")) in ["rare", "legendary"]
-		if left_rare != right_rare:
-			return left_rare
-		var left_rarity := int(CARD_RARITY_ORDER.get(str(left_card.get("rarity", "")), 99))
-		var right_rarity := int(CARD_RARITY_ORDER.get(str(right_card.get("rarity", "")), 99))
-		if left_rarity != right_rarity:
-			return left_rarity < right_rarity
-		var left_cost := CardStickers.card_energy_cost(left_card) if left_card.has("cost") else -1
-		var right_cost := CardStickers.card_energy_cost(right_card) if right_card.has("cost") else -1
-		if left_cost != right_cost:
-			return left_cost < right_cost
-		return DeckCardView.name_less(str(left_card.get("name", "")), str(right_card.get("name", "")))
-	)
+	result.sort_custom(DeckCardView._card_group_less)
 	return result
 
 

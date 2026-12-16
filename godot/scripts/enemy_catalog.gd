@@ -9,9 +9,11 @@ const ROACH_BASE_HP := 7
 const ROACH_BASE_DAMAGE := 5
 
 const REGION_ONE_PAIR_IDS := [66, 68, 69, 70, 72, 73, 78, 79, 81, 82, 83, 85]
-const REGION_ONE_SINGLES := [1, 5, 19, 20, 25]
+const REGION_ONE_SINGLES := [1, 5, 19, 20, 25, 86]
 const REGION_TWO_SINGLES := [2, 4, 6, 27, 30, 34]
 const REGION_THREE_SINGLES := [11, 13]
+const REGION_HP_PERCENT := [100, 100, 120, 145, 175, 210, 250, 300]
+const REGION_ATTACK_PERCENT := [100, 100, 110, 120, 135, 155, 175, 200]
 
 
 static func is_composite_encounter_enemy(enemy_name: String) -> bool:
@@ -68,7 +70,8 @@ static func pick_region_encounter_from_roll(region_index: int, roll: float) -> i
 	return int(singles[floori(value * singles.size())])
 
 
-static func create_encounter(encounter_index: int = 1, random: RandomNumberGenerator = null) -> Dictionary:
+static func create_encounter(encounter_index: int = 1, random: RandomNumberGenerator = null,
+		region_number: int = 1) -> Dictionary:
 	var rng := random
 	if rng == null:
 		rng = RandomNumberGenerator.new()
@@ -76,7 +79,7 @@ static func create_encounter(encounter_index: int = 1, random: RandomNumberGener
 	var blueprints := encounter_blueprints(encounter_index)
 	var enemies: Array[Dictionary] = []
 	for index in range(blueprints.size()):
-		enemies.append(_prepare_enemy(blueprints[index], index, rng))
+		enemies.append(_prepare_enemy(blueprints[index], index, rng, region_number))
 	if enemies.size() == 1:
 		return enemies[0]
 	return {"name": "%s + %s" % [enemies[0]["name"], enemies[1]["name"]], "enemies": enemies}
@@ -192,6 +195,14 @@ static func _single_encounter_blueprints(encounter_index: int) -> Array[Dictiona
 				{"damage": 3, "hits": 3, "vulnerable_gain": 1, "random_no_repeat": true},
 				{"damage": 8, "player_vulnerable_gain": 1, "random_no_repeat": true},
 			], {"shared_turn_end_strength_gain": 2, "trait": "적 턴 종료 시 플레이어와 자신이 힘 2를 얻습니다."})]
+		86:
+			return [_enemy("유리 기사", 30, [{"damage": 20, "cycle": true}], {"fixed_max_hp": true})]
+		87:
+			# Previously generated maps can still contain the retired swarm.
+			var swarm: Array[Dictionary] = []
+			for _bee in range(4):
+				swarm.append(_enemy("유리 벌", 5, [{"damage": 6, "cycle": true}], {"fixed_max_hp": true}))
+			return swarm
 		90:
 			var pair_rats: Array[Dictionary] = []
 			for _rat_index in range(2):
@@ -290,9 +301,13 @@ static func _enemy(enemy_name: String, hp: int, actions: Array, passives: Dictio
 	return blueprint
 
 
-static func _prepare_enemy(blueprint: Dictionary, enemy_id: int, random: RandomNumberGenerator) -> Dictionary:
+static func _prepare_enemy(blueprint: Dictionary, enemy_id: int, random: RandomNumberGenerator,
+		region_number: int = 1) -> Dictionary:
 	var enemy: Dictionary = blueprint.duplicate(true)
-	var base_hp := int(enemy["hp"])
+	var region := clampi(region_number, 0, REGION_HP_PERCENT.size() - 1)
+	var hp_percent: int = REGION_HP_PERCENT[region]
+	var attack_percent: int = REGION_ATTACK_PERCENT[region]
+	var base_hp := roundi(int(enemy["hp"]) * hp_percent / 100.0)
 	var fixed_hp := bool(enemy.get("fixed_max_hp", false)) or bool(enemy.get("is_boss", false))
 	var minimum_hp := maxi(1, roundi(float(base_hp) * 0.95))
 	var maximum_hp := maxi(minimum_hp, roundi(float(base_hp) * 1.05))
@@ -307,6 +322,13 @@ static func _prepare_enemy(blueprint: Dictionary, enemy_id: int, random: RandomN
 	enemy["first_action_completed"] = false
 	enemy["action_index"] = int(enemy.get("opening_action_index", -1))
 	var actions: Array = enemy.get("actions", [])
+	if region >= 2:
+		for action: Dictionary in actions:
+			if action.has("damage"):
+				action["damage"] = roundi(int(action["damage"]) * attack_percent / 100.0)
+			if action.get("summon") == "roachHatchling":
+				enemy["summon_base_hp"] = roundi(ROACH_BASE_HP * hp_percent / 100.0)
+				enemy["summon_base_damage"] = roundi(ROACH_BASE_DAMAGE * attack_percent / 100.0)
 	if int(enemy["action_index"]) < 0:
 		enemy["action_index"] = 0 if actions.is_empty() or bool(actions[0].get("cycle", false)) else random.randi_range(0, actions.size() - 1)
 	enemy["death_resolved"] = false
@@ -354,7 +376,7 @@ static func intent_text(enemy: Dictionary, player_energy: int = 3, hand_count: i
 		if amount > 0:
 			parts.append("%s %d 부여" % [label, amount])
 	if str(action.get("summon", "")) == "roachHatchling":
-		parts.append(roach_summon_description())
+		parts.append(roach_summon_description(enemy))
 	var toxic_slime_count := maxi(0, int(action.get("toxic_slime_count", 0)))
 	if toxic_slime_count > 0:
 		parts.append("손패에 유독성 점액 %d장 추가" % toxic_slime_count)
@@ -365,5 +387,14 @@ static func intent_text(enemy: Dictionary, player_energy: int = 3, hand_count: i
 	return "다음 행동 없음" if parts.is_empty() else " · ".join(parts)
 
 
-static func roach_summon_description() -> String:
-	return "새끼 바퀴 %d마리 소환 (체력 %d, 피해 %d)" % [ROACH_SUMMON_COUNT, ROACH_BASE_HP, ROACH_BASE_DAMAGE]
+static func roach_summon_stats(parent: Dictionary) -> Dictionary:
+	var hp := int(parent.get("summon_base_hp", ROACH_BASE_HP))
+	return {
+		"hp": floori(hp * float(parent.get("summon_hp_multiplier", 1.0))),
+		"damage": int(parent.get("summon_base_damage", ROACH_BASE_DAMAGE)),
+	}
+
+
+static func roach_summon_description(parent: Dictionary) -> String:
+	var stats := roach_summon_stats(parent)
+	return "새끼 바퀴 %d마리 소환 (체력 %d, 피해 %d)" % [ROACH_SUMMON_COUNT, stats.hp, stats.damage]

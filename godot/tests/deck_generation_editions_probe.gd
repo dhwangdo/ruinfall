@@ -1,10 +1,7 @@
 extends SceneTree
 
-const PlainCards = preload("res://tests/fixtures/plain_battle_cards.gd")
-
 const Catalog = preload("res://scripts/card_catalog.gd")
 const Editions = preload("res://scripts/deck_editions.gd")
-const Stickers = preload("res://scripts/stickers.gd")
 const Editor = preload("res://scripts/deck_editor_rules.gd")
 const Services = preload("res://scripts/sticker_services.gd")
 const Model = preload("res://scripts/deck_generation_model.gd")
@@ -42,30 +39,24 @@ func _initialize() -> void:
 			assert(deck.rare_slot_capacity == (capacity if deck.editions.has("royal") else g.y1 + g.y2 + bound))
 			assert(deck.rare_slot_capacity <= capacity and deck.cards.size() <= capacity - (0 if single_card and royal else int(g.y2)))
 			var rare := 0
-			var sticker_count := 0
 			var bound_count := 0
 			var id := 100
 			for card in deck.cards:
 				assert(card.id == id)
 				id += 1
 				rare += 1 if Editor.is_high_rarity(card) else 0
-				var attached_count := Stickers.card_sticker_ids(card).size()
-				assert(attached_count <= 1)
+				assert(not card.has("stickers") and not card.has("sticker"))
 				if card.rarity == "permanent":
 					permanent_points += Model.PERMANENT_POINTS[int(card.tier) - 1]
-					assert(attached_count == int(bool(card.get("comet", false))))
 					continue
-				if attached_count > 0:
-					assert(card.rarity in ["special", "rare", "legendary"])
-				sticker_count += attached_count
 				if Editor.is_bound(card):
 					bound_count += 1
 					assert(card.effect in ["leo", "horologium"] and Services.transmuter_candidates(card).is_empty())
 			assert(generated.next_card_id == id)
 			assert(rare == (capacity if single_card and royal else g.y1 + bound))
 			assert(bound_count == bound)
-			assert(sticker_count == g.w)
-			assert(g.spent == 12 * g.x + 8 * g.y1 + 6 * g.y2 + 15 * g.z + 5 * g.w + permanent_points)
+			assert(g.w == 0 and not deck.editions.has("prism"))
+			assert(g.spent == 12 * g.x + 8 * g.y1 + 5 * g.y2 + 15 * g.z + permanent_points)
 			var score := 0
 			var seen := {}
 			for edition in deck.editions:
@@ -113,23 +104,9 @@ func _initialize() -> void:
 	a.seed = 42
 	b.seed = 42
 	assert(Catalog.create_region_deck(5, 10, a) == Catalog.create_region_deck(5, 10, b))
-	assert(Services.service_price("stickerAltar", 0) == 200)
-	assert(Services.service_price("tinkerer", 0, "anchor") == 40)
-	assert(Services.service_price("tinkerer", 0, "glowDinosaur") == 40)
-	assert(Services.service_price("tinkerer", 0, "parachute") == 200)
 	var bound_card: Dictionary = Catalog.LEGENDARY_CARDS[0].duplicate(true)
 	bound_card.edition_bound = true
 	bound_card.id = 1
-	bound_card = Stickers.with_card_stickers(bound_card, ["bookmark"])
-	var target: Dictionary = PlainCards.CARDS[0].duplicate(true)
-	target.id = 2
-	assert(not Services.can_altar_transfer(bound_card, target))
-	assert(Services.can_altar_transfer(Stickers.with_card_stickers(target, ["kite"]), Stickers.with_card_stickers(bound_card, [])))
-	var attached := Services.resolve("tinkerer", [bound_card], 1, -1, "kite", 0, random)
-	assert(attached.ok and Editor.is_bound(attached.after))
-	assert(Stickers.card_sticker_ids(attached.after) == ["kite"])
-	bound_card = Stickers.with_card_stickers(bound_card, [])
-	attached = Services.resolve("tinkerer", [bound_card], 1, -1, "kite", 0, random)
-	assert(attached.ok and Editor.is_bound(attached.after))
-	print("PASS: maximum-entropy decks, exact edition points/slots/stickers/IDs, tier weights, determinism, bound services, prices")
+	assert(not Services.resolve("tinkerer", [bound_card], 1, -1, "kite", 0, random).ok)
+	print("PASS: maximum-entropy decks, exact edition points/slots/IDs, tier weights and determinism")
 	quit()

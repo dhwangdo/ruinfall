@@ -1,9 +1,11 @@
 extends RefCounted
 
 const Editions = preload("res://scripts/deck_editions.gd")
-const VALUES := [12, 8, 5, 15, 5]
+const CardStickers = preload("res://scripts/stickers.gd")
+# Keep w in the saved shape, fixed at zero while stickers are disabled.
+const VALUES := [12, 8, 5, 15, 5 if CardStickers.ENABLED else 0]
 # The last stage groups rare pairs by point cost. Earlier stages can be drawn with a fixed pair.
-const SCORE_GROUPS := [0, 3, 4, 1]
+const SCORE_GROUPS := [0, 3, 4, 1] if CardStickers.ENABLED else [0, 3, 1]
 const TABLE_PATH := "res://assets/data/deck_maxent.json"
 const PERMANENT_TABLE_PATH := "res://assets/data/permanent_deck_counts.json"
 const PERMANENT_POINTS := [6, 9, 15]
@@ -20,7 +22,7 @@ static func _prepare() -> void:
 	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(TABLE_PATH))
 	assert(data.get("model", "") == "maxent-v2", "Missing maximum entropy deck coefficients")
 	assert(data.get("sampler", "") == "score-dp-rare-pair", "Rebuild deck_maxent.json for rare slot constraints")
-	assert(int(data.get("minimum_basic_cards", -1)) == 2, "Rebuild deck_maxent.json for sticker host constraints")
+	assert(int(data.get("minimum_basic_cards", -1)) == 2, "Rebuild deck_maxent.json for minimum slot constraints")
 	for i in range(5):
 		assert(int(data.weights[i]) == VALUES[i], "Deck values changed: rebuild deck_maxent.json")
 	assert(data.edition_ids.size() == Editions.IDS.size(), "Edition catalogue changed: rebuild deck_maxent.json")
@@ -79,7 +81,7 @@ static func compatible(v: Array, editions: Array, permanent_count := 0) -> bool:
 	var capacity := final_capacity(v, editions)
 	var bound_count := int(editions.has("legendLeo")) + int(editions.has("legendHorologium"))
 	return capacity > 0 and int(v[1]) + int(v[2]) + bound_count + 2 + permanent_count <= capacity \
-		and int(v[4]) <= capacity - int(v[2]) - 2 - permanent_count
+		and int(v[4]) <= (capacity - int(v[2]) - 2 - permanent_count if CardStickers.ENABLED else 0)
 
 
 static func _pattern_compatible(v: Array, pattern: Array, permanent_count := 0) -> bool:
@@ -88,7 +90,7 @@ static func _pattern_compatible(v: Array, pattern: Array, permanent_count := 0) 
 		capacity = floori(capacity * 0.8)
 	var bound_count := int(pattern[2])
 	return capacity > 0 and int(v[1]) + int(v[2]) + bound_count + 2 + permanent_count <= capacity \
-		and int(v[4]) <= capacity - int(v[2]) - 2 - permanent_count
+		and int(v[4]) <= (capacity - int(v[2]) - 2 - permanent_count if CardStickers.ENABLED else 0)
 
 
 static func valid(v: Array, permanent_count := 0) -> bool:
@@ -102,6 +104,8 @@ static func valid(v: Array, permanent_count := 0) -> bool:
 
 
 static func _integer_sample(mean: float, variance: float, random: RandomNumberGenerator, maximum := 100000) -> int:
+	if mean <= 0.0:
+		return 0
 	var low := floori(mean)
 	var fraction := mean - low
 	var minimum_variance := fraction * (1.0 - fraction)
@@ -121,9 +125,10 @@ static func _fallback_roll(region: int, random: RandomNumberGenerator) -> Dictio
 		squared_weights += weight * weight
 	var variance := pow(6.0 + 2.0 * (r - 1), 2) / squared_weights
 	var edition_total := 0
-	for value in Editions.SCORES.values():
-		edition_total += int(value)
-	var means := [0.7 + r / 2.0, 0.5625 + 0.375 * r, 0.1875 + 0.125 * r, minf(float(edition_total - 1), 0.3 * r), 0.25 + r / 4.0]
+	for id in Editions.IDS:
+		edition_total += int(Editions.SCORES[id])
+	var means := [0.7 + r / 2.0, 0.5625 + 0.375 * r, 0.1875 + 0.125 * r,
+		minf(float(edition_total - 1), 0.3 * r), 0.25 + r / 4.0 if CardStickers.ENABLED else 0.0]
 	var v: Array = []
 	while true:
 		v = []

@@ -1,14 +1,16 @@
 extends Control
 
 const ICON_DESIGN_SIZE := Vector2(48.0, 48.0)
+const BLOCK_COLOR := Color("#246da5")
+const RESISTANCE_COLOR := Color("#7851a6")
 
 var amount := 0
-var shield_color := Color("#de7024")
+var shield_color := BLOCK_COLOR
 
 
 func configure(kind: String, value: int) -> void:
 	amount = maxi(0, value)
-	shield_color = Color("#4299e8") if kind == "magic" else Color("#e87e22")
+	shield_color = RESISTANCE_COLOR if kind == "magic" else BLOCK_COLOR
 	custom_minimum_size = Vector2(58, 58)
 	queue_redraw()
 

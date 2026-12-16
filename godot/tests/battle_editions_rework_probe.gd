@@ -37,10 +37,11 @@ func _check_opening_preparation() -> void:
 	assert(before.piles.map(func(pile): return pile.size()) == [5, 2, 0, 0, 0, 0, 0])
 	assert(Rules.end_turn(before).turn == 1)
 	var moved := Rules.move_top_between_files(before, 0, 2)
-	assert(moved.piles[2].size() == 1 and moved.temporary_solitaire_actions == 0)
+	assert(moved.piles[2].size() == 1 and moved.temporary_solitaire_actions == 1)
 	var drawn := Rules.draw_opening_hand(moved)
 	assert(not drawn.opening_draw_pending and drawn.turn == 1 and drawn.hand.size() == 3)
-	assert(drawn.stars == 1 and Rules.draw_opening_hand(drawn).hand.size() == 3)
+	assert(drawn.stars == 0 and drawn.temporary_solitaire_actions == 1
+		and Rules.draw_opening_hand(drawn).hand.size() == 3)
 
 	var comet := card("dash")
 	comet["stickers"] = ["comet"]
@@ -48,11 +49,8 @@ func _check_opening_preparation() -> void:
 	deck.append(comet)
 	before = Rules.start_battle(deck, 1000, enemy, 1000, ["fantastic", "roomy", "gambit"], 17, null, 17, true)
 	assert(before.piles.size() == 6 and before.piles.back().is_empty())
-	assert(before.energy == 6 and before.hand.size() == 1 and before.hand[0].id == comet.id)
-	assert(Rules.play_card(before, comet.id).hand.size() == 1)
-	moved = Rules.move_hand_card_to_file(before, comet.id, 0)
-	assert(moved.hand.is_empty() and moved.piles[0].back().forged)
-	drawn = Rules.draw_opening_hand(moved)
+	assert(before.energy == 6 and before.hand.is_empty(), "Saved Comet must not change opening placement")
+	drawn = Rules.draw_opening_hand(before)
 	assert(drawn.hand.size() == 5)
 
 	before["hand"] = []
@@ -78,15 +76,15 @@ func _check_refill_preparation() -> void:
 	assert(prepared.refill_draw_files == [1, 2] and prepared.turn == 2)
 	assert(prepared.hand == [first] and prepared.piles[0][0].id == refill.id)
 	assert(Rules.end_turn(prepared).turn == 2 and Rules.play_card(prepared, first.id).hand == [first])
-	assert(prepared.temporary_solitaire_actions == 1)
+	assert(prepared.temporary_solitaire_actions == 2)
 	var moved := Rules.move_top_between_files(prepared, 0, 1)
-	assert(moved.temporary_solitaire_actions == 0 and moved.piles[1][0].id == refill.id)
+	assert(moved.temporary_solitaire_actions == 1 and moved.piles[1][0].id == refill.id)
 	var refill_view: Dictionary = {}
 	var after := Rules.draw_refilled_hand(moved, refill_view)
 	assert(refill_view.file_indexes == [1, 2])
 	assert(not Rules.has_pending_hand_draw(after) and after.turn == 2)
 	assert(after.hand.map(func(item): return item.id) == [first.id, refill.id])
-	assert(after.temporary_solitaire_actions == 0)
+	assert(after.temporary_solitaire_actions == 1)
 	assert(after.player_block == 5 and after.pending_iron_song[0].turns == 1)
 	assert(Rules.draw_refilled_hand(after) == after)
 
@@ -177,7 +175,7 @@ func _initialize() -> void:
 	var costly := {"id": 9101, "name": "고비용", "kind": "skill", "effect": "defend", "use_mode": "untargeted", "cost": 3, "value": 5, "revealed": true}
 	var moonstone_costly := {"id": 9102, "name": "할인됨", "kind": "skill", "effect": "defend", "use_mode": "untargeted", "cost": 3, "value": 5, "stickers": ["moonstone"], "revealed": true}
 	assert(Rules.effective_card_cost(before, costly) == 3)
-	assert(Rules.effective_card_cost(before, moonstone_costly) == 2)
+	assert(Rules.effective_card_cost(before, moonstone_costly) == 3)
 	before.energy = 2
 	before.hand = [costly.duplicate(true)]
 	after = Rules.play_card(before, 9101)
@@ -185,6 +183,9 @@ func _initialize() -> void:
 	assert(not after.get("giant_used", false))
 	before.energy = 3
 	before.hand = [moonstone_costly.duplicate(true)]
+	after = Rules.play_card(before, 9102)
+	assert(after.energy == 2 and after.giant_used, "Saved Moonstone must not change Giant eligibility")
+	before.hand[0].battle_cost_discount = 1
 	after = Rules.play_card(before, 9102)
 	assert(after.energy == 1 and not after.get("giant_used", false), "A discounted 2-cost play does not consume Giant")
 	var other_costly := costly.duplicate(true)
@@ -203,32 +204,32 @@ func _initialize() -> void:
 	var odin := card("odin_spear")
 	before.forge_count = 2
 	assert(Rules.effective_card_cost(before, odin) == int(odin.cost) - 2)
-	# Each turn grants a temporary action; the edition grants one more.
+	# Each turn grants two temporary actions; the edition grants one more.
 	before = state(["firstSolitaire"])
-	assert(before.stars == 1 and before.temporary_solitaire_actions == 2)
+	assert(before.stars == 0 and before.temporary_solitaire_actions == 3)
 	var moving := card("defend")
 	before.hand = [moving]
 	before.piles = [[], []]
 	after = Rules.move_hand_card_to_file(before, moving.id, 99)
-	assert(after.temporary_solitaire_actions == 2)
+	assert(after.temporary_solitaire_actions == 3)
 	after = Rules.move_hand_card_to_file(after, moving.id, 0)
-	assert(after.temporary_solitaire_actions == 1 and after.stars == 1)
+	assert(after.temporary_solitaire_actions == 2 and after.stars == 0)
 	assert(Solitaire.solitaire_star_cost(after, moving) == 0)
 	var moved := Rules.move_top_between_files(after, 0, 1)
-	assert(moved.temporary_solitaire_actions == 0 and moved.stars == 1)
-	assert(Solitaire.solitaire_star_cost(moved, moving) == 1)
-	after = Rules.move_top_between_files(moved, 1, 0)
-	assert(after.temporary_solitaire_actions == 0 and after.stars == 0)
+	assert(moved.temporary_solitaire_actions == 1 and moved.stars == 0)
+	assert(Solitaire.solitaire_star_cost(moved, moving) == 0)
+	after = Rules.end_turn(moved)
+	assert(after.temporary_solitaire_actions == 3 and after.stars == 0)
 	after = Rules.end_turn(after)
-	assert(after.temporary_solitaire_actions == 2 and after.stars == 0)
+	assert(after.temporary_solitaire_actions == 3 and after.stars == 0)
 	# Meteor counts and spends both permanent and temporary stars.
 	before = state()
 	var meteor := card("meteor")
 	before.hand = [meteor]
 	before.stars = 2
-	assert(before.temporary_solitaire_actions == 1)
+	assert(before.temporary_solitaire_actions == 2)
 	after = Rules.play_card(before, meteor.id)
-	assert(after.enemies[0].hp == 9973)
+	assert(after.enemies[0].hp == 9964)
 	assert(after.stars == 0 and after.temporary_solitaire_actions == 0)
 	# Manuals in hand contribute to the displayed and applied strength/agility.
 	before = state()
@@ -264,21 +265,21 @@ func _initialize() -> void:
 	before.piles = [[card("strike"), card("defend")]]
 	after = Rules.play_card(before, moving.id)
 	assert(after.cycle_used and after.hand.size() == 1 and after.confusion_sequence == 1)
-	# Every generated Radiance gets a compatible sticker; the private stream progresses.
+	# A previously saved Prism must neither roll stickers nor disable Sharp Light.
 	before = state(["prism", "sharpLight"])
+	assert(before.deck_editions == ["sharpLight"])
 	var ids := {}
 	for use in range(10):
-		var previous: Variant = before.get("prism_random_state")
 		var radiance := Rules._create_battle_radiance(before)
-		assert(Stickers.card_sticker_ids(radiance).size() == 1)
-		assert(not ids.has(radiance.id) and before.prism_random_state != previous)
+		assert(not radiance.has("stickers") and not before.has("prism_random_state"))
+		assert(not ids.has(radiance.id))
 		ids[radiance.id] = true
 	var radiance := Rules._create_battle_radiance(before)
 	before.hand = [radiance]
 	assert(Preview.describe(radiance, radiance.description, before).contains("피해를 7"))
 	after = Rules.play_card(before, radiance.id)
 	assert(after.enemies[0].hp == 9993)
-	# Creation effects, optical research, and delayed creation all share Prism.
+	# Creation effects, optical research, and delayed creation ignore Prism.
 	for effect in ["light_cluster", "large_prism", "nebula"]:
 		before = state(["prism"])
 		before.energy = 99
@@ -286,14 +287,14 @@ func _initialize() -> void:
 		before.hand = [moving]
 		after = Rules.play_card(before, moving.id)
 		for value in after.hand:
-			assert(value.effect == "radiance" and Stickers.card_sticker_ids(value).size() == 1)
+			assert(value.effect == "radiance" and Stickers.card_sticker_ids(value).is_empty())
 	before = state(["prism"])
 	before.active_rule_cards = [card("optics_research")]
 	before.pending_radiance = [{"turns": 1, "count": 2}]
 	after = Rules.end_turn(before)
 	assert(after.hand.size() == 3)
 	for value in after.hand:
-		assert(Stickers.card_sticker_ids(value).size() == 1)
+		assert(Stickers.card_sticker_ids(value).is_empty())
 	# Self-vulnerability uses exactly the same resistance path as enemy effects.
 	var charge: Dictionary = {}
 	for blueprint in Catalog.SPECIAL_CARDS:

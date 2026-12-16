@@ -1,6 +1,7 @@
 extends Control
 
 const BattleSpeed = preload("res://scripts/battle_animation_speed.gd")
+const GameAudio = preload("res://scripts/game_audio.gd")
 
 const CardUse = preload("res://scripts/card_use.gd")
 const CardDescriptionFormatter = preload("res://scripts/card_description_formatter.gd")
@@ -11,6 +12,7 @@ const RunEconomy = preload("res://scripts/run_economy.gd")
 const StickerServiceControllerScript = preload("res://scripts/sticker_service_controller.gd")
 const SpecialTerrainControllerScript = preload("res://scripts/special_terrain_controller.gd")
 const DeckStorageService = preload("res://scripts/deck_storage_service.gd")
+const MirrorRoom = preload("res://scripts/mirror_room.gd")
 const RegionExit = preload("res://scripts/region_exit_rules.gd")
 const DeckEditorView = preload("res://scripts/deck_editor_view.gd")
 const BattleStatusText = preload("res://scripts/battle_status_text.gd")
@@ -20,6 +22,7 @@ const DeckEditions = preload("res://scripts/deck_editions.gd")
 const DeckEditorRules = preload("res://scripts/deck_editor_rules.gd")
 const MapRules = preload("res://scripts/map_rules.gd")
 const MapView = preload("res://scripts/map_view.gd")
+const TitleScreen = preload("res://scripts/title_screen.gd")
 const MapVisualMotion = preload("res://scripts/map_visual_motion.gd")
 const MapDebugControllerScript = preload("res://scripts/map_debug_controller.gd")
 const MapEncounterTransition = preload("res://scripts/map_encounter_transition.gd")
@@ -71,7 +74,6 @@ const BattleFileChoiceInput = preload("res://scripts/battle_file_choice_input.gd
 const BattleEnergyOrbScript = preload("res://scripts/battle_energy_orb.gd")
 const BattleEnemyPortraitScript = preload("res://scripts/battle_enemy_portrait.gd")
 const BattleDefenseShieldScript = preload("res://scripts/battle_defense_shield.gd")
-const CardMechanicPreview = preload("res://scripts/card_mechanic_preview.gd")
 const CardKeywords = preload("res://scripts/card_keywords.gd")
 const CardDescriptionText = preload("res://scripts/card_description_text.gd")
 const CardHoverPreview = preload("res://scripts/card_hover_preview.gd")
@@ -133,7 +135,7 @@ var active_battle_play_area: Control
 var active_battle_end_button: Button
 var active_battle_flee_button: Button
 var battle_flee_hold := RunResetHoldScript.new()
-var active_battle_flee_progress: ColorRect
+var active_battle_flee_progress: MapHudStyle.HoldProgress
 var battle_free_play_drop := BattleFreePlayDrop.new()
 var battle_piles_scroll: ScrollContainer
 var active_card_hover_preview: Control
@@ -179,7 +181,7 @@ var _touch_tooltip_anchor: WeakRef
 var map_encounter_generation := 0
 var map_settings_overlay
 var run_reset_hold := RunResetHoldScript.new()
-var active_restart_progress: Control
+var active_restart_progress: MapHudStyle.HoldProgress
 var player_name_setup_overlay: Control
 var deck_editor_overlay: Control
 var gold_popup_pending := 0
@@ -214,9 +216,7 @@ var sticker_service_controller := StickerServiceControllerScript.new()
 var special_terrain_controller := SpecialTerrainControllerScript.new()
 var pending_portal_type := ""
 var map_deck_selector_position_ratio := Vector2(-1.0, -1.0)
-var settings_return_screen := "map"
 var battle_deck_check_enabled := true
-var animation_tooltips_enabled := true
 var map_hud_theme := MapHudStyle.DEFAULT_THEME
 var active_map_top_hud: Control
 var pending_battle_deck_id := ""
@@ -231,8 +231,6 @@ var deck_editor_card_name_font: FontVariation
 var map_currency_font: FontVariation
 var map_health_font: Font
 var map_control_font: Font
-var mechanic_tooltip_overlay: Control
-var mechanic_tooltip_anchor: Control
 var run_map_generation_job: RefCounted
 
 const FloorDeckGeneration = preload("res://scripts/floor_deck_generation.gd")
@@ -251,6 +249,7 @@ var pending_safe_leave_confirmed := false
 var _ui_glyph_warm_chars: Array[String] = []
 var _ui_glyph_warm_index := 0
 var _ui_glyph_warm_box: Control
+var game_audio := GameAudio.new()
 
 
 func _ready() -> void:
@@ -260,17 +259,19 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(card_info_tooltip.clear)
 	_install_theme()
 	_load_settings()
+	game_audio.setup(self)
 	_start_ui_glyph_prewarm()
-	if FileAccess.file_exists(run_save_path):
+	if get_tree().has_meta("resume_after_f5"):
+		get_tree().remove_meta("resume_after_f5")
 		_load_saved_run()
 	else:
-		_start_run()
+		_show_title()
 
 
 func _start_ui_glyph_prewarm() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
-	var sample := "설정 닫기 전투 전 덱 확인 전투에 들어가기 전에 사용할 덱을 확인합니다. 애니메이션 툴팁 카드의 ★·재련 설명에 잠시 머물면 동작 예시를 보여줍니다. 단축키 안내 전투 연출 속도 보통 빠르게 매우 빠르게 "
+	var sample := "설정 닫기 전투 전 덱 확인 전투에 들어가기 전에 사용할 덱을 확인합니다. 단축키 안내 전투 연출 속도 보통 빠르게 매우 빠르게 "
 	for row in RunShortcutsScript.rows():
 		sample += str(row[0]) + " " + str(row[1]) + " "
 	var seen: Dictionary = {}
@@ -323,10 +324,11 @@ func _load_settings() -> void:
 	var config := ConfigFile.new()
 	var settings_error := config.load(SETTINGS_PATH)
 	BattleSpeed.load_settings(config)
+	game_audio.set_volume(config.get_value("audio", "effects", game_audio.effects_volume))
+	game_audio.set_music_volume(config.get_value("audio", "music", game_audio.music_volume))
 	if settings_error != OK:
 		return
 	battle_deck_check_enabled = bool(config.get_value("game", "battle_deck_check_enabled", true))
-	animation_tooltips_enabled = bool(config.get_value("game", "animation_tooltips_enabled", true))
 	map_hud_theme = MapHudStyle.DEFAULT_THEME
 	var selector_position: Variant = config.get_value("game", "deck_selector_position_ratio", Vector2(-1, -1))
 	if selector_position is Vector2 and selector_position.x >= 0.0 and selector_position.y >= 0.0:
@@ -337,8 +339,9 @@ func _save_settings() -> void:
 	var config := ConfigFile.new()
 	config.load(SETTINGS_PATH)
 	config.set_value("game", "battle_deck_check_enabled", battle_deck_check_enabled)
-	config.set_value("game", "animation_tooltips_enabled", animation_tooltips_enabled)
 	BattleSpeed.save_settings(config)
+	config.set_value("audio", "effects", game_audio.effects_volume)
+	config.set_value("audio", "music", game_audio.music_volume)
 	config.set_value("game", "map_hud_theme", MapHudStyle.DEFAULT_THEME)
 	config.set_value("game", "deck_selector_position_ratio", map_deck_selector_position_ratio)
 	config.save(SETTINGS_PATH)
@@ -351,10 +354,15 @@ func _open_map_settings() -> void:
 	if is_instance_valid(map_settings_overlay):
 		return
 	map_settings_overlay = MapSettingsPanel.new()
-	map_settings_overlay.configure(battle_deck_check_enabled, animation_tooltips_enabled, BattleSpeed.preset)
+	map_settings_overlay.configure(battle_deck_check_enabled, BattleSpeed.preset, game_audio.effects_volume, game_audio.music_volume)
+	map_settings_overlay.music_changed.connect(game_audio.set_music_volume)
+	map_settings_overlay.volume_changed.connect(game_audio.set_volume)
+	map_settings_overlay.volume_committed.connect(func():
+		_save_settings()
+		game_audio.effect("pickup")
+	)
 	map_settings_overlay.close_requested.connect(_close_map_settings_overlay)
 	map_settings_overlay.battle_deck_check_changed.connect(_on_battle_deck_check_changed)
-	map_settings_overlay.animation_tooltips_changed.connect(_on_animation_tooltips_changed)
 	map_settings_overlay.battle_animation_speed_changed.connect(_on_battle_animation_speed_changed)
 	add_child(map_settings_overlay)
 
@@ -375,29 +383,13 @@ func _on_battle_animation_speed_changed(preset: String) -> void:
 	_save_settings()
 
 
-func _on_animation_tooltips_changed(enabled: bool) -> void:
-	animation_tooltips_enabled = enabled
-	if not enabled:
-		_hide_card_mechanic_preview()
-	_save_settings()
-
-
-func _open_title_settings() -> void:
-	_show_settings("title")
-
-
-func _show_settings(_return_screen: String) -> void:
-	_open_map_settings()
-
-
-func _close_settings() -> void:
-	if settings_return_screen == "title":
-		_show_title()
-	else:
-		_show_map()
 
 
 func _input(event: InputEvent) -> void:
+	if screen_name != "title" and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F5:
+		get_viewport().set_input_as_handled()
+		_reload_last_save()
+		return
 	_handle_touch_inspection_input(event)
 	if screen_name == "battleFlee":
 		get_viewport().set_input_as_handled()
@@ -423,7 +415,7 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		var focus_owner := get_viewport().gui_get_focus_owner()
 		var text_focused := focus_owner is LineEdit or focus_owner is TextEdit or focus_owner is OptionButton
-		if event.keycode == KEY_R and not text_focused and not is_instance_valid(player_name_setup_overlay):
+		if event.keycode == KEY_R and screen_name != "title" and not text_focused and not is_instance_valid(player_name_setup_overlay):
 			run_reset_hold.start("shortcut")
 			get_viewport().set_input_as_handled()
 			return
@@ -491,6 +483,26 @@ func _input(event: InputEvent) -> void:
 		return
 	if BattleFileChoiceInput.handle_input(event, self) or battle_keyboard_drag.handle_input(event, self):
 		get_viewport().set_input_as_handled()
+
+
+func _reload_last_save() -> void:
+	if not FileAccess.file_exists(run_save_path):
+		var dialog := AcceptDialog.new()
+		dialog.title = "저장점 불러오기"
+		dialog.dialog_text = "불러올 저장점이 없습니다."
+		dialog.confirmed.connect(dialog.queue_free)
+		dialog.canceled.connect(dialog.queue_free)
+		add_child(dialog)
+		dialog.popup_centered()
+		return
+	if get_viewport().gui_is_dragging():
+		get_viewport().gui_cancel_drag()
+	battle_draw_presentation.invalidate()
+	get_tree().set_meta("resume_after_f5", true)
+	var error := get_tree().reload_current_scene()
+	if error != OK:
+		get_tree().remove_meta("resume_after_f5")
+		push_error("마지막 저장점을 불러오지 못했습니다: %s" % error_string(error))
 
 
 func _handle_touch_inspection_input(event: InputEvent) -> void:
@@ -600,7 +612,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	if screen_name == "battle" and key_event.keycode == KEY_SPACE \
 		and not key_event.alt_pressed and not key_event.ctrl_pressed and not key_event.meta_pressed:
-		_sort_battle_hand_by_cost()
+		_sort_battle_hand()
 		get_viewport().set_input_as_handled()
 		return
 	if screen_name == "battle" and key_event.keycode == KEY_E:
@@ -630,8 +642,6 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if key_event.keycode == KEY_ESCAPE:
 		if screen_name == "map" and auto_travel_active:
 			_stop_auto_travel("자동 탐사를 멈췄습니다.")
-		elif screen_name == "settings":
-			_close_settings()
 		elif screen_name == "battle":
 			return
 		elif screen_name == "portalWarning":
@@ -690,6 +700,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	elif key_event.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_E, KEY_GREATER] \
 		or (key_event.keycode == KEY_PERIOD and key_event.shift_pressed):
+		if key_event.echo:
+			return
 		auto_travel_active = false
 		auto_travel_path.clear()
 		auto_travel_progress.clear()
@@ -697,13 +709,13 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
-func _sort_battle_hand_by_cost() -> void:
+func _sort_battle_hand() -> void:
 	if battle_turn_resolving or battle_draw_presentation.active:
 		return
 	selected_battle_hand_card_id = -1
 	var hand: Array = battle_state.get("hand", [])
 	if hand.size() >= 2:
-		battle_state["hand"] = BattleRules.sort_hand_by_cost(battle_state, hand)
+		battle_state["hand"] = BattleRules.sort_hand(battle_state, hand)
 	_show_battle()
 
 
@@ -713,14 +725,14 @@ func _process(delta: float) -> void:
 	battle_play_queue.tick(self)
 	_update_battle_flee_button()
 	if screen_name == "battle" and is_instance_valid(active_battle_flee_progress):
-		active_battle_flee_progress.anchor_right = battle_flee_hold.progress()
+		active_battle_flee_progress.ratio = battle_flee_hold.progress()
 		if battle_flee_hold.tick():
 			_flee_battle()
 			return
 	map_debug_controller.sync_toolbar(self)
 	card_info_tooltip.refresh_position()
 	if is_instance_valid(active_restart_progress):
-		active_restart_progress.anchor_right = run_reset_hold.progress()
+		active_restart_progress.ratio = run_reset_hold.progress()
 	if run_reset_hold.tick():
 		_clear_run_save()
 		_start_run()
@@ -1116,38 +1128,18 @@ func _web_weight_font(base_font: FontFile, weight_axis: int, weight: int) -> Fon
 
 
 func _show_title() -> void:
+	game_audio.music("title")
 	screen_name = "title"
 	_clear_screen()
-	var page := _new_page("RUINFALL", "탐험하고, 파일을 정리하고, 살아남으세요.")
-	var center := CenterContainer.new()
-	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	page.add_child(center)
-	var panel := _panel(Vector2(560, 340))
-	center.add_child(panel)
-	var body := VBoxContainer.new()
-	body.add_theme_constant_override("separation", 18)
-	body.alignment = BoxContainer.ALIGNMENT_CENTER
-	panel.add_child(body)
-	var title := _label("솔리테어 덱배틀", 34, COLOR_TEXT)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	body.add_child(title)
-	var description := _label("낯선 지형을 탐험하고 카드를 모으세요.\n전투에서는 파일을 정리해 유리한 수를 만드세요.", 18, COLOR_MUTED)
-	description.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	body.add_child(description)
-	var has_save := FileAccess.file_exists(run_save_path)
-	if has_save:
-		var continue_button := _button("이어하기", Callable(self, "_load_saved_run"), Vector2(240, 54))
-		continue_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		body.add_child(continue_button)
-	var start_button := _button("새 탐험" if has_save else "탐험 시작", Callable(self, "_start_run"), Vector2(240, 54))
-	start_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	body.add_child(start_button)
-	var settings_button := _button("설정", Callable(self, "_open_title_settings"), Vector2(160, 44))
-	settings_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	body.add_child(settings_button)
-	var footer := _label("새로운 지역을 탐험하고 더 강한 덱을 만들어 보세요.", 13, COLOR_MUTED)
-	footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	page.add_child(footer)
+	var title := TitleScreen.new()
+	add_child(title)
+	if FileAccess.file_exists(run_save_path):
+		title.menu_item("이어하기", _load_saved_run, true)
+		var restart := title.menu_item("새 탐험", Callable())
+		active_restart_progress = _hold_button_progress(restart, run_reset_hold)
+	else:
+		title.menu_item("탐험 시작", _start_run, true)
+	title.menu_item("설정", _open_map_settings)
 
 
 func _start_run() -> void:
@@ -1423,6 +1415,7 @@ func _wait_for_region_and_enter_portal(target_region: int) -> void:
 	run_state["region_battle_wins"] = 0
 	run_state["gate_vision_penalty"] = 0
 	screen_name = "map"
+	game_audio.effect("portal")
 	_finish_map_tile_interaction()
 
 
@@ -1607,6 +1600,13 @@ func _load_saved_run() -> void:
 	deck_editor_high_rarity_return_area_by_card_id.clear()
 	deck_editor_pending_removals.clear()
 	RunSave.normalize_loaded_run(run_state, Callable(self, "_random_player_name"))
+	if run_state.has("battle_retreat_position") or _is_live_map_enemy(run_state["position"]):
+		var retreat := _find_battle_retreat_tile()
+		if retreat.x >= 0:
+			run_state["position"] = retreat
+			MapRules.reveal_visible(run_state["map"], retreat, _player_vision_radius())
+	run_state.erase("encounter_position")
+	run_state.erase("battle_retreat_position")
 	_materialize_pending_floor_decks()
 	_materialize_pending_floor_cards()
 	var next_ungenerated := MapRules.next_ungenerated_region(run_state["map"])
@@ -1615,14 +1615,6 @@ func _load_saved_run() -> void:
 	map_camera_center = Vector2(run_state["position"]) + Vector2(0.5, 0.5)
 	battle_state = {}
 	_show_map()
-	var saved_encounter: Vector2i = run_state.get("encounter_position", run_state["position"])
-	if not _is_live_map_enemy(saved_encounter):
-		saved_encounter = run_state["position"]
-	if _is_live_map_enemy(saved_encounter):
-		if run_state.get("owned_decks", []).is_empty():
-			_start_battle_now(saved_encounter)
-		else:
-			_prompt_for_battle_deck(saved_encounter)
 
 
 func _highest_saved_card_id(saved: Dictionary) -> int:
@@ -1722,6 +1714,7 @@ func _refresh_map_after_turn() -> void:
 
 
 func _show_map() -> void:
+	game_audio.map_music(run_state)
 	if screen_name == "deck":
 		if get_viewport().gui_is_dragging():
 			get_viewport().gui_cancel_drag()
@@ -1793,6 +1786,7 @@ func _show_map() -> void:
 		map_visual_motion, pending_map_camera_duration_ms)
 	pending_map_camera_duration_ms = 0.0
 	map_view.tile_pressed.connect(_on_map_tile_pressed)
+	map_view.misfired.connect(game_audio.effect.bind("misfire"))
 	map_view.floor_items_pressed.connect(_quick_pick_up_floor_items)
 	map_view.camera_changed.connect(_on_map_camera_changed)
 	map_view.ping_clear_requested.connect(_clear_map_ping)
@@ -2108,7 +2102,6 @@ func _notification(what: int) -> void:
 		_clear_touch_tooltip()
 		card_info_tooltip.clear()
 		_hide_card_hover_preview()
-		_hide_card_mechanic_preview()
 	if what in [NOTIFICATION_WM_WINDOW_FOCUS_OUT, NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
 		_cancel_touch_inspection()
 		_inspection_touches.clear()
@@ -2217,6 +2210,15 @@ func _try_move(destination: Vector2i, confirm_gate: bool = false) -> void:
 			return
 		_begin_map_travel(route)
 		return
+	if MapRules.room_type_at(map_data, destination) == "mercury":
+		if auto_travel_step_in_progress or map_travel_step_in_progress:
+			return
+		run_state.player_hp = maxi(0, int(run_state.player_hp) - MapRules.MERCURY_DAMAGE)
+		if is_instance_valid(active_map_view):
+			active_map_view.flash_mercury_damage()
+		if run_state.player_hp == 0:
+			_show_defeat()
+			return
 	var enters_encounter := _is_live_map_enemy(destination)
 	if enters_encounter:
 		_save_run()
@@ -2242,10 +2244,6 @@ func _try_move(destination: Vector2i, confirm_gate: bool = false) -> void:
 	if enters_encounter:
 		run_state["battle_retreat_position"] = origin
 		_start_battle(destination)
-		return
-	if RegionExit.can_enter(map_data, destination):
-		_clear_map_travel()
-		_use_current_map_tile()
 		return
 	run_state["map_turn"] = int(run_state.get("map_turn", 0)) + 1
 	var enemy_collision := MapEnemies.move_toward_player(
@@ -2331,6 +2329,8 @@ func _use_current_map_tile() -> void:
 	auto_travel_active = false
 	auto_travel_path.clear()
 	_flush_auto_travel_save()
+	if MirrorRoom.try_pickup(self):
+		return
 	var current: Vector2i = run_state["position"]
 	var map_data: Dictionary = run_state["map"]
 	var room_type := MapRules.room_type_at(map_data, current)
@@ -2345,10 +2345,14 @@ func _use_current_map_tile() -> void:
 		_try_execute_nonmodal_terrain(current)
 		return
 	if room_type == "heal":
+		var altar: Dictionary = map_data.get("choice_altar_tiles", {}).get(current, {})
+		if not altar.is_empty():
+			DeckStorageService._consume_choice_group(self, altar.group_id)
 		run_state["player_hp"] = int(run_state["max_hp"])
 		map_data["room_types"][current] = "empty"
 	elif room_type == "wayfinder":
 		var targets := special_terrain_controller.use_wayfinder(self, current)
+		game_audio.effect("wayfinder")
 		_finish_map_tile_interaction()
 		if is_instance_valid(active_map_view):
 			active_map_view.play_wayfinder_reveal(current, targets)
@@ -2357,6 +2361,8 @@ func _use_current_map_tile() -> void:
 		var appearance: Dictionary = map_leap_altar_appearances.get(current, {})
 		var xom3_active := bool(appearance.get("on_screen", false)) and int(appearance.get("face", -1)) == 3
 		var leap_dest := special_terrain_controller.use_leap_of_faith(self, current, xom3_active)
+		if leap_dest.x >= 0:
+			game_audio.effect("leap")
 		_finish_map_tile_interaction()
 		if leap_dest.x < 0 and is_instance_valid(active_map_view):
 			active_map_view.show_misfire_question_popup()
@@ -2400,6 +2406,7 @@ func _use_current_map_tile() -> void:
 		run_state["gate_vision_penalty"] = 0
 	else:
 		return
+	game_audio.effect("heal" if room_type == "heal" else "portal")
 	_finish_map_tile_interaction()
 
 
@@ -2714,7 +2721,8 @@ func _prepare_map_encounter(enemy_position: Vector2i, encounter_rng: RandomNumbe
 	var encounter_index := int(run_state["map"].get("enemy_encounters", {}).get(enemy_position, 0))
 	var battle_seed := _deterministic_battle_seed(enemy_position, encounter_index)
 	encounter_rng.seed = battle_seed ^ 0x5f3759df
-	var encounter := EnemyCatalog.create_encounter(encounter_index, encounter_rng)
+	var region := MapRules.region_index_at(enemy_position)
+	var encounter := EnemyCatalog.create_encounter(encounter_index, encounter_rng, region)
 	var prepared := BattleSetup.prepare_encounter(encounter, int(run_state.get("gods_lament_charges", 0)),
 		int(run_state.get("gate_next_battle_enemy_strength", 0)))
 	prepared["battle_seed"] = battle_seed
@@ -3264,7 +3272,6 @@ func _show_battle_deck_check() -> void:
 		pending_battle_deck_id = str(selected_deck.get("id", ""))
 
 	var grouped_cards := _group_deck_editor_cards(selected_deck.get("cards", []))
-	grouped_cards.sort_custom(Callable(self, "_battle_deck_check_group_less"))
 
 	var viewport_size := get_viewport_rect().size
 	var panel_width := minf(780.0, viewport_size.x - 48.0)
@@ -3460,20 +3467,6 @@ func _step_battle_deck_preview(delta: int) -> void:
 	_select_battle_deck_preview(str(owned_decks[next_idx].get("id", "")))
 
 
-func _battle_deck_check_group_less(left: Dictionary, right: Dictionary) -> bool:
-	var left_card: Dictionary = left.get("card", {})
-	var right_card: Dictionary = right.get("card", {})
-	var left_rarity := int(DeckCardView.RARITY_RANK.get(str(left_card.get("rarity", "status")), 99))
-	var right_rarity := int(DeckCardView.RARITY_RANK.get(str(right_card.get("rarity", "status")), 99))
-	if left_rarity != right_rarity:
-		return left_rarity < right_rarity
-	var left_cost := int(CardStickers.card_energy_cost(left_card)) if left_card.has("cost") else -1
-	var right_cost := int(CardStickers.card_energy_cost(right_card)) if right_card.has("cost") else -1
-	if left_cost != right_cost:
-		return left_cost < right_cost
-	return DeckCardView.name_less(str(left_card.get("name", "")), str(right_card.get("name", "")))
-
-
 func _battle_deck_check_card_widget(card: Dictionary, count: int) -> Control:
 	var stack_layers := mini(5, maxi(0, count - 1))
 	var holder := Control.new()
@@ -3508,6 +3501,7 @@ func _confirm_battle_deck() -> void:
 func _show_battle(keep_draw_phase: bool = false) -> void:
 	if screen_name in ["battleFlee", "reward"]:
 		return
+	game_audio.music()
 	battle_draw_presentation.prepare_rebuild(self, keep_draw_phase)
 	screen_name = "battle"
 	battle_hand_card_widgets.clear()
@@ -3549,7 +3543,7 @@ func _show_battle(keep_draw_phase: bool = false) -> void:
 	flee_button.offset_bottom = flee_button.offset_top + flee_size.y
 	flee_button.focus_mode = Control.FOCUS_NONE
 	active_battle_flee_button = flee_button
-	active_battle_flee_progress = _hold_button_progress(flee_button, battle_flee_hold, map_hud_theme)
+	active_battle_flee_progress = _hold_button_progress(flee_button, battle_flee_hold)
 	_update_battle_flee_button()
 	if map_debug_controller.session.active:
 		var debug_kill_button := _button("적 즉시 처치", Callable(self, "_debug_kill_all_enemies"), Vector2(114, 34))
@@ -4242,6 +4236,7 @@ func _on_battle_card_dropped(payload: Dictionary, target_kind: String, target_in
 			return
 		var moving_card := _battle_hand_card(card_id)
 		var next_state := BattleRules.move_cards_to_file(battle_state, payload, target_index)
+		var placed := _is_plain_placement(battle_state, next_state)
 		var held_origin: Dictionary = payload.get("held_origin", {})
 		if source == "hand" and held_origin.has("pose") and not moving_card.is_empty() \
 				and BattleRules._hand_card_index(next_state.get("hand", []), card_id) < 0 \
@@ -4268,6 +4263,8 @@ func _on_battle_card_dropped(payload: Dictionary, target_kind: String, target_in
 					return
 			else:
 				battle_draw_presentation.active = false
+		if placed:
+			game_audio.effect("place")
 		battle_state = next_state
 	elif target_kind == "enemy" and source == "hand":
 		battle_play_queue.submit(self, card_id, target_index, payload.get("held_origin", {}))
@@ -4321,7 +4318,7 @@ func _card_widget(card: Dictionary, interactive: bool = true, sticker_tooltips: 
 	body.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	body.mouse_filter = Control.MOUSE_FILTER_PASS
 	panel.add_child(body)
-	var header_panel := PanelContainer.new()
+	var header_panel := CompactCardView.RoleMark.new(card, CompactCardView.RoleMark.FULL_WIDTH, 4.0)
 	header_panel.custom_minimum_size.y = 37
 	header_panel.anchor_left = 0.0
 	header_panel.anchor_top = 0.0
@@ -4333,29 +4330,16 @@ func _card_widget(card: Dictionary, interactive: bool = true, sticker_tooltips: 
 	header_panel.offset_bottom = 37.0
 	header_panel.mouse_filter = Control.MOUSE_FILTER_PASS
 	header_panel.add_theme_stylebox_override("panel", _card_header_style(card))
-	var header := HBoxContainer.new()
-	header.mouse_filter = Control.MOUSE_FILTER_PASS
-	var can_show_cost := card.has("cost") \
-		and CardUse.is_playable(card)
-	var header_text_color := Color("#ffe08a") if str(card.get("rarity", "")) == "rare" else Color.WHITE
-	if can_show_cost:
+	var cost: Label
+	if card.has("cost") and CardUse.is_playable(card):
 		var shown_cost = BattleRules.effective_card_cost(battle_state, card) \
 			if screen_name == "battle" and use_battle_context else CardStickers.card_energy_cost(card)
-		var cost := _label(str(shown_cost), 22, COLOR_TEXT)
+		cost = _label(str(shown_cost), 22, Color.WHITE)
 		cost.add_theme_font_override("font", battle_card_cost_font)
-		cost.add_theme_color_override("font_color", header_text_color)
-		cost.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		cost.mouse_filter = Control.MOUSE_FILTER_PASS
-		header.add_child(cost)
-	var name := _label(str(card.get("name", "카드")), CardTypefaces.NAME_SIZE, header_text_color)
-	name.add_theme_font_override("font", battle_card_name_font)
-	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	name.clip_text = true
-	name.mouse_filter = Control.MOUSE_FILTER_PASS
-	header.add_child(name)
-	header_panel.add_child(header)
+	var title := _label(str(card.get("name", "카드")), CardTypefaces.NAME_SIZE, Color.WHITE)
+	title.add_theme_font_override("font", battle_card_name_font)
+	header_panel.add_title(title, cost, panel.custom_minimum_size.x - 4.0, CardTypefaces.NAME_SIZE)
 	body.add_child(header_panel)
 	var description := RichTextLabel.new()
 	description.name = "BattleCardDescription"
@@ -4372,30 +4356,13 @@ func _card_widget(card: Dictionary, interactive: bool = true, sticker_tooltips: 
 	description.language = "ko"
 	description.add_theme_constant_override("line_separation", 3)
 	var marked_description := _card_description(card, use_battle_context)
-	description.text = CardDescriptionText.to_bbcode(marked_description)
+	description.text = CardDescriptionText.for_card(marked_description)
 	for font_key in ["normal_font_size", "bold_font_size", "italics_font_size", "bold_italics_font_size"]:
 		description.add_theme_font_size_override(font_key, CardTypefaces.BODY_SIZE)
 	description.set_meta("card_description_bbcode", description.text)
 	description.autowrap_mode = TextServer.AUTOWRAP_WORD
 	if keyword_tooltips:
 		TooltipBindings.bind_card(panel, card, marked_description)
-	if keyword_tooltips and animation_tooltips_enabled and CardMechanicPreview.supports(card):
-		var mechanic_timer := Timer.new()
-		mechanic_timer.one_shot = true
-		mechanic_timer.wait_time = 3.0
-		description.add_child(mechanic_timer)
-		mechanic_timer.timeout.connect(Callable(self, "_show_card_mechanic_preview").bind(card.duplicate(true), panel))
-		description.mouse_entered.connect(func() -> void:
-			if not animation_tooltips_enabled:
-				return
-			_hide_card_mechanic_preview()
-			mechanic_timer.start()
-		)
-		description.mouse_exited.connect(func() -> void:
-			mechanic_timer.stop()
-			if mechanic_tooltip_anchor == panel:
-				_hide_card_mechanic_preview()
-		)
 	description.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	description.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	description.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -4441,43 +4408,6 @@ func _card_widget(card: Dictionary, interactive: bool = true, sticker_tooltips: 
 	return panel
 
 
-func _mechanic_full_card_widget(card: Dictionary) -> Control:
-	return _card_widget(card, false, false, false, false)
-
-
-func _show_card_mechanic_preview(card: Dictionary, anchor: Control) -> void:
-	if not animation_tooltips_enabled or not is_instance_valid(anchor):
-		return
-	_hide_card_mechanic_preview()
-	var preview = CardMechanicPreview.new()
-	preview.configure(card, blue_tooltip_theme, Callable(self, "_mechanic_full_card_widget"))
-	var viewport_size := get_viewport_rect().size
-	var popup_size := Vector2(680, 680)
-	var scale_factor := minf(1.0, minf((viewport_size.x - 24.0) / popup_size.x,
-		(viewport_size.y - 24.0) / popup_size.y))
-	preview.scale = Vector2.ONE * maxf(0.55, scale_factor)
-	preview.pivot_offset = Vector2.ZERO
-	var visible_size: Vector2 = popup_size * preview.scale
-	var anchor_rect := anchor.get_global_rect()
-	var x := anchor_rect.position.x + anchor_rect.size.x + 12.0
-	if x + visible_size.x > viewport_size.x - 12.0:
-		x = anchor_rect.position.x - visible_size.x - 12.0
-	if x < 12.0:
-		x = maxf(12.0, (viewport_size.x - visible_size.x) * 0.5)
-	var y := clampf(anchor_rect.position.y, 12.0, maxf(12.0, viewport_size.y - visible_size.y - 12.0))
-	preview.position = Vector2(x, y)
-	add_child(preview)
-	mechanic_tooltip_overlay = preview
-	mechanic_tooltip_anchor = anchor
-
-
-func _hide_card_mechanic_preview() -> void:
-	if is_instance_valid(mechanic_tooltip_overlay):
-		mechanic_tooltip_overlay.queue_free()
-	mechanic_tooltip_overlay = null
-	mechanic_tooltip_anchor = null
-
-
 func _card_description(card: Dictionary, use_battle_context: bool = true) -> String:
 	return CardDescriptionFormatter.format_markup(card, battle_state, screen_name == "battle" and use_battle_context)
 
@@ -4515,6 +4445,7 @@ func _execute_card_play(card_id: int, held_origin: Dictionary = {}) -> void:
 				break
 	if not played_card.is_empty() and (BattleRules._hand_card_index(next_state.get("hand", []), card_id) < 0 \
 			or int(next_state.get("pending_play_card_id", -1)) == card_id):
+		game_audio.play_card(played_card)
 		var destination := active_battle_play_area.get_global_rect() if is_instance_valid(active_battle_play_area) else get_viewport_rect()
 		if CardUse.requires_target(played_card):
 			var enemy_target: Control = battle_enemy_widgets.get(int(battle_state.get("target_enemy_index", 0)))
@@ -4665,7 +4596,7 @@ func _update_battle_drag_card_damage_preview(card_id: int, enemy_index: int) -> 
 		preview_text = BattleCardPreview.describe(card, _card_description(card, false), battle_state, enemy_index)
 	else:
 		preview_text = _card_description(card, true)
-	description.text = CardDescriptionText.to_bbcode(preview_text)
+	description.text = CardDescriptionText.for_card(preview_text)
 	description.set_meta("card_description_bbcode", description.text)
 
 
@@ -4691,6 +4622,8 @@ func _discard_for_pending_play(card_id: int) -> void:
 	var origins := battle_draw_presentation.capture_origins(self)
 	var play_view: Dictionary = {}
 	var resolved := BattleRules.discard_hand_card_for_pending_play(battle_state, card_id, play_view)
+	if BattleRules._hand_card_index(battle_state.hand, card_id) >= 0 and BattleRules._hand_card_index(resolved.hand, card_id) < 0:
+		game_audio.effect("discard")
 	var next_state := battle_card_presentation.prepare_action(self, battle_state, resolved, play_view)
 	selected_source = {}
 	selected_battle_hand_card_id = -1
@@ -4722,12 +4655,19 @@ func _on_pile_pressed(pile_index: int) -> void:
 			battle_state["message"] = "카드를 옮길 목적지 파일을 선택하세요. 무료 솔리테어 행동입니다." if star_cost == 0 else "카드를 옮길 목적지 파일을 선택하세요. ★ %d개를 사용합니다." % star_cost
 			_show_battle()
 		return
+	var before_move := battle_state
 	if selected_source["type"] == "hand":
 		battle_state = BattleRules.move_hand_card_to_file(battle_state, int(selected_source["card_id"]), pile_index)
 	else:
 		battle_state = BattleRules.move_top_between_files(battle_state, int(selected_source["pile_index"]), pile_index)
+	if _is_plain_placement(before_move, battle_state):
+		game_audio.effect("place")
 	selected_source = {}
 	_show_battle()
+
+
+func _is_plain_placement(before: Dictionary, after: Dictionary) -> bool:
+	return before.get("forge_count", 0) == after.get("forge_count", 0) and before.piles != after.piles
 
 
 func _end_turn() -> void:
@@ -4934,6 +4874,8 @@ func _inventory_space_available() -> int:
 
 
 func _quick_pick_up_floor_items() -> void:
+	if MirrorRoom.try_pickup(self):
+		return
 	DeckStorageService.quick_pick_up_floor_items(self)
 
 
@@ -5082,15 +5024,7 @@ func _show_card_hover_preview(source: Control, card: Dictionary, show_keywords :
 	_hide_card_hover_preview()
 	if get_viewport().gui_is_dragging() or not is_instance_valid(source) or card.is_empty():
 		return
-	var preview := _card_widget(card, false, false, false, false)
-	preview.custom_minimum_size = Vector2(149.6, 210.1)
-	preview.size = Vector2(149.6, 210.1)
-	var frame := CardHoverPreview.create(preview)
-	add_child(frame)
-	var source_rect := source.get_global_rect()
-	var viewport_size := get_viewport_rect().size
-	frame.global_position = CardHoverPreview.position_for(source_rect, viewport_size)
-	active_card_hover_preview = frame
+	_open_card_hover_frame(source.get_global_rect(), card)
 	if show_keywords:
 		if touch:
 			_present_info_tooltip("keyword", card, source, true)
@@ -5102,13 +5036,16 @@ func _show_map_card_hover_preview(anchor_rect: Rect2, card: Dictionary) -> void:
 	_hide_card_hover_preview()
 	if screen_name != "map" or get_viewport().gui_is_dragging() or card.is_empty() or not is_instance_valid(active_map_view):
 		return
+	_open_card_hover_frame(anchor_rect, card)
+
+
+func _open_card_hover_frame(anchor_rect: Rect2, card: Dictionary) -> void:
 	var preview := _card_widget(card, false, false, false, false)
-	preview.custom_minimum_size = Vector2(149.6, 210.1)
-	preview.size = Vector2(149.6, 210.1)
 	var frame := CardHoverPreview.create(preview)
 	add_child(frame)
 	var viewport_size := get_viewport_rect().size
-	frame.global_position = CardHoverPreview.position_for(anchor_rect, viewport_size)
+	var place_left := anchor_rect.end.x + 18.0 + CardHoverPreview.FRAME_SIZE.x > viewport_size.x - 12.0
+	frame.global_position = CardHoverPreview.position_for(anchor_rect, viewport_size, "left" if place_left else "right")
 	active_card_hover_preview = frame
 
 
@@ -5137,11 +5074,12 @@ func _try_execute_nonmodal_terrain(terrain_pos: Vector2i) -> void:
 			else:
 				active_map_view.show_misfire_question_popup()
 		return
+	var destruction: Dictionary = res.get("destruction", {})
+	game_audio.effect("transmute" if destruction.is_empty() else "lightning")
 	_hide_card_hover_preview()
 	_save_run()
 	_refresh_map_after_turn()
 	if is_instance_valid(active_map_view):
-		var destruction: Dictionary = res.get("destruction", {})
 		if destruction.is_empty():
 			active_map_view.trigger_nonmodal_flash(res.get("affected_positions", [terrain_pos]))
 		else:
@@ -5167,7 +5105,6 @@ func _present_info_tooltip(kind: String, payload: Variant, anchor: Control, touc
 	var placement_anchor := anchor
 	if kind == "sticker":
 		_hide_card_hover_preview()
-		_hide_card_mechanic_preview()
 	elif kind == "keyword":
 		if payload is Dictionary and not payload.has("tooltip_display_description"):
 			payload = payload.duplicate(true)
@@ -5200,14 +5137,22 @@ func _set_child_controls_mouse_ignored(parent: Control) -> void:
 
 
 func _show_defeat() -> void:
+	game_audio.music()
 	screen_name = "defeat"
 	_clear_run_save()
 	_clear_screen()
-	var page := _new_page("탐험 실패", "체력이 0이 되었습니다.")
-	var center := CenterContainer.new()
-	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	page.add_child(center)
-	center.add_child(_button("다시 시작", Callable(self, "_start_run"), Vector2(220, 48)))
+	var screen := TitleScreen.new()
+	screen.defeat = true
+	add_child(screen)
+	var retry := _button("다시 시작", _start_run, Vector2(190, 48))
+	retry.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	retry.add_theme_font_override("font", TitleScreen.TYPEFACE)
+	retry.add_theme_font_size_override("font_size", 19)
+	retry.add_theme_stylebox_override("normal", _button_style(Color("#201b1b"), Color("#80554e")))
+	retry.add_theme_stylebox_override("hover", _button_style(Color("#342321"), Color("#e39883")))
+	retry.add_theme_stylebox_override("pressed", _button_style(Color("#170f10"), Color("#e39883")))
+	retry.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	screen.menu.add_child(retry)
 
 
 func _new_page(title_text: String, subtitle_text: String) -> VBoxContainer:
@@ -5264,7 +5209,7 @@ func _battle_player_identity() -> VBoxContainer:
 	avatar_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	avatar_tex.custom_minimum_size = Vector2(96, 96)
 	avatar_tex.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	avatar_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	avatar_tex.mouse_filter = Control.MOUSE_FILTER_PASS
 	row.add_child(avatar_tex)
 	var details := VBoxContainer.new()
 	details.custom_minimum_size.x = 190
@@ -5601,33 +5546,12 @@ func _map_restart_button() -> Button:
 	var button := _button("다시하기", Callable(), MapHudStyle.button_size(tid, "restart"))
 	MapHudStyle.style_action_button(button, tid, "restart", map_control_font)
 	button.focus_mode = Control.FOCUS_ALL
-	active_restart_progress = _hold_button_progress(button, run_reset_hold, tid)
+	active_restart_progress = _hold_button_progress(button, run_reset_hold)
 	return button
 
 
-func _hold_button_progress(button: Button, hold: RunResetHoldScript, theme_id: String) -> ColorRect:
-	var ins := MapHudStyle.restart_progress_insets(theme_id)
-	var progress_clip := Control.new()
-	progress_clip.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	progress_clip.offset_left = ins.x
-	progress_clip.offset_top = ins.y
-	progress_clip.offset_right = -ins.z
-	progress_clip.offset_bottom = -ins.w
-	progress_clip.clip_contents = true
-	progress_clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	button.add_child(progress_clip)
-	var progress := ColorRect.new()
-	progress.color = Color(248.0 / 255.0, 196.0 / 255.0, 129.0 / 255.0, 0.38)
-	progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	progress.anchor_left = 0.0
-	progress.anchor_right = 0.0
-	progress.anchor_top = 0.0
-	progress.anchor_bottom = 1.0
-	progress.offset_left = 0.0
-	progress.offset_top = 0.0
-	progress.offset_right = 0.0
-	progress.offset_bottom = 0.0
-	progress_clip.add_child(progress)
+func _hold_button_progress(button: Button, hold: RunResetHoldScript) -> MapHudStyle.HoldProgress:
+	var progress := MapHudStyle.HoldProgress.new(button)
 	button.gui_input.connect(func(event: InputEvent) -> void:
 		if button.disabled:
 			return
@@ -5729,8 +5653,9 @@ func _tile_style(background: Color, outline: Color) -> StyleBoxFlat:
 func _card_style(card: Dictionary, highlighted := false) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
 	style.bg_color = COLOR_CARD
-	style.border_color = Color("#d5a928") if str(card.get("rarity", "")) == "rare" else Color("#111111")
-	var border_width := 2 if str(card.get("rarity", "")) == "rare" else 1
+	var high_rarity: bool = card.get("rarity", "") in ["rare", "legendary"]
+	style.border_color = CompactCardView.rarity_frame_color(card) if high_rarity else Color("#111111")
+	var border_width := 2 if high_rarity else 1
 	if highlighted:
 		style.border_color = COLOR_GOLD
 		border_width = 4
@@ -5747,30 +5672,16 @@ func _card_style(card: Dictionary, highlighted := false) -> StyleBoxFlat:
 
 func _card_header_style(card: Dictionary) -> StyleBoxFlat:
 	var rarity := str(card.get("rarity", "starter"))
-	var header_color := Color("#756a60")
-	match rarity:
-		"starter", "basic":
-			header_color = Color("#555b60")
-		"status":
-			header_color = CompactCardView.rarity_band_color(rarity, CompactCardView.is_native_token(card))
-		"special":
-			header_color = Color("#3472a2")
-		"rare":
-			header_color = Color("#7138a6")
-		"permanent":
-			header_color = Color("#823b2e")
-		"legendary":
-			header_color = Color("#a87924")
 	var style := StyleBoxFlat.new()
-	style.bg_color = header_color
+	style.bg_color = CompactCardView.rarity_band_color(rarity, CompactCardView.is_native_token(card))
 	style.set_border_width_all(0)
 	style.corner_radius_top_left = 4
 	style.corner_radius_top_right = 4
 	style.corner_radius_bottom_left = 0
 	style.corner_radius_bottom_right = 0
-	style.content_margin_left = 7
+	style.content_margin_left = 0
 	style.content_margin_top = 3
-	style.content_margin_right = 7
+	style.content_margin_right = 0
 	style.content_margin_bottom = 3
 	return style
 
@@ -5805,7 +5716,6 @@ func _clear_screen() -> void:
 	_hide_gate_hover_tooltip()
 	map_encounter_generation += 1
 	_hide_card_hover_preview()
-	_hide_card_mechanic_preview()
 	active_map_view = null
 	_map_hud.clear()
 	active_map_surface = null

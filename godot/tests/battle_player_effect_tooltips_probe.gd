@@ -37,6 +37,10 @@ func _run() -> void:
 	game._show_battle()
 	for frame in 8:
 		await process_frame
+	var shields := game.active_battle_defense_strip
+	assert(shields.get_child_count() == 2)
+	assert(shields.get_child(0).shield_color == Color("#246da5"))
+	assert(shields.get_child(1).shield_color == Color("#7851a6"))
 	var portrait := game.find_child("PlayerPortrait", true, false) as Control
 	assert(portrait.get_meta(Bindings.KIND_META) == "effects")
 	var motion := InputEventMouseMotion.new()
@@ -53,7 +57,7 @@ func _run() -> void:
 		titles.append(section.title)
 		debuffs += int(section.kind == "debuff")
 		editions += int(section.kind == "edition")
-	assert(debuffs == 5 and editions == 3)
+	assert(debuffs == 5 and editions == 2)
 	for title in ["약화 2", "취약 3", "힘 4", "강인함 5", "방어 12", "마법 저항 2", "턴 종료 시 감소", "예지", "철의 노래", "광행시간"]:
 		assert(titles.has(title), "Missing effect: " + title)
 	var view: Control = game.card_info_tooltip._get_ref(game.card_info_tooltip._view_ref)

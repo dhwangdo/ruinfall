@@ -44,9 +44,10 @@ func _check_battle() -> void:
 	var stance: Dictionary = Catalog.RARE_CARDS.filter(func(card): return card.effect == "sturdy_stance")[0]
 	assert(Formatter.format(stance).contains("방어도를 15까지 보존합니다."))
 	assert(Keywords.tooltip_sections(stance).all(func(section): return section.title != "보존"))
-	var bookmarked := Stickers.with_card_stickers(legal, ["bookmark"])
+	var bookmarked := legal.duplicate(true)
+	bookmarked.stickers = ["bookmark"]
 	assert(Formatter.format_markup(bookmarked) == Formatter.format_markup(legal))
-	assert(Keywords.tooltip_sections(bookmarked).any(func(section): return section.title == "책갈피 스티커"))
+	assert(Keywords.tooltip_sections(bookmarked).all(func(section): return section.kind != "sticker"))
 	assert(Keywords.tooltip_sections(bookmarked).all(func(section): return section.title != "보존"))
 	for pool in [Catalog.BASIC_CARDS, Catalog.SPECIAL_CARDS, Catalog.RARE_CARDS,
 			Catalog.LEGENDARY_CARDS, Catalog.PERMANENT_CARDS]:
@@ -64,7 +65,7 @@ func _check_battle() -> void:
 	Save._update_saved_cards({"deck": [old_solar]})
 	assert(old_solar.value == 16 and Battle.CardUse.requires_target(old_solar) and Battle.CardUse.is_attack(old_solar))
 	assert(Formatter.format(old_solar) == Formatter.format(solar))
-	assert(old_solar.permanent_origin_id == 190 and Stickers.has_sticker(old_solar, "hook"))
+	assert(old_solar.permanent_origin_id == 190 and old_solar.stickers == ["hook"] and not Stickers.has_sticker(old_solar, "hook"))
 	var single := _battle()
 	single.hand = [solar]
 	assert(Preview.describe(solar, solar.description, single, 0).contains("피해를 0 줍니다."))
@@ -130,11 +131,11 @@ func _check_battle() -> void:
 	var manually_stickered := _card("large_prism", 195)
 	manually_stickered["stickers"] = ["comet"]
 	Save._update_saved_cards({"deck": [old_star_chart, manually_stickered]})
-	assert(not old_star_chart.has("comet") and Stickers.card_sticker_ids(old_star_chart) == ["moonstone"])
+	assert(not old_star_chart.has("comet") and old_star_chart.stickers == ["moonstone"])
 	assert(old_star_chart.effect == "meteor" and old_star_chart.value == 9 and old_star_chart.kind == "strike")
 	assert(old_star_chart.meteor_star_gain == 2)
 	assert(old_star_chart.permanent_origin_id == 194 and old_star_chart.description.ends_with("{permanent}영구 소멸."))
-	assert(Stickers.has_sticker(manually_stickered, "comet"))
+	assert(manually_stickered.stickers == ["comet"] and not Stickers.has_sticker(manually_stickered, "comet"))
 
 
 func _check_new_permanent_effects() -> void:
@@ -266,6 +267,9 @@ func _check_floor() -> void:
 		var spawns := []
 		for spawn in map.floor_card_spawns:
 			var tier := int(spawn.get("permanent_tier", 0))
+			if spawn.get("altar_tier") == "lake" and tier > 0:
+				assert(tier == 3)
+				continue
 			if tier > 0:
 				tiers.append(tier)
 				spawns.append(spawn)

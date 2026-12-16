@@ -86,7 +86,7 @@ func configure(deck_name: String, editions: Array, card_count: int, capacity: in
 	editions_row.add_theme_constant_override("v_separation", 1)
 	editions_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	editions_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sorted_editions: Array = editions.duplicate()
+	var sorted_editions := DeckEditions.active_ids(editions)
 	sorted_editions.sort_custom(func(left: Variant, right: Variant) -> bool:
 		return int(DeckEditions.SCORES.get(str(left), 0)) > int(DeckEditions.SCORES.get(str(right), 0))
 	)

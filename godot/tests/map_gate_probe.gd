@@ -46,8 +46,8 @@ func _initialize() -> void:
 					region_enemies += 1
 			total_gates += gates_in_region.size()
 			total_enemies += region_enemies
-			var min_gates := 4 if region < 3 else 1
-			var max_gates := 6 if region < 3 else 2
+			var min_gates := 4
+			var max_gates := 6
 			assert(gates_in_region.size() >= min_gates and gates_in_region.size() <= max_gates,
 				"Expected %d–%d gates in region %d seed %d, got %d" % [min_gates, max_gates, region, seed_val, gates_in_region.size()])
 
@@ -100,13 +100,11 @@ func _initialize() -> void:
 	assert(bool(GateRules.evaluate_option(run_state, {"category": "proof", "kind": "proof_low_hp", "threshold": 10})["ok"]))
 	assert(GateRules.apply_option(run_state, {"category": "proof", "kind": "proof_low_hp", "threshold": 10}))
 	assert(int(run_state["player_hp"]) == 10)
-	# Specific sticker checks inventory ONLY (deck has moonstone id=2, inv has moonstone id=51).
+	# Legacy sticker costs must not consume inventory cards while stickers are disabled.
 	var opt_moon := {"category": "inventory_card", "kind": "inv_specific_sticker_card", "sticker_id": "moonstone", "count": 1}
-	var moon_matches := GateRules.matching_inventory_cards(run_state, opt_moon)
-	assert(moon_matches.size() == 1 and int(moon_matches[0]["id"]) == 51)
-	assert(not GateRules.apply_option(run_state, opt_moon, 2), "Must reject deck card id")
-	assert(GateRules.apply_option(run_state, opt_moon, 51))
-	assert((run_state["inventory_cards"] as Array).size() == 1)
+	assert(GateRules.matching_inventory_cards(run_state, opt_moon).is_empty())
+	assert(not GateRules.apply_option(run_state, opt_moon, 51))
+	assert(run_state.inventory_cards.size() == 2)
 	# Debt stacking & enemy strength.
 	assert(GateRules.apply_option(run_state, {"category": "debt", "kind": "debt_enemy_strength", "amount": 3}))
 	assert(GateRules.apply_option(run_state, {"category": "debt", "kind": "debt_enemy_strength", "amount": 4}))

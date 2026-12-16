@@ -30,6 +30,7 @@ func on_view_built(game) -> void:
 	var forge_count := int(battle_state.get("forge_count", 0))
 	var cards := _cards_from_current_zones(game, battle_state)
 	if _has_snapshot and forge_count > _previous_forge_count:
+		game.game_audio.effect("forge")
 		for card_id in ForgeBurstScript.newly_forged_ids(_previous_cards, cards):
 			_pending_events.append({"event_id": _next_event_id, "card_id": card_id})
 			_next_event_id += 1

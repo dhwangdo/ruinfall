@@ -5,6 +5,7 @@ const PlainCards = preload("res://tests/fixtures/plain_battle_cards.gd")
 class Game extends "res://scripts/main.gd":
 	func _ready() -> void:
 		_install_theme()
+		game_audio.setup(self)
 		set_process(false)
 
 func _init() -> void:
@@ -40,6 +41,10 @@ func run() -> void:
 		if card.get("effect") == "slime":
 			token_id = int(card["id"])
 	assert(token_id >= 0, "generated card must not use sentinel IDs")
+	# A simple click latches a targeted card. Make key 1 deterministic across shuffles.
+	var strike: Dictionary = PlainCards.CARDS[0].duplicate(true)
+	strike.id = 303
+	game.battle_state.hand.push_front(strike)
 	game._show_battle()
 	await process_frame
 	await process_frame
@@ -53,7 +58,12 @@ func run() -> void:
 	assert(fan.hovered_card == null, "other cards must not hover during hold")
 	var selected: int = game.battle_keyboard_drag.card_id
 	key(game, false)
-	assert(not root.gui_is_dragging(), "key release must cancel")
+	assert(game.battle_keyboard_drag.grace_release_pending, "quick key release must allow the click grace period")
+	# Sample the start of the return tween even when the first frame took a long time.
+	var deadline := Time.get_ticks_msec() + game.BattleKeyboardDrag.KEY_CLICK_GRACE_MS + 250
+	while root.gui_is_dragging() and Time.get_ticks_msec() < deadline:
+		await process_frame
+	assert(not root.gui_is_dragging(), "key release must cancel after click grace")
 	assert(game.battle_keyboard_drag.returning.has(selected), "return flight missing")
 	await create_timer(0.3).timeout
 	assert(game.battle_hand_card_widgets[selected].modulate.a == 1.0, "hand opacity not restored")
@@ -67,6 +77,7 @@ func run() -> void:
 	assert(not root.gui_is_dragging(), "right click must cancel")
 	await create_timer(0.3).timeout
 	game.battle_state["piles"][0] = []
+	assert(not game.game_audio._sounds.has("place"))
 	game._show_battle()
 	await process_frame
 	await process_frame
@@ -77,12 +88,12 @@ func run() -> void:
 	var motion := InputEventMouseMotion.new()
 	motion.position = destination
 	root.push_input(motion, true)
-	await process_frame
-	await process_frame
+	await create_timer(preload("res://scripts/battle_drop_button.gd").HAND_FILE_DROP_LOCK_SEC + 0.1).timeout
 	mouse(game, MOUSE_BUTTON_LEFT, true, destination)
 	assert(not root.gui_is_dragging(), "click on file must finish held drag")
 	await create_timer(0.4).timeout
 	assert(game.battle_state["piles"][0].back()["id"] == selected, "click drop missed file")
+	assert(game.game_audio._sounds.has("place"))
 	key(game, false)
 	mouse(game, MOUSE_BUTTON_LEFT, false, destination)
 	await process_frame

@@ -4,7 +4,6 @@ const Rules = preload("res://scripts/map_rules.gd")
 const Exit = preload("res://scripts/region_exit_rules.gd")
 const Save = preload("res://scripts/run_save.gd")
 const Catalog = preload("res://scripts/card_catalog.gd")
-const Stickers = preload("res://scripts/stickers.gd")
 const MapView = preload("res://scripts/map_view.gd")
 const Travel = preload("res://scripts/map_travel.gd")
 const Appearance = preload("res://scripts/map_tile_appearance.gd")
@@ -126,18 +125,17 @@ func _check_milestones() -> void:
 	for index in range(3):
 		_win(game, enemies[index])
 		assert(Exit.lit_grooves(map, 1) == index + 1)
-	assert(game.run_state.floor_cards.size() == 1 and game.run_state.floor_cards[0].card.rarity == "rare")
-	assert(Vector2i(game.run_state.floor_cards[0].x, game.run_state.floor_cards[0].y) == EXIT_TILE + Vector2i.UP)
+	assert(game.run_state.floor_cards.is_empty() and game.run_state.next_card_id == 2)
 	assert(Exit.can_enter(_restore(game.checkpoint).map, EXIT_TILE))
 	var save_path := "user://region-exit-probe-%d.save" % Time.get_ticks_usec()
 	assert(Save.write_run_save(save_path, game.checkpoint))
 	var saved := Save.read_saved_run(save_path)
 	DirAccess.remove_absolute(save_path)
-	assert(saved.ok and Exit.can_enter(saved.state.map, EXIT_TILE) and saved.state.floor_cards.size() == 1)
+	assert(saved.ok and Exit.can_enter(saved.state.map, EXIT_TILE) and saved.state.floor_cards.is_empty())
 	Rules.reveal_visible(map, EXIT_TILE)
 	var route := Travel.find_enemy_avoiding_route(map, EXIT_TILE + Vector2i.UP, EXIT_TILE + Vector2i.DOWN, [])
-	assert(not route.is_empty() and not route.has(EXIT_TILE))
-	assert(not Travel.is_safe_known_tile(map, EXIT_TILE, EXIT_TILE + Vector2i.UP, [], {}))
+	assert(not route.is_empty())
+	assert(Travel.is_safe_known_tile(map, EXIT_TILE, EXIT_TILE + Vector2i.UP, [], {}))
 	game._prompt_for_battle_deck(enemies[3])
 	assert(Exit.can_enter(map, EXIT_TILE), "Deck selection does not start a battle")
 	_start(game, enemies[3])
@@ -155,57 +153,45 @@ func _check_milestones() -> void:
 		_win(game, enemies[index])
 		var wins := index + 1
 		assert(Exit.lit_grooves(map, 1) == (3 if wins % 3 == 0 else wins % 3))
-		if wins % 3 == 0:
-			var latest: Dictionary = game.run_state.floor_cards[0]
-			assert(latest.region_exit_milestone == wins and Vector2i(latest.x, latest.y) == EXIT_TILE + Vector2i.UP)
-	assert(game.run_state.floor_cards.size() == 4)
-	var reward_tile := EXIT_TILE + Vector2i.UP
-	var reward_ids: Array = []
-	for drop in game.run_state.floor_cards:
-		assert(Vector2i(drop.x, drop.y) == reward_tile and not drop.has("choice_group"))
-		assert(drop.card.rarity == "rare")
-		assert(Stickers.card_sticker_ids(drop.card).size() == int(drop.region_exit_milestone >= 9))
-		reward_ids.append(drop.card.id)
+		assert(game.run_state.floor_cards.is_empty() and game.run_state.next_card_id == 2)
 	game.run_state = _restore(game.checkpoint)
 	map = game.run_state.map
-	assert(game.run_state.floor_cards.size() == 4)
-	game.run_state.position = reward_tile
-	game._on_map_tile_pressed(reward_tile)
-	assert(game.run_state.inventory_cards.map(func(card): return card.id) == reward_ids)
 	assert(game.run_state.floor_cards.is_empty())
-	game.run_state = _restore(game.checkpoint)
-	map = game.run_state.map
-	assert(not map.consumed_choice_altars.has(Rules.region_exit_reward_group(1)))
 	for index in range(12, 14):
 		_start(game, enemies[index])
 		_win(game, enemies[index])
 		assert(game.run_state.floor_cards.is_empty())
 		assert(Exit.lit_grooves(map, 1) == (1 if index == 12 else 3))
 	assert(game.run_state.region_battle_wins == 14 and Exit.can_enter(map, EXIT_TILE))
-	game.run_state.position = EXIT_TILE + Vector2i.UP
+	game.run_state.position = EXIT_TILE + 2 * Vector2i.UP
+	game._on_map_tile_pressed(EXIT_TILE)
+	assert(game.map_travel_active)
+	for step in 3:
+		if game.map_travel_active:
+			game._process_map_travel(0.1)
+	assert(game.run_state.position == EXIT_TILE and game.run_state.region_battle_wins == 14)
+	game._try_move(EXIT_TILE + Vector2i.UP)
 	game._try_move(EXIT_TILE)
+	assert(game.run_state.position == EXIT_TILE and Exit.can_enter(map, EXIT_TILE))
+	# A card on the portal must not intercept a click on the bare tile.
+	game.run_state.floor_cards.append({"x": EXIT_TILE.x, "y": EXIT_TILE.y, "card": game.run_state.deck[0]})
+	var exit_view := MapView.new()
+	game.add_child(exit_view)
+	exit_view.size = Vector2(640, 480)
+	exit_view.configure(map, EXIT_TILE, [], Vector2(EXIT_TILE) + Vector2(0.5, 0.5), 72.0, game.run_state.floor_cards)
+	exit_view.tile_pressed.connect(game._on_map_tile_pressed)
+	exit_view.floor_items_pressed.connect(game._quick_pick_up_floor_items)
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.position = exit_view._cell_rect(EXIT_TILE).get_center()
+	for pressed in [true, false]:
+		click.pressed = pressed
+		exit_view._gui_input(click)
+	assert(game.run_state.floor_cards.size() == 1)
 	assert(game.run_state.position == map.safe_area_entries[1] and game.run_state.region_battle_wins == 0)
 	game.free()
 
 
-func _check_independent_rewards() -> void:
-	var game := _create_game(10)
-	var state := game.run_state
-	var map: Dictionary = state.map
-	var reward_tile := EXIT_TILE + Vector2i.UP
-	var old_group := Rules.region_exit_reward_group(1)
-	state.region_battle_wins = 3
-	Exit.on_victory(state, map.enemy_positions[0])
-	state.position = reward_tile
-	game._on_map_tile_pressed(reward_tile)
-	assert(state.inventory_cards.size() == 1 and state.floor_cards.is_empty())
-	state.region_battle_wins = 6
-	map.consumed_choice_altars[old_group] = true
-	Exit.on_victory(state, map.enemy_positions[0])
-	assert(state.floor_cards.size() == 1 and state.floor_cards[0].region_exit_milestone == 6)
-	game._on_map_tile_pressed(reward_tile)
-	assert(state.inventory_cards.size() == 2 and state.floor_cards.is_empty())
-	game.free()
 
 
 func _check_saved_reward_pages() -> void:
@@ -218,9 +204,8 @@ func _check_saved_reward_pages() -> void:
 	var old_cycle := EXIT_TILE + Vector2i(2, 0)
 	map.room_types[old_cycle] = "regionRewardCycle"
 	map["region_exit_reward_pages"] = {1: 1}
-	for wins in [3, 6]:
-		state.region_battle_wins = wins
-		Exit.on_victory(state, map.enemy_positions[0])
+	for wins in [6, 3]:
+		state.floor_cards.append({"region_exit_milestone": wins, "card": {"id": wins}})
 	for drop in state.floor_cards:
 		drop["choice_group"] = old_group
 		var tile := Vector2i(-1, -1) if drop.region_exit_milestone == 3 else side_tile
@@ -253,8 +238,7 @@ func _check_legacy() -> void:
 	var group := Rules.region_exit_reward_group(1)
 	state.floor_cards.append({"x": 106, "y": ROOM.position.y + 1, "choice_group": group, "card": {"id": 50}})
 	var restored := _restore(state)
-	assert(restored.floor_cards.size() == 1 and restored.floor_cards[0].region_exit_milestone == 3)
-	assert(Exit.can_enter(restored.map, EXIT_TILE) and restored.floor_cards[0].card.id > 50)
+	assert(restored.floor_cards.is_empty() and Exit.can_enter(restored.map, EXIT_TILE))
 	assert(restored.position == entrance and not restored.map.walkable.has(entrance + Vector2i.RIGHT))
 	assert(restored.floor_consumable_drops[0].x == entrance.x and restored.floor_consumable_drops[0].y == entrance.y)
 	assert(not restored.map.enemy_positions.has(entrance) and not restored.map.enemy_encounters.has(entrance))
@@ -302,7 +286,6 @@ func _run() -> void:
 	_check_portal_art()
 	_check_retired_bosses()
 	await _check_milestones()
-	_check_independent_rewards()
 	_check_saved_reward_pages()
 	_check_legacy()
 	var game := _create_game(5)
@@ -311,7 +294,7 @@ func _run() -> void:
 		Exit.on_battle_started(map, enemy)
 		_win(game, enemy)
 	assert(game.run_state.region_battle_wins == 5 and Exit.can_enter(map, EXIT_TILE))
-	assert(game.run_state.floor_cards.size() == 1 and game.run_state.floor_cards[0].region_exit_milestone == 3)
+	assert(game.run_state.floor_cards.is_empty())
 	game.free()
-	print("PASS: portal milestones, three progress tiles, independent rewards, save restore, retreat, and last encounter safety")
+	print("PASS: portal milestones without rewards, save restore, retreat and last encounter safety")
 	quit()

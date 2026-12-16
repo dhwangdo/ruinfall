@@ -2,6 +2,7 @@ extends Control
 class_name PortMapView
 
 const MapRules = preload("res://scripts/map_rules.gd")
+const MirrorRoom = preload("res://scripts/mirror_room.gd")
 const RunEconomy = preload("res://scripts/run_economy.gd")
 const MapGateRules = preload("res://scripts/map_gate_rules.gd")
 const NonmodalRules = preload("res://scripts/nonmodal_terrain_rules.gd")
@@ -68,6 +69,7 @@ const WALL_DIRS_8: Array[Vector2i] = [
 
 signal tile_pressed(position: Vector2i)
 signal floor_items_pressed
+signal misfired
 signal camera_changed(center: Vector2, zoom: float)
 signal ping_clear_requested
 signal deck_preview_requested(position: Vector2i, anchor_global_rect: Rect2)
@@ -127,7 +129,6 @@ var _cursor_local_pos := Vector2(-1.0, -1.0)
 var _cursor_hint_kind := ""
 var _cursor_hint_tile := Vector2i(-1, -1)
 var nonmodal_evals: Dictionary = {}
-var _nonmodal_lit_slots: Dictionary = {}
 var _nonmodal_preview_cards: Dictionary = {}
 var _transmuter_live_previews: Dictionary = {}
 var _transmuter_preview_elapsed := 0.0
@@ -140,7 +141,7 @@ var _gate_openings: Dictionary = {}
 var _wayfinder_burst: Dictionary = {}
 var _destruction_strikes: Dictionary = {}
 var _destruction_shake_offset := Vector2.ZERO
-var _lit_altar_draws: Array[Dictionary] = []
+var _service_groove_draws: Array[Dictionary] = []
 var _preview_card_draws: Array[Dictionary] = []
 var _preview_card_group: CanvasGroup
 var _preview_card_layer: Node2D
@@ -160,6 +161,9 @@ var _gold_bake_viewport: SubViewport
 var _deck_backdrop_draws: Array[Dictionary] = []
 var _deck_hover_targets: Array[Dictionary] = []
 var _player_sprite_draw: Dictionary = {}
+var _reflections: Node2D
+var _mirror_items := {}
+var _mercury_flash := 0.0
 var _terrain_sprite_layer: Node2D
 var _enemy_sprite_layer: Node2D
 var _void_tile_layer: Node2D
@@ -301,6 +305,12 @@ func _ready() -> void:
 	_fog_shroud_layer.draw.connect(_draw_fog_shroud)
 	add_child(_fog_shroud_layer)
 	# Revealed deck and landmark icons stay legible above unexplored-edge feathering.
+	_reflections = Node2D.new()
+	_reflections.name = "MirrorImages"
+	_reflections.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_reflections.modulate = Color(0.64, 0.93, 1.0, 0.76)
+	_reflections.draw.connect(_draw_reflections)
+	add_child(_reflections)
 	_deck_icon_layer = Node2D.new()
 	_deck_icon_layer.name = "FloorDeckIcons"
 	_deck_icon_layer.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -423,6 +433,12 @@ func configure(data: Dictionary, player: Vector2i, defeated: Array, center: Vect
 		var drop_position := Vector2i(int(drop.get("x", -1)), int(drop.get("y", -1)))
 		if _tile_in_view_scope(drop_position) and not floor_consumable_positions.has(drop_position):
 			floor_consumable_positions[drop_position] = drop.get("consumable", {}).duplicate(true)
+	_mirror_items.clear()
+	for mirror: Vector2i in data.get("mirror_rooms", {}):
+		if not data.mirror_rooms[mirror] and _tile_in_view_scope(mirror):
+			_mirror_items[mirror] = MirrorRoom.sources(mirror, {
+				"floor_cards": floor_cards, "floor_deck_drops": floor_deck_drops,
+				"floor_consumable_drops": floor_consumable_drops})
 	if _motion != null:
 		_motion.call("retarget_camera", center, _camera_duration_ms)
 		camera_center = _motion.call("camera_position")
@@ -501,6 +517,7 @@ func show_gold_popup(amount: int) -> void:
 
 
 func show_misfire_question_popup() -> void:
+	misfired.emit()
 	misfire_popup_remaining = MISFIRE_POPUP_DURATION
 	_terrain_price_failure_remaining = 0.0
 	set_process(true)
@@ -519,7 +536,6 @@ func show_terrain_price_failure(position: Vector2i) -> void:
 
 func set_nonmodal_evals(evals: Dictionary) -> void:
 	nonmodal_evals = evals
-	_nonmodal_lit_slots.clear()
 	_nonmodal_preview_cards.clear()
 	var active_transmuters: Dictionary = {}
 	var has_anim := false
@@ -528,10 +544,6 @@ func set_nonmodal_evals(evals: Dictionary) -> void:
 		var ev: Dictionary = evals[raw_tpos]
 		if bool(ev.get("slots_ok", false)) or bool(ev.get("ready", false)):
 			has_anim = true
-		var lit_map: Dictionary = ev.get("slot_lit", {})
-		for raw_sp in lit_map.keys():
-			if bool(lit_map[raw_sp]):
-				_nonmodal_lit_slots[raw_sp] = true
 		var prev_map: Dictionary = ev.get("slot_preview_cards", {})
 		for raw_sp in prev_map.keys():
 			_nonmodal_preview_cards[raw_sp] = prev_map[raw_sp]
@@ -635,6 +647,7 @@ func _draw() -> void:
 	_enemy_hover_targets.clear()
 	if is_instance_valid(_terrain_sprite_layer):
 		_terrain_sprite_layer.queue_redraw()
+		_reflections.queue_redraw()
 	if is_instance_valid(_gold_sprite_layer):
 		_gold_sprite_layer.queue_redraw()
 	_deck_icon_draws.clear()
@@ -646,7 +659,7 @@ func _draw() -> void:
 	_enemy_backdrop_draws.clear()
 	_enemy_badge_draws.clear()
 	_enemy_floor_draws.clear()
-	_lit_altar_draws.clear()
+	_service_groove_draws.clear()
 	if is_instance_valid(_preview_card_group):
 		_preview_card_group.hide()
 	_player_sprite_draw.clear()
@@ -827,10 +840,16 @@ func _draw() -> void:
 		if rt == "void" or rt == "empty":
 			continue
 		var cell_vis := true if debug_mode else visible_now.has(pos)
+		if rt == "mercury":
+			_draw_mercury(pos, cell_vis)
+			continue
 		if rt == "boss" and not visible_enemy_cells.has(pos) and not remembered_enemy_cells.has(pos):
 			_queue_enemy_floor_slab(pos, cell_vis, walkable_cells, chasm_cells, choice_altars)
 		if TileAppearance.ROOM_TEXTURES.has(rt):
 			_queue_terrain_icon(pos, _snapped_cell_rect(pos), rt, cell_vis)
+			if rt == "demolitionSite" and not nonmodal_evals.get(pos, {}).get("ready", false):
+				var slots := NonmodalRules.slot_defs_for(rt).map(func(slot): return pos + slot.offset)
+				_draw_victory_markers(self, slots, RegionExit.lit_grooves(map_data, MapRules.region_index_at(pos)))
 		elif rt == "tinkerer":
 			_tinkerer_icon_draws.append({
 				"rect": _cell_rect(pos),
@@ -840,6 +859,7 @@ func _draw() -> void:
 		elif tile_size >= 38.0 and ROOM_BADGES.has(rt):
 			_draw_room_badge(_cell_rect(pos), str(ROOM_BADGES[rt]))
 
+	_draw_mirror_floor(seen)
 	# Player sprite.
 	if player_position.x >= first_x and player_position.x <= last_x \
 		and player_position.y >= first_y and player_position.y <= last_y:
@@ -886,15 +906,15 @@ func _draw() -> void:
 			continue
 		if not _can_draw_tile(sp, seen):
 			continue
-		if NonmodalRules.terrain_for_tile(map_data, sp).x < 0:
+		if service_slots[sp].get("kind") == "demolitionSite" or NonmodalRules.terrain_for_tile(map_data, sp).x < 0:
 			continue
 		var slot_vis := debug_mode or visible_now.has(sp) or sp == player_position
-		var groove := {"pos": sp, "lit": _nonmodal_lit_slots.has(sp),
+		var groove := {"pos": sp,
 			"mod": Color.WHITE if slot_vis else Color(0.55, 0.56, 0.60, 1.0)}
 		if previews_by_slot.has(sp):
 			previews_by_slot[sp]["groove"] = groove
 		else:
-			_lit_altar_draws.append(groove)
+			_service_groove_draws.append(groove)
 
 	_preview_card_draws.assign(previews_by_slot.values())
 	if is_instance_valid(_preview_card_layer):
@@ -989,15 +1009,13 @@ func _queue_enemy_floor_slab(pos: Vector2i, cell_vis: bool, walkable_cells: Dict
 
 func _draw_enemy_floors() -> void:
 	var tile_px := float(VoidTileArt.TILE_PX)
-	if not _lit_altar_draws.is_empty():
-		var lit_tex := VoidTileArt.get_service_groove_texture(true)
-		var unlit_tex := VoidTileArt.get_service_groove_texture(false)
-		for item in _lit_altar_draws:
+	if not _service_groove_draws.is_empty():
+		var texture := VoidTileArt.get_service_groove_texture()
+		for item in _service_groove_draws:
 			var pos: Vector2i = item["pos"]
 			var mod: Color = item["mod"]
-			var tex := lit_tex if bool(item.get("lit", false)) else unlit_tex
 			var dst := Rect2(float(pos.x) * tile_px, float(pos.y) * tile_px, tile_px, tile_px)
-			_enemy_floor_layer.draw_texture_rect(tex, dst, false, mod)
+			_enemy_floor_layer.draw_texture_rect(texture, dst, false, mod)
 	if _enemy_floor_draws.is_empty():
 		return
 	var slab_src := VoidTileArt.get_special_atlas_rect(0, "enemy_tile")
@@ -1096,10 +1114,9 @@ func _ensure_region_topology(region_index: int) -> Dictionary:
 	var choice_altars: Dictionary = map_data.get("choice_altar_tiles", {})
 	var service_slots: Dictionary = map_data.get("service_slot_tiles", {})
 	var edit_area := MapRules.safe_area_bounds(map_data, region_index)
-	var exit_room: Rect2i = map_data.get("region_exit_rooms", {}).get(region_index, Rect2i())
 	var victory_tiles: Array[Vector2i] = []
-	if exit_room.has_area():
-		victory_tiles = MapRules.region_exit_marker_tiles(exit_room)
+	for room in MapRules.exit_rooms_in_region(map_data, region_index):
+		victory_tiles.append_array(MapRules.region_exit_marker_tiles(room))
 	var draw_walls := region_index != _gateway_region
 	var w_list: Array[Vector2i] = _topo_bucketed_walkable[region_index]
 	var c_list: Array[Vector2i] = _topo_bucketed_chasms[region_index]
@@ -1125,7 +1142,7 @@ func _ensure_region_topology(region_index: int) -> Dictionary:
 		var is_safe := edit_area.has_point(pos)
 		var kind := 0
 		if is_choice:
-			kind = 1
+			kind = 2 if service_slots.get(pos, {}).get("kind") == "demolitionSite" else 1
 		elif is_safe or victory_tiles.has(pos):
 			kind = 2
 		elif room_types.has(pos):
@@ -1328,7 +1345,7 @@ func _draw_region_terrain(region_index: int) -> void:
 			dst_rects.append(dst)
 			src_rects.append(base_src)
 			if wall_mask != 0:
-				var sh_src := VoidTileArt.get_floor_shadow_atlas_rect(region_index, wall_mask)
+				var sh_src := VoidTileArt.get_floor_shadow_atlas_rect(region_index, wall_mask, pos if kind == 0 else Vector2i(-1, -1))
 				if sh_src.size.x > 0.0:
 					dst_rects.append(dst)
 					src_rects.append(sh_src)
@@ -1370,6 +1387,9 @@ func _draw_region_terrain(region_index: int) -> void:
 		var kind: int = int(entry[1])
 		var wall_mask: int = int(entry[2])
 		var mod := Color.WHITE if (pos == player_position or visible_now.has(pos)) else dim_floor
+		# A touch of warmth on the original region stone, without tinting icons or the abyss.
+		if region_index == _gateway_region:
+			mod *= Color(1.09, 1.015, 0.94)
 		var dst := Rect2(float(pos.x) * tile_px, float(pos.y) * tile_px, tile_px, tile_px)
 		var base_src: Rect2
 		if kind == 1:
@@ -1384,7 +1404,7 @@ func _draw_region_terrain(region_index: int) -> void:
 		src_rects.append(base_src)
 		mods.append(mod)
 		if wall_mask != 0:
-			var sh_src := VoidTileArt.get_floor_shadow_atlas_rect(region_index, wall_mask)
+			var sh_src := VoidTileArt.get_floor_shadow_atlas_rect(region_index, wall_mask, pos if kind == 0 else Vector2i(-1, -1))
 			if sh_src.size.x > 0.0:
 				dst_rects.append(dst)
 				src_rects.append(sh_src)
@@ -1603,6 +1623,9 @@ func _populate_debug_fast_icons(first_x: int, last_x: int, first_y: int, last_y:
 
 
 func _process(delta: float) -> void:
+	if _mercury_flash > 0.0:
+		_mercury_flash = maxf(0.0, _mercury_flash - delta * 4.5)
+		_terrain_sprite_layer.queue_redraw()
 	var needs_redraw := false
 	var overlay_dirty := false
 	var in_time_room := not map_data.is_empty() and MapRules.is_time_room_map(map_data)
@@ -2244,7 +2267,7 @@ func _draw_preview_cards() -> void:
 	for item in _preview_card_draws:
 		if item.has("groove"):
 			var groove: Dictionary = item["groove"]
-			var texture := VoidTileArt.get_service_groove_texture(groove["lit"])
+			var texture := VoidTileArt.get_service_groove_texture()
 			_preview_card_layer.draw_texture_rect(texture, item["rect"], false, groove["mod"])
 		_draw_card_drop_on(_preview_card_layer, item["rect"], item["card"])
 
@@ -2387,6 +2410,9 @@ func _enemy_visual_rects(cell: Rect2, count: int) -> Array[Rect2]:
 	if count <= 0:
 		return []
 	var min_side := ICON_MIN_ENEMY_SIZE if count == 1 else ICON_MIN_ENEMY_GROUP_SIZE
+	if count == 4 and cell.size.x * 0.56 < min_side:
+		var group_size := Vector2.ONE * min_side / 0.56
+		return EnemyTileArt.map_rects(Rect2(cell.get_center() - group_size * 0.5, group_size), count)
 	if cell.size.x * 0.56 >= min_side:
 		return EnemyTileArt.map_rects(cell, count)
 	var result: Array[Rect2] = []
@@ -2445,7 +2471,12 @@ func _draw_card_drop_on(canvas: CanvasItem, rect: Rect2, card: Dictionary) -> vo
 		var inner := card_rect.grow(-border_px)
 		if inner.size.x > 1.0 and inner.size.y > 1.0:
 			canvas.draw_rect(inner, CompactCardView.CARD_PAPER)
-			canvas.draw_rect(Rect2(inner.position, Vector2(inner.size.x, maxf(1.5, inner.size.y * (19.6 / 74.0)))), band_col)
+			var band := Rect2(inner.position, Vector2(inner.size.x, maxf(1.5, inner.size.y * (19.6 / 74.0))))
+			canvas.draw_rect(band, band_col)
+			if CompactCardView.RoleMark.shows_on(card):
+				var mark_width := band.size.x * (22.0 / 74.0)
+				CompactCardView.RoleMark.draw_mark(canvas, Rect2(band.end.x - mark_width, band.position.y,
+					mark_width, band.size.y), CompactCardView.CardUse.role(card))
 		return
 	CompactCardView.draw_map_preview(canvas, card, card_rect)
 
@@ -2495,6 +2526,69 @@ func _draw_enemy_overlays(visible_enemies: Dictionary, remembered_enemies: Dicti
 		_enemy_sprite_layer.queue_redraw()
 
 
+func _draw_mirror_floor(seen: Dictionary) -> void:
+	for center: Vector2i in map_data.get("mirror_rooms", {}):
+		var broken: bool = map_data.mirror_rooms[center]
+		for y in range(-2, 3):
+			for x in range(-2, 3):
+				var pos := center + Vector2i(x, y)
+				if not _can_draw_tile(pos, seen):
+					continue
+				var rect := _snapped_cell_rect(pos)
+				var tint := Color.WHITE if debug_mode or map_data.visible_now.has(pos) else Color(0.47, 0.47, 0.52)
+				if x != 0:
+					draw_rect(rect, Color("#4564a4", 0.12 if broken else 0.32) * tint)
+					draw_rect(rect.grow(-tile_size * 0.08), Color("#d1f8ff", 0.26 if broken else 0.55) * tint, false, 1.0)
+					continue
+				var unit := rect.size.x / 16.0
+				draw_rect(rect, Color("#283345" if broken else "#325575") * tint)
+				for edge in [1, 14]:
+					draw_rect(Rect2(rect.position + Vector2(unit * edge, 0), Vector2(unit, rect.size.y)),
+						Color("#968472" if broken else "#f4d691") * tint)
+				var face := rect.grow_individual(-unit * 3, 0, -unit * 3, 0)
+				draw_rect(face, Color("#424955" if broken else "#7ccdda") * tint)
+				if broken:
+					var corner := face.position + face.size * Vector2(0.3 if y % 2 else 0.7, 0.45)
+					draw_polyline(PackedVector2Array([face.position + Vector2(face.size.x * 0.5, 0), corner,
+						face.end - Vector2(face.size.x * 0.5, 0)]), Color("#1f2937") * tint, maxf(1.0, unit))
+					draw_line(corner, face.end, Color("#1f2937") * tint, maxf(1.0, unit))
+				else:
+					for row in [0.55, 0.80]:
+						var start := face.position + Vector2(0, row * face.size.y)
+						draw_line(start, start + Vector2(face.size.x, -face.size.y * 0.45),
+							Color("#e0fcff") * tint, maxf(1.0, unit * (2.0 if row < 0.6 else 1.0)))
+
+
+func _draw_reflections() -> void:
+	var seen: Dictionary = map_data.get("seen", {})
+	for center: Vector2i in _mirror_items:
+		var items: Dictionary = _mirror_items[center]
+		for source: Vector2i in items:
+			var pos := MirrorRoom.reflection(center, source)
+			if items.has(pos) or not _can_draw_tile(pos, seen) or not _can_draw_tile(source, seen):
+				continue
+			var rect := _cell_rect(pos)
+			_reflections.draw_set_transform(Vector2(rect.get_center().x * 2, 0), 0, Vector2(-1, 1))
+			var stack: Array = items[source]
+			for i in range(mini(3, stack.size())):
+				var item: Dictionary = stack[i]
+				var shifted := Rect2(rect.position + Vector2(i, -i) * tile_size * 0.09, rect.size)
+				match item.kind:
+					"card":
+						_draw_card_drop_on(_reflections, shifted, item.value)
+					"deck":
+						_reflections.draw_texture_rect(DeckIconArt.RARE, _deck_visual_rect(shifted), false)
+					"consumable":
+						ConsumableTicketVisual.draw_compact(_reflections, item.value, _centered_square(shifted, tile_size * 0.60))
+			_reflections.draw_set_transform(Vector2.ZERO)
+		if absi(player_position.x - center.x) in [1, 2] and absi(player_position.y - center.y) <= 2:
+			var other := MirrorRoom.reflection(center, player_position)
+			if _can_draw_tile(other, seen):
+				var ghost := _player_visual_rect(_cell_rect(other))
+				ghost.size.x = -ghost.size.x
+				_reflections.draw_texture_rect(PlayerTileArt.texture_for(player_avatar), ghost, false)
+
+
 func _draw_terrain_sprites() -> void:
 	for rect in _blue_deck_icon_draws:
 		_terrain_sprite_layer.draw_texture_rect(DeckIconArt.RARE, rect, false)
@@ -2512,16 +2606,9 @@ func _draw_terrain_sprites() -> void:
 		if room_type == "portal" and MapRules.is_region_exit_portal(map_data, position):
 			var region := MapRules.region_index_at(position)
 			var lit := RegionExit.lit_grooves(map_data, region)
-			var markers := MapRules.region_exit_marker_tiles(map_data["region_exit_rooms"][region])
-			var seen: Dictionary = map_data.get("seen", {})
-			var visible: Dictionary = map_data.get("visible_now", {})
-			for index in range(markers.size()):
-				var marker := markers[index]
-				if _can_draw_tile(marker, seen):
-					var marker_mod := Color.WHITE if debug_mode or visible.has(marker) else Color(0.60, 0.61, 0.64)
-					var ink := TileAppearance.VICTORY_GOLD if index < lit else TileAppearance.VICTORY_DIM
-					TileAppearance.draw_victory_glyph(_terrain_sprite_layer, _snapped_cell_rect(marker), ink * marker_mod)
-			TileAppearance.draw_region_exit_portal(_terrain_sprite_layer, icon_rect, lit == markers.size(), icon_mod)
+			var markers := MapRules.region_exit_marker_tiles(MapRules.exit_room_at(position))
+			_draw_victory_markers(_terrain_sprite_layer, markers, lit)
+			TileAppearance.draw_region_exit_portal(_terrain_sprite_layer, icon_rect, RegionExit.is_open(map_data, region), icon_mod)
 			continue
 		var face := -1
 		if room_type == "leapOfFaith":
@@ -2556,7 +2643,46 @@ func _draw_terrain_sprites() -> void:
 			_terrain_sprite_layer.draw_arc(center, radius, 0.0, TAU, 28, Color(1.0, 1.0, 1.0, 0.95 * alpha), 2.0, true)
 		var player_tex: Texture2D = _player_sprite_draw.get("texture", null)
 		if player_tex != null:
-			_terrain_sprite_layer.draw_texture_rect(player_tex, player_rect, false)
+			var tint := Color.WHITE.lerp(Color(1.7, 0.21, 0.25), _mercury_flash)
+			_terrain_sprite_layer.draw_texture_rect(player_tex, player_rect, false, tint)
+
+
+func flash_mercury_damage() -> void:
+	_mercury_flash = 1.0
+
+
+func _draw_mercury(pos: Vector2i, lit: bool) -> void:
+	var rect := _snapped_cell_rect(pos)
+	var unit := rect.size / 16.0
+	var tint := Color.WHITE if lit else Color(0.46, 0.47, 0.50)
+	draw_rect(rect, Color("#71899e") * tint)
+	# Narrow silver reflections break at the shore and around the dry center.
+	for side in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
+		if map_data.room_types.get(pos + side) == "mercury":
+			continue
+		var edge := rect.size * Vector2(side.abs())
+		var band := rect.size - edge + edge / 8.0
+		var start := rect.position + (rect.size - band) * (Vector2.ONE + Vector2(side)) * 0.5
+		draw_rect(Rect2(start, band), Color("#394259") * tint)
+	var pattern := pos.x * 17 + pos.y * 31
+	for i in range(3):
+		var offset := Vector2(1 + posmod(pattern + i * 5, 7), 2 + i * 4 + posmod(pattern + i, 2))
+		var at := rect.position + unit * offset
+		draw_rect(Rect2(at + Vector2(0, unit.y), unit * Vector2(6, 1)), Color("#50627b") * tint)
+		draw_rect(Rect2(at, unit * Vector2(4, 1)), Color("#e0f6ff") * tint)
+		draw_rect(Rect2(at + unit * Vector2(4, -1), unit * Vector2(2, 1)), Color("#abc9da") * tint)
+
+
+func _draw_victory_markers(canvas: CanvasItem, positions: Array, lit: int) -> void:
+	var seen: Dictionary = map_data.get("seen", {})
+	var visible: Dictionary = map_data.get("visible_now", {})
+	for index in range(positions.size()):
+		var position: Vector2i = positions[index]
+		if not _can_draw_tile(position, seen):
+			continue
+		var tint := Color.WHITE if debug_mode or visible.has(position) else Color(0.60, 0.61, 0.64)
+		var ink := TileAppearance.VICTORY_GOLD if index < lit else TileAppearance.VICTORY_DIM
+		TileAppearance.draw_victory_glyph(canvas, _snapped_cell_rect(position), ink * tint)
 
 
 func _pick_leap_altar_face(previous: int) -> int:
@@ -2583,7 +2709,11 @@ static func _star_hash(x: int, y: int, s: int, e: int) -> int:
 
 
 func _draw_chasm_stars() -> void:
-	if _chasm_star_tiles.is_empty():
+	draw_stars(_chasm_star_layer, _chasm_star_tiles, _chasm_star_time)
+
+
+static func draw_stars(canvas: CanvasItem, tiles: Array[Dictionary], elapsed: float) -> void:
+	if tiles.is_empty():
 		return
 	# Lower regions are closer to the stars: density grows smoothly by ~1.5x per region (R1->R7 ~13x)
 	# and brightness climbs from ultra-faint R1 whispers (0.18) to blazing R7 starlight (1.00),
@@ -2592,7 +2722,7 @@ func _draw_chasm_stars() -> void:
 	const PERIOD_MIN_BY_REGION := [999.0, 4.4, 2.8, 3.7, 2.4, 2.4, 2.1, 2.0]
 	const PERIOD_MAX_BY_REGION := [999.0, 8.8, 5.8, 7.5, 5.0, 5.0, 4.4, 4.2]
 	const PEAK_BY_REGION := [0.0, 0.18, 0.32, 0.46, 0.60, 0.74, 0.88, 1.0]
-	for entry in _chasm_star_tiles:
+	for entry in tiles:
 		var reg: int = clampi(int(entry["region"]), 0, SLOTS_BY_REGION.size() - 1)
 		var slot_count: int = int(SLOTS_BY_REGION[reg])
 		if slot_count <= 0:
@@ -2613,7 +2743,7 @@ func _draw_chasm_stars() -> void:
 			var base_h := _star_hash(pos.x, pos.y, s, 0)
 			var period := lerpf(p_min, p_max, float(base_h & 1023) / 1023.0)
 			var phase := float((base_h >> 10) & 2047) / 2047.0 * period
-			var shifted := _chasm_star_time + phase
+			var shifted := elapsed + phase
 			var epoch := int(floor(shifted / period))
 			var local_t := fposmod(shifted, period)
 			var on_duration := minf(0.85 + float((base_h >> 21) & 15) / 15.0 * 0.40, period * 0.55)
@@ -2652,13 +2782,13 @@ func _draw_chasm_stars() -> void:
 			var star_col := Color(core_rgb.r, core_rgb.g, core_rgb.b, alpha)
 			var sx := floorf(rect.position.x + float(gx) * cell_px.x)
 			var sy := floorf(rect.position.y + float(gy) * cell_px.y)
-			_chasm_star_layer.draw_rect(Rect2(Vector2(sx, sy), Vector2(dot_w, dot_h)), star_col)
+			canvas.draw_rect(Rect2(Vector2(sx, sy), Vector2(dot_w, dot_h)), star_col)
 			if reg >= 5 and env > 0.62 and ((ep_h >> 18) & 3) == 0:
 				var halo_col := Color(base_rgb.r, base_rgb.g, base_rgb.b, alpha * (0.28 + 0.18 * float(reg - 5) / 2.0))
-				_chasm_star_layer.draw_rect(Rect2(Vector2(sx - dot_w, sy), Vector2(dot_w, dot_h)), halo_col)
-				_chasm_star_layer.draw_rect(Rect2(Vector2(sx + dot_w, sy), Vector2(dot_w, dot_h)), halo_col)
-				_chasm_star_layer.draw_rect(Rect2(Vector2(sx, sy - dot_h), Vector2(dot_w, dot_h)), halo_col)
-				_chasm_star_layer.draw_rect(Rect2(Vector2(sx, sy + dot_h), Vector2(dot_w, dot_h)), halo_col)
+				canvas.draw_rect(Rect2(Vector2(sx - dot_w, sy), Vector2(dot_w, dot_h)), halo_col)
+				canvas.draw_rect(Rect2(Vector2(sx + dot_w, sy), Vector2(dot_w, dot_h)), halo_col)
+				canvas.draw_rect(Rect2(Vector2(sx, sy - dot_h), Vector2(dot_w, dot_h)), halo_col)
+				canvas.draw_rect(Rect2(Vector2(sx, sy + dot_h), Vector2(dot_w, dot_h)), halo_col)
 
 
 func _draw_fog_shroud() -> void:
@@ -2949,11 +3079,8 @@ func _gui_input(event: InputEvent) -> void:
 					else:
 						_last_ping_arrow_click_msec = 0
 						var clicked_position := _world_position(mouse_button.position)
-						var has_floor_drop := floor_card_positions.has(clicked_position) \
-							or floor_deck_positions.has(clicked_position) \
-							or floor_consumable_positions.has(clicked_position)
-						if clicked_position == player_position and (has_floor_drop \
-							or _floor_item_hit_test(clicked_position, mouse_button.position)):
+						# Leave the rest of the tile clickable when an item overlaps a portal or shrine.
+						if clicked_position == player_position and _floor_item_hit_test(clicked_position, mouse_button.position):
 							floor_items_pressed.emit()
 						elif _tile_in_view_scope(clicked_position):
 							tile_pressed.emit(clicked_position)

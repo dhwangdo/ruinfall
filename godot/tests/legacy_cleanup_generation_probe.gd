@@ -2,12 +2,12 @@ extends SceneTree
 const Rules = preload("res://scripts/map_rules.gd")
 const Generation = preload("res://scripts/map_generation_rules.gd")
 const EXPECTED = [
-	"914c21485f3be652e5b3af4030f383d384ea464a1e9cf60a8f903ec12fff19fe",
-	"0417875387686b9f0db0ccbfb4d1fd48912856f579508e7cc53047723fbd3d98",
-	"89409404ccfb3ba067293ab4fbf344e4b6a206d993ad890acf52317c38b55460",
-	"f000376b0e6846b3bfa8e6af64320cdcbf263cf99fe229e409f7f8f1dff7d80f",
-	"c3602f7fa3585c910788c94d32d46c8c6a54c63938ff3146b616ab679d179cc9",
-	"f739961275a02893ea934d71f35a679303a6da9fde34d31dcc0bb272518d2794",
+	"9a1cac1bfc9819b460e1b19bc2edd1ed166643674c1df275008a821e15560aac",
+	"9e2a131352a51a17ece02a6e4301261573882cf4f480e074247cb6718782860f",
+	"04b469aeb6893d9b3858d8110a11c9258dfbad81ebe0b26de16152ad6351c98c",
+	"5e4825becbbeb5e7a28634fac37de88453b504ad9e74ea824960fe12376c488f",
+	"a6a31fc2c7f881d7fd8ac63b12ad93be1920f16269712423138731f41d9062a8",
+	"f0d0969bd40dfbabdbc9670ae4d14b2cdb2420a914a3809d49e7e92846498b86",
 ]
 func _initialize() -> void:
 	await _check_diagonal_floor_corners()
@@ -39,11 +39,15 @@ func _check_exit_room(map: Dictionary, region: int) -> void:
 	var start := Vector2i(Rules.START.x, region * Rules.REGION_STRIDE)
 	var portal := room.get_center()
 	assert(room.end.y == start.y + Rules.REGION_HEIGHT - 1)
-	assert(entrance.x == start.x and portal.x == start.x and map.portal_positions == [portal])
+	assert(entrance.x == start.x and portal.x == start.x and map.portal_positions.size() == 3)
 	assert(Rules.room_type_at(map, portal) == "portal" and not map.room_types.values().has("partialHeal"))
 	assert(map.region_exit_progress[region] == 0 and map.enemy_positions.size() >= 3)
 	assert(not map.choice_altar_tiles.keys().any(func(tile): return room.has_point(tile)))
 	var components: Dictionary = Rules.walkable_components(map.walkable, map.gates)["by_tile"]
+	for exit_pos: Vector2i in map.portal_positions:
+		assert(exit_pos.y == portal.y and Rules.is_region_exit_portal(map, exit_pos))
+		assert(components[exit_pos] == components[start])
+		assert(not map.enemy_encounters.has(exit_pos))
 	var approach := entrance + Vector2i.UP
 	assert(components.has(approach) and components[approach] == components[start])
 	assert(components[portal] == components[start], "The portal is reachable after the last battle")
@@ -57,7 +61,9 @@ func _check_exit_room(map: Dictionary, region: int) -> void:
 					assert(not Rules.is_walkable(map, neighbor) and not map.chasms.has(neighbor))
 	assert(not map.gates.has(entrance) and not Rules.is_gateway_tile(map, entrance))
 	assert(not map.enemy_encounters.has(entrance) and Rules.room_type_at(map, entrance) == "empty")
-	assert(map.room_types.values().count("heal") == 1)
+	var forks: Array = map.floor_card_spawns.filter(func(spawn): return spawn.get("altar_tier") == "fork")
+	assert(forks.size() <= 1)
+	assert(map.room_types.values().count("heal") == 1 + forks.size())
 
 
 func _check_gateway(map: Dictionary, region: int) -> void:

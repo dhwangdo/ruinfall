@@ -13,12 +13,18 @@ var hold_clock_ms := 0.0
 
 
 class Game extends "res://scripts/main.gd":
+	var reload_requests := 0
+
 	func _ready() -> void:
 		_install_theme()
 		battle_deck_check_enabled = false
 
 	func _start_background_map_generation(_map_seed: int, _start_region: int) -> void:
 		pass
+
+	func _reload_last_save() -> void:
+		reload_requests += 1
+		_load_saved_run.call_deferred()
 
 
 func _initialize() -> void:
@@ -76,6 +82,11 @@ func _run() -> void:
 	assert(game.screen_name == "encounter")
 	var saved: Dictionary = RunSave.read_saved_run(save_path).get("state", {})
 	assert(saved.get("position") == APPROACH and not saved.has("encounter_position"))
+	assert(Shortcuts.rows().any(func(row): return row[0] == "F5"))
+	_press(KEY_F5)
+	await process_frame
+	assert(game.reload_requests == 1 and game.screen_name == "map" and game.run_state.position == APPROACH)
+	game._try_move(ENCOUNTER)
 	game._finish_map_encounter(ENCOUNTER, game.map_encounter_generation)
 	assert(game.screen_name == "battleDeckCheck" and game.battle_state.is_empty())
 	game.queue_free()
@@ -98,30 +109,34 @@ func _run() -> void:
 	assert(game.active_battle_flee_button.anchor_right == 1.0 and game.active_battle_flee_button.anchor_top == 0.0)
 	assert(game.active_battle_flee_button.text == "도주 (체력 -5)" and game.active_battle_flee_button.tooltip_text.is_empty())
 	var restart := game._map_restart_button()
-	var restart_style := restart.get_theme_stylebox("normal") as StyleBoxFlat
-	var flee_style := game.active_battle_flee_button.get_theme_stylebox("normal") as StyleBoxFlat
-	assert(flee_style.bg_color == restart_style.bg_color and flee_style.border_color == restart_style.border_color)
-	assert(game.active_battle_flee_progress.color == game.active_restart_progress.color)
+	var restart_style := restart.get_theme_stylebox("normal") as Game.MapHudStyle.HoldBackground
+	var flee_style := game.active_battle_flee_button.get_theme_stylebox("normal") as Game.MapHudStyle.HoldBackground
+	assert(flee_style.base.bg_color == restart_style.base.bg_color and flee_style.base.border_color == restart_style.base.border_color)
+	assert(flee_style.progress == game.active_battle_flee_progress and restart_style.progress == game.active_restart_progress)
 	restart.free()
 	game.queue_free()
 	await process_frame
 
 	game = _new_game()
 	game._load_saved_run()
-	assert(game.screen_name == "battleDeckCheck" and game.pending_battle_enemy_position == ENCOUNTER)
+	assert(game.screen_name == "map" and game.run_state.position == APPROACH)
 	assert(game.run_state.owned_decks.size() == 1 and not game.battle_deck_check_enabled)
+	assert(not game.run_state.has("encounter_position") and not game.run_state.has("battle_retreat_position"))
 	game.queue_free()
 	await process_frame
 	game = _new_game()
 	game._load_saved_run()
-	assert(game.screen_name == "battleDeckCheck" and game.pending_battle_enemy_position == ENCOUNTER)
-	for row in Shortcuts.rows():
-		assert(row[0] != "F5")
+	assert(game.screen_name == "map" and game.run_state.position == APPROACH)
+	game._try_move(ENCOUNTER)
+	game._finish_map_encounter(ENCOUNTER, game.map_encounter_generation)
+	assert(game.screen_name == "battle" and game.battle_state.battle_seed == first_seed)
+	game.battle_state.player_hp = 4
 	_press(KEY_F5)
-	_press(KEY_ESCAPE)
-	_press(KEY_LEFT)
-	assert(game.screen_name == "battleDeckCheck" and game.run_state.position == ENCOUNTER)
-	_press(KEY_ENTER)
+	await process_frame
+	assert(game.reload_requests == 1 and game.screen_name == "map" and game.run_state.position == APPROACH)
+	assert(game.battle_state.is_empty() and game.run_state.player_hp == 12)
+	game._try_move(ENCOUNTER)
+	game._finish_map_encounter(ENCOUNTER, game.map_encounter_generation)
 	assert(game.screen_name == "battle" and game.battle_state.battle_seed == first_seed)
 	game.battle_state = game.BattleRules.draw_opening_hand(game.battle_state)
 	game.battle_state.turn = 4
@@ -148,18 +163,18 @@ func _run() -> void:
 	hold_clock_ms += 400.0
 	await process_frame
 	await process_frame
-	assert(is_equal_approx(game.active_battle_flee_progress.anchor_right, 0.4))
+	assert(is_equal_approx(game.active_battle_flee_progress.ratio, 0.4))
 	_pointer_button(game.active_battle_flee_button, false)
 	await process_frame
 	await process_frame
-	assert(game.active_battle_flee_progress.anchor_right == 0.0 and game.run_state.player_hp == 12)
+	assert(game.active_battle_flee_progress.ratio == 0.0 and game.run_state.player_hp == 12)
 	# The preceding damage can still be animating toward 6 when the retreat starts.
 	game.active_battle_player_hp.set_meta("hp_target", 6)
 	_pointer_button(game.active_battle_flee_button, true)
 	hold_clock_ms += 1000.0
 	await process_frame
 	await process_frame
-	assert(game.screen_name == "battleFlee" and game.active_battle_flee_progress.anchor_right == 1.0)
+	assert(game.screen_name == "battleFlee" and game.active_battle_flee_progress.ratio == 1.0)
 	var runner := game.get_node("BattleFleePortrait") as TextureRect
 	var portrait := game.find_child("PlayerPortrait", true, false) as TextureRect
 	var start_x := portrait.global_position.x
@@ -212,7 +227,7 @@ func _run() -> void:
 	game.queue_free()
 	await process_frame
 	RunSave.clear_run_save(save_path)
-	print("PASS: first deck choice returns to the map, started battles persist across reloads, flee and seed checks")
+	print("PASS: encounter and battle reload to the approach tile, F5 shortcut, flee and seed checks")
 	quit()
 
 

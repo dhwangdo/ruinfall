@@ -13,7 +13,7 @@ static func build(editions: Array, edition_colors: Dictionary = {}, font: Font =
 	flow.add_theme_constant_override("h_separation", gap)
 	flow.add_theme_constant_override("v_separation", 0)
 	flow.mouse_filter = Control.MOUSE_FILTER_PASS
-	for edition_value in editions:
+	for edition_value in DeckEditions.active_ids(editions):
 		var edition := str(edition_value)
 		var label := Label.new()
 		label.text = "[%s]" % DeckEditions.label(edition)
@@ -25,4 +25,5 @@ static func build(editions: Array, edition_colors: Dictionary = {}, font: Font =
 		label.mouse_filter = Control.MOUSE_FILTER_PASS
 		TooltipBindings.bind_edition(label, edition)
 		flow.add_child(label)
+	flow.visible = flow.get_child_count() > 0
 	return flow

@@ -2,6 +2,7 @@ extends RefCounted
 class_name PortMapRules
 
 const RunEconomy = preload("res://scripts/run_economy.gd")
+const CardStickers = preload("res://scripts/stickers.gd")
 const WIDTH := 212
 const REGION_COUNT := 8
 const REGION_HEIGHT := 54
@@ -20,16 +21,18 @@ const ENEMY_MIN_MANHATTAN_DIST := 4
 const START_COMPONENT_MIN_TILES := 42
 const START_COMPONENT_MAX_TILES := 96
 const REGION_COMPONENT_MAX_TILES := 152
+const REGION_COMPONENT_TARGET := 40
 const PRUNE_MERGE_MAX_TILES := 195
 const MIN_SPLIT_FRAGMENT_TILES := 16
-const FIELD_CARD_STICKER_CHANCE := 0.20
+const FIELD_CARD_STICKER_CHANCE := 0.20 if CardStickers.ENABLED else 0.0
 const CHOICE_ALTAR_COUNT_PER_REGION := 3
-const CHOICE_ROOM_CHANCE := 0.05
+const MERCURY_DAMAGE := 1
 const CHOICE_ROOM_SIDE := 5
+const LAKE_SIDE := 9
 const REGION_LOOSE_CARD_COUNTS := [
-	{"basic": 6, "special": 14, "rare": 2},
-	{"basic": 4, "special": 15, "rare": 3},
-	{"basic": 2, "special": 16, "rare": 4},
+	{"special": 20, "rare": 2},
+	{"special": 19, "rare": 3},
+	{"special": 18, "rare": 4},
 ]
 const REGION_PERMANENT_CARD_TIERS := [[1, 1, 1], [1, 1, 2], [1, 2, 2], [2, 2, 2], [2, 2, 3], [2, 3, 3], [3, 3, 3]]
 const PLAYER_VISION_RADIUS := 6
@@ -83,6 +86,7 @@ static func create_empty_map(seed_value: int) -> Dictionary:
 		"choice_altar_tiles": {},
 		"consumed_choice_altars": {},
 		"service_slot_tiles": {},
+		"mirror_rooms": {},
 		"generated_regions": {},
 		"seen": {},
 		"visible_now": {},
@@ -120,7 +124,7 @@ static func merge_region_chunk(target_map: Dictionary, chunk: Dictionary, region
 	for dict_key in ["walkable", "chasms", "room_types", "protected_cells", "gold_piles",
 			"gates", "enemy_encounters", "region_exit_rooms", "region_exit_progress", "gateway_centers", "safe_area_entries",
 			"safe_portals", "region_zero_vault_presets",
-			"choice_altar_tiles", "service_slot_tiles"]:
+			"choice_altar_tiles", "service_slot_tiles", "mirror_rooms"]:
 		if not target_map.has(dict_key):
 			target_map[dict_key] = {}
 		var dst: Dictionary = target_map[dict_key]
@@ -166,19 +170,21 @@ static func generate_region(map_data: Dictionary, region_index: int, map_seed: i
 	var safe_center_local := MapGenerationRules.safe_area_center(map_seed, content_region, WIDTH, REGION_HEIGHT)
 	var location_counts := MapGenerationRules.roll_region_location_counts(map_seed, content_region)
 	var reserved_cells := MapGenerationRules.make_blocked_safe_area(WIDTH, REGION_HEIGHT, safe_center_local)
-	var exit_room := Rect2i(
-		START.x - REGION_EXIT_ROOM_SIDE / 2, REGION_HEIGHT - REGION_EXIT_ROOM_SIDE - 1,
-		REGION_EXIT_ROOM_SIDE, REGION_EXIT_ROOM_SIDE)
-	var exit_reservation := exit_room.grow(1)
-	for y in range(exit_reservation.position.y, exit_reservation.end.y):
-		for x in range(exit_reservation.position.x, exit_reservation.end.x):
-			reserved_cells[y * WIDTH + x] = 1
+	var exits: Array[Rect2i] = []
+	for center_x in [START.x, WIDTH / 6, WIDTH - 1 - WIDTH / 6]:
+		var room := exit_room_at(Vector2i(center_x, REGION_HEIGHT - 2 - REGION_EXIT_ROOM_SIDE / 2))
+		exits.append(room)
+		var bounds := room.grow(1)
+		for y in range(bounds.position.y, bounds.end.y):
+			for x in range(bounds.position.x, bounds.end.x):
+				reserved_cells[y * WIDTH + x] = 1
 	var layout_seed := MapGenerationRules.region_layout_seed(map_seed, content_region + 1)
 	# Use the 4 band anchor points to ensure the organic dungeon spans all 4 horizontal bands.
 	var floor_anchors := MapGenerationRules.place_region_floor_anchors(
 		map_seed, content_region, WIDTH, REGION_HEIGHT, reserved_cells
 	)
-	floor_anchors.append(region_exit_room_entrance(exit_room) + Vector2i.UP)
+	for room in exits:
+		floor_anchors.append(region_exit_room_entrance(room) + Vector2i.UP)
 	if budget != null:
 		budget.begin_stage("floor_layout")
 	var layout := (await MapGenerationRules.generate_floor(
@@ -311,14 +317,37 @@ static func generate_region(map_data: Dictionary, region_index: int, map_seed: i
 	(await _place_region_chasms(map_data, start_y, reserved_cells, map_seed, content_region, post_features, enemy_cells, budget))
 	if budget != null and budget.cancelled:
 		return
-	if MapGenerationRules.seeded_roll(Vector2i(region_index, 0), map_seed, 84683) < CHOICE_ROOM_CHANCE:
-		await _place_choice_room(map_data, layout["main"], reserved_cells, region_index, map_seed, budget)
+	# Regional chunks can be generated in any order. The three rare draws use only the run seed.
+	for kind in ["choice", "mirror"]:
+		if location_counts[kind + "Room"] == 0:
+			continue
+		if not await _place_event_room(map_data, layout["main"], reserved_cells, region_index, map_seed, budget, kind):
+			if budget != null and budget.cancelled:
+				return
+			push_error("No space for %s room in region %d" % [kind, region_index])
+	# Omit one of the three ordinary events. Reserve the transmuter until both rooms fit.
+	var omit := floori(MapGenerationRules.seeded_roll(Vector2i(region_index, 0), map_seed, 97651) * 3)
+	var transmuter: Vector2i = ordinary_locations.find_key("cardTransmuter") if ordinary_locations.values().has("cardTransmuter") else Vector2i(-1, -1)
+	var has_lake := false
+	if omit != 1 or transmuter.x < 0:
+		has_lake = await _place_event_room(map_data, layout["main"], reserved_cells, region_index, map_seed, budget, "mercury")
 		if budget != null and budget.cancelled:
 			return
+	var has_fork := false
+	if omit != 2 or not has_lake or transmuter.x < 0:
+		has_fork = await _place_event_room(map_data, layout["main"], reserved_cells, region_index, map_seed, budget, "fork")
+		if budget != null and budget.cancelled:
+			return
+	if not has_fork and not has_lake and omit == 1:
+		has_lake = await _place_event_room(map_data, layout["main"], reserved_cells, region_index, map_seed, budget, "mercury")
+	if has_fork and has_lake and transmuter.x >= 0:
+		map_data.room_types.erase(transmuter)
+		map_data.service_slot_tiles.erase(transmuter + Vector2i.DOWN)
 	await _open_diagonal_chasm_corners(map_data, start_y, reserved_cells, budget)
 	if budget != null and budget.cancelled:
 		return
-	_add_region_exit_room(map_data, region_index, Rect2i(exit_room.position + Vector2i(0, start_y), exit_room.size))
+	for room in exits:
+		_add_region_exit_room(map_data, region_index, Rect2i(room.position + Vector2i(0, start_y), room.size))
 	if not map_data.has("generated_regions"):
 		map_data["generated_regions"] = {}
 	map_data["generated_regions"][region_index] = true
@@ -367,9 +396,20 @@ static func region_exit_marker_tiles(room: Rect2i) -> Array[Vector2i]:
 	return [row_center + Vector2i.LEFT, row_center, row_center + Vector2i.RIGHT]
 
 
+static func exit_room_at(portal: Vector2i) -> Rect2i:
+	return Rect2i(portal, Vector2i.ONE).grow(REGION_EXIT_ROOM_SIDE / 2)
+
+
+static func exit_rooms_in_region(map_data: Dictionary, region: int) -> Array[Rect2i]:
+	var rooms: Array[Rect2i] = []
+	for portal: Vector2i in map_data.get("portal_positions", []):
+		if region > 0 and region_index_at(portal) == region:
+			rooms.append(exit_room_at(portal))
+	return rooms
+
+
 static func is_region_exit_portal(map_data: Dictionary, position: Vector2i) -> bool:
-	var room: Rect2i = map_data.get("region_exit_rooms", {}).get(region_index_at(position), Rect2i())
-	return room.has_area() and position == region_exit_portal(room)
+	return region_index_at(position) > 0 and map_data.get("portal_positions", []).has(position)
 
 
 static func region_exit_reward_group(region: int) -> String:
@@ -403,9 +443,11 @@ static func _add_region_exit_room(map_data: Dictionary, region: int, room: Rect2
 	map_data["room_types"][portal] = "portal"
 	map_data["portal_positions"].append(portal)
 	var exit_rooms: Dictionary = map_data.get("region_exit_rooms", {})
-	exit_rooms[region] = room
-	map_data["region_exit_rooms"] = exit_rooms
-	initialize_region_exit_progress(map_data, region)
+	# The first room is the central one. All portals share the region's progress.
+	if not exit_rooms.has(region):
+		exit_rooms[region] = room
+		map_data["region_exit_rooms"] = exit_rooms
+		initialize_region_exit_progress(map_data, region)
 
 
 static func _add_choice_altar(tiles: Array[Vector2i], region: int, group_id: String, tier: String,
@@ -416,7 +458,7 @@ static func _add_choice_altar(tiles: Array[Vector2i], region: int, group_id: Str
 			"pos": tile,
 			"region": region,
 			"rarity": tier,
-			"sticker_chance": 1.0 if tier == "rare" else FIELD_CARD_STICKER_CHANCE,
+			"sticker_chance": 1.0 if CardStickers.ENABLED and tier == "rare" else FIELD_CARD_STICKER_CHANCE,
 			"choice_group": group_id,
 			"altar_tier": tier,
 		})
@@ -425,7 +467,9 @@ static func _add_choice_altar(tiles: Array[Vector2i], region: int, group_id: Str
 static func seeded_region_encounter(position: Vector2i, map_seed: int) -> int:
 	var browser_position := Vector2i(position.x - START.x, position.y)
 	var encounter_roll := MapGenerationRules.seeded_roll(browser_position, map_seed, 4001)
-	return EnemyCatalog.pick_region_encounter_from_roll(region_index_at(position) - 1, encounter_roll)
+	# Temporarily use the region one roster in every main region.
+	var content_region := mini(region_index_at(position) - 1, 0)
+	return EnemyCatalog.pick_region_encounter_from_roll(content_region, encounter_roll)
 
 
 static func _open_diagonal_chasm_corners(map_data: Dictionary, start_y: int,
@@ -452,12 +496,14 @@ static func _open_diagonal_chasm_corners(map_data: Dictionary, start_y: int,
 		chasms[Vector2i(index % WIDTH, start_y + index / WIDTH)] = true
 
 
-static func _place_choice_room(map_data: Dictionary, main_floor: PackedByteArray,
-		safe_area_blocked: PackedByteArray, region: int, map_seed: int, budget: RefCounted) -> void:
+static func _place_event_room(map_data: Dictionary, main_floor: PackedByteArray,
+		safe_area_blocked: PackedByteArray, region: int, map_seed: int, budget: RefCounted, kind: String) -> bool:
 	var start_y := region * REGION_STRIDE
 	var walkable: Dictionary = map_data["walkable"]
 	var chasms: Dictionary = map_data["chasms"]
 	var reserved: Dictionary = map_data["room_types"].duplicate()
+	for cell in map_data["floor_deck_spawn_positions"]:
+		reserved[cell] = true
 	for cell in map_data["enemy_positions"]:
 		reserved[cell] = true
 	for cell in map_data["gates"]:
@@ -466,6 +512,8 @@ static func _place_choice_room(map_data: Dictionary, main_floor: PackedByteArray
 		reserved[spawn["pos"]] = true
 	for cell in map_data["service_slot_tiles"]:
 		reserved[cell] = true
+	var side := LAKE_SIDE if kind == "mercury" else CHOICE_ROOM_SIDE
+	var max_approach := 9
 	var random := RandomNumberGenerator.new()
 	random.seed = (map_seed ^ (region * 2654435761) ^ 0x269ef733) & 0x7fffffffffffffff
 	var first_cell := random.randi_range(0, main_floor.size() - 1)
@@ -475,7 +523,7 @@ static func _place_choice_room(map_data: Dictionary, main_floor: PackedByteArray
 		if budget != null and budget.should_yield():
 			await budget.next_frame()
 			if budget.cancelled:
-				return
+				return false
 		var index := (first_cell + offset) % main_floor.size()
 		if main_floor[index] == 0:
 			continue
@@ -485,31 +533,54 @@ static func _place_choice_room(map_data: Dictionary, main_floor: PackedByteArray
 		for direction_offset in range(directions.size()):
 			var step: Vector2i = directions[(first_direction + direction_offset) % directions.size()]
 			var across := Vector2i(-step.y, step.x)
-			var door := anchor + step
-			var far_corner := anchor + step * (CHOICE_ROOM_SIDE + 2)
-			if not _choice_room_inside_region(door - across * 3, start_y) \
-				or not _choice_room_inside_region(door + across * 3, start_y) \
-				or not _choice_room_inside_region(far_corner - across * 3, start_y) \
-				or not _choice_room_inside_region(far_corner + across * 3, start_y):
-				continue
-			var clear := true
-			# The rock rim leaves a single entrance and keeps other routes intact.
-			for depth in range(1, CHOICE_ROOM_SIDE + 3):
-				for lateral in range(-3, 4):
-					var cell := anchor + step * depth + across * lateral
-					if walkable.has(cell) or chasms.has(cell) \
-						or safe_area_blocked[(cell.y - start_y) * WIDTH + cell.x] != 0:
+			# A short straight approach lets wider rooms sit beyond tight corridors.
+			for distance in range(1, max_approach + 1):
+				var door := anchor + step * distance
+				if not _event_row_clear(door, across, 1, start_y, walkable, chasms, safe_area_blocked):
+					break
+				var clear := true
+				for depth in range(side + 2):
+					var rim := (side + 1) >> 1
+					if kind == "mercury":
+						# Narrow the rock margin only where the lake banks taper.
+						rim = mini(rim, 3 + depth)
+					if not _event_row_clear(door + step * depth, across, rim, start_y, walkable, chasms, safe_area_blocked):
 						clear = false
 						break
 				if not clear:
-					break
-			if clear:
-				_add_choice_room(map_data, door, step, across, region)
-				return
+					continue
+				for i in range(1, distance):
+					walkable[anchor + step * i] = true
+				if kind == "choice":
+					_add_choice_room(map_data, door, step, across, region)
+				elif kind == "mirror":
+					_add_mirror_room(map_data, door, step, across)
+				elif kind == "mercury":
+					_add_mercury_lake(map_data, door, step, across, region, random)
+				else:
+					_add_fork_room(map_data, door, step, across, region)
+				return true
+	return false
 
 
-static func _choice_room_inside_region(cell: Vector2i, start_y: int) -> bool:
-	return cell.x >= 1 and cell.x < WIDTH - 1 and cell.y > start_y and cell.y < start_y + REGION_HEIGHT - 1
+static func _event_row_clear(center: Vector2i, across: Vector2i, rim: int, start_y: int,
+		walkable: Dictionary, chasms: Dictionary, reserved: PackedByteArray) -> bool:
+	for lateral in range(-rim, rim + 1):
+		var cell := center + across * lateral
+		if cell.x < 1 or cell.x >= WIDTH - 1 or cell.y <= start_y or cell.y >= start_y + REGION_HEIGHT - 1:
+			return false
+		if walkable.has(cell) or chasms.has(cell) or reserved[(cell.y - start_y) * WIDTH + cell.x] != 0:
+			return false
+	return true
+
+
+static func _add_mirror_room(map_data: Dictionary, door: Vector2i, step: Vector2i, across: Vector2i) -> void:
+	var center := door + step * 3
+	map_data.walkable[door] = true
+	map_data.mirror_rooms[center] = false
+	for depth in range(-2, 3):
+		for lateral in range(-2, 3):
+			map_data.walkable[center + step * depth + across * lateral] = true
 
 
 static func choice_room_group_id(region: int) -> String:
@@ -530,6 +601,52 @@ static func _add_choice_room(map_data: Dictionary, door: Vector2i, step: Vector2
 			altars[cell] = {"group_id": group_id}
 			spawns.append({"pos": cell, "region": region, "rarity": "mixed",
 				"choice_group": group_id, "sticker_chance": FIELD_CARD_STICKER_CHANCE})
+
+
+static func _add_mercury_lake(map_data: Dictionary, door: Vector2i, step: Vector2i,
+		across: Vector2i, region: int, random: RandomNumberGenerator) -> void:
+	# Two staggered bays. Vary the banks while keeping open paths to all three islands.
+	if random.randi() % 2:
+		across = -across
+	var left := [random.randi_range(1, 2), 3, 4, 4, random.randi_range(3, 4), 2,
+		random.randi_range(3, 4), 2, random.randi_range(0, 1)]
+	var right := [1, 2, random.randi_range(2, 3), 2, random.randi_range(3, 4), 4, 4,
+		random.randi_range(3, 4), random.randi_range(1, 2)]
+	map_data.walkable[door] = true
+	for row in range(LAKE_SIDE):
+		var axis := door + step * (row + 1)
+		for lateral in range(-left[row], right[row] + 1):
+			var pos := axis + across * lateral
+			map_data.walkable[pos] = true
+			map_data.room_types[pos] = "mercury"
+	var center := door + step * 5
+	var offset := step * 2 + across * 3
+	for island in [center - offset, center + offset]:
+		map_data.room_types.erase(island)
+		map_data.floor_card_spawns.append({"pos": island, "region": region, "rarity": "rare",
+			"choice_group": "", "altar_tier": "lake"})
+	map_data.room_types.erase(center)
+	map_data.floor_card_spawns.append({"pos": center, "region": region, "rarity": "permanent3",
+		"permanent_tier": 3, "choice_group": "", "altar_tier": "lake"})
+
+
+static func _add_fork_room(map_data: Dictionary, door: Vector2i, step: Vector2i,
+		across: Vector2i, region: int) -> void:
+	var center := door + step * 3
+	map_data.walkable[door] = true
+	for depth in range(-2, 3):
+		for lateral in range(-2, 3):
+			if (depth < 0 and lateral != 0) or (depth > 0 and lateral == 0):
+				continue
+			map_data.walkable[center + step * depth + across * lateral] = true
+	var heal := center + step + across * 2
+	var reward := center + step - across * 2
+	var group := "fork-r%d" % region
+	map_data.room_types[heal] = "heal"
+	for pos in [heal, reward]:
+		map_data.choice_altar_tiles[pos] = {"group_id": group}
+	map_data.floor_card_spawns.append({"pos": reward, "region": region,
+		"rarity": "rare", "choice_group": group, "altar_tier": "fork"})
 
 
 static func _generate_region_zero(map_data: Dictionary, map_seed: int) -> void:
@@ -655,6 +772,7 @@ static func _place_region_enemy_positions(
 	var walkable: Dictionary = map_data["walkable"]
 	var safe_start := Vector2i(START.x, start_y)
 	var region_cells: Dictionary = {}
+	var detached_floor := {}
 	var eligible_chokepoints: Dictionary = {}
 	var chokepoint_patterns: Dictionary = {}
 	for local_y in range(REGION_HEIGHT):
@@ -668,6 +786,7 @@ static func _place_region_enemy_positions(
 				continue
 			var index := local_y * WIDTH + x
 			if index >= main_floor.size() or not main_floor[index]:
+				detached_floor[position] = true
 				continue
 			region_cells[position] = true
 			if room_types.has(position):
@@ -689,6 +808,8 @@ static func _place_region_enemy_positions(
 	if budget != null and budget.cancelled:
 		return []
 	var max_iterations := mini(220, eligible_chokepoints.size())
+	# Detached floor already counts toward the map total. Keep enough zones for loot and gates.
+	var target := maxi(20, REGION_COMPONENT_TARGET - int(walkable_components(detached_floor, {}).count))
 	for _iter in range(max_iterations):
 		if budget != null and budget.should_yield():
 			await budget.next_frame()
@@ -749,7 +870,7 @@ static func _place_region_enemy_positions(
 		components.append_array(await _enemy_partition_components(target_comp, region_cells, placed, budget))
 		if budget != null and budget.cancelled:
 			return []
-	return (await _prune_redundant_enemies(region_cells, selected, safe_start, eligible_chokepoints, corridor_chains, used_chains, budget))
+	return (await _prune_redundant_enemies(region_cells, selected, safe_start, eligible_chokepoints, corridor_chains, used_chains, target, budget))
 
 
 static func _enemy_partition_components(
@@ -785,7 +906,7 @@ static func _prune_redundant_enemies(
 	safe_start: Vector2i,
 	eligible_chokepoints: Dictionary,
 	corridor_chains: Dictionary,
-	used_chains: Dictionary, budget: RefCounted = null) -> Array[Vector2i]:
+	used_chains: Dictionary, target: int, budget: RefCounted = null) -> Array[Vector2i]:
 	var enemies := enemies_in.duplicate()
 	var split_attempted_pairs: Dictionary = {}
 	for _pass in range(60):
@@ -916,7 +1037,7 @@ static func _prune_redundant_enemies(
 				used_chains[corridor_chains[added_split]] = true
 			continue
 
-		# 3. Absorb tiny fragments (<= 10 tiles) into an adjacent zone if merged size stays under limit.
+		# Merge the smallest neighboring zones first, then absorb any tiny fragments.
 		var best_tiny_enemy := Vector2i(-1, -1)
 		var best_tiny_merged := 999999
 		for ep in enemies:
@@ -931,7 +1052,7 @@ static func _prune_redundant_enemies(
 				continue
 			var a := touched[0]
 			var b := touched[1]
-			if mini(comp_sizes[a], comp_sizes[b]) > 10:
+			if comp_sizes.size() <= target and mini(comp_sizes[a], comp_sizes[b]) > 10:
 				continue
 			var merged_sz := comp_sizes[a] + comp_sizes[b] + 1
 			var max_allowed := (START_COMPONENT_MAX_TILES + 15) if (a == start_comp or b == start_comp) else PRUNE_MERGE_MAX_TILES
@@ -1467,32 +1588,36 @@ static func _place_post_enemy_features(
 			if placed:
 				break
 
-	# 3. Place Floor Decks intentionally (dead-end zones guaranteed, deeper zones prioritized, start zone light).
+	# 3. Spread most decks across the first few fights. Keep the rest for detours.
 	var deck_target := int(location_counts.get("floorDeckSpawn", 20))
 	var decks_in_comp := PackedInt32Array()
 	decks_in_comp.resize(comp_count)
 	decks_in_comp.fill(0)
 	var placed_decks := 0
 
-	# Guaranteed 1 deck in at least 1 depth-1 zone so the very first battle has immediate deck payoff.
-	var depth1_zones: Array[int] = []
+	# A six-win route often revisits a junction to take another branch.
+	# Prefer one deck per accessible zone over several in a distant dead end.
+	var early_zones: Array[Dictionary] = []
 	for c in range(comp_count):
 		if budget != null and budget.should_yield():
 			await budget.next_frame()
 			if budget.cancelled:
 				return {}
-		if c != start_comp and comp_dist[c] == 1 and (comp_tiles[c] as Array).size() >= 10:
-			depth1_zones.append(c)
-	MapGenerationRules._shuffle_ints(depth1_zones, rng)
-	var d1_target := mini(2, depth1_zones.size())
-	for di in range(d1_target):
+		if comp_dist[c] < 1 or comp_dist[c] > 4 or comp_tiles[c].size() < 4:
+			continue
+		var branches := mini(5, comp_adj[c].size())
+		var priority := comp_dist[c] - 0.35 * branches + MapGenerationRules.next_random(rng)
+		early_zones.append({"c": c, "priority": priority})
+	early_zones.sort_custom(func(a, b): return a.priority < b.priority)
+	var early_target := roundi(deck_target * 0.7)
+	for zone in early_zones:
 		if budget != null and budget.should_yield():
 			await budget.next_frame()
 			if budget.cancelled:
 				return {}
-		if placed_decks >= deck_target:
+		if placed_decks >= early_target:
 			break
-		var c := depth1_zones[di]
+		var c: int = zone.c
 		var tile := (await _pick_post_enemy_tile(comp_tiles[c], comp_centroids[c], start_y, used_tiles, locations, enemy_cells, 2, 3, budget))
 		if budget != null and budget.cancelled:
 			return {}
@@ -1502,7 +1627,7 @@ static func _place_post_enemy_features(
 			decks_in_comp[c] += 1
 			placed_decks += 1
 
-	# Guaranteed 1 deck in meaningful dead-end zones (non-start, non-portal).
+	# Offer the remaining decks to dead ends first.
 	var dead_ends: Array[int] = []
 	for c in range(comp_count):
 		if budget != null and budget.should_yield():
@@ -1648,12 +1773,6 @@ static func _place_post_enemy_features(
 			if budget.cancelled:
 				return {}
 		loose_rarities.append("special")
-	for _i in range(int(counts_cfg.get("basic", 0))):
-		if budget != null and budget.should_yield():
-			await budget.next_frame()
-			if budget.cancelled:
-				return {}
-		loose_rarities.append("basic")
 	var cards_in_comp := PackedInt32Array()
 	cards_in_comp.resize(comp_count)
 	cards_in_comp.fill(0)

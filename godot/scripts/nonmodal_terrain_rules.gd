@@ -5,19 +5,17 @@ class_name PortNonmodalTerrainRules
 ##   - cardTransmuter (1x2): transmute 1 card, with a 50% chance to destroy the terrain.
 ##   - tinkerer       (1x2): attach its fixed sticker to 1 compatible card, then destroy the terrain.
 ##   - stickerAltar   (3x2): [(-1,1) donor] [(0,1) target] [(1,1) result preview/output]
-##   - demolitionSite (3x2): one deck in any slot, extract onto the other slots from left to right.
+##   - demolitionSite (3x2): use the region's open-portal window to extract cards from one deck.
 
 const CardStickers = preload("res://scripts/stickers.gd")
 const StickerServices = preload("res://scripts/sticker_services.gd")
 const DeckStorageService = preload("res://scripts/deck_storage_service.gd")
+const MapRules = preload("res://scripts/map_rules.gd")
+const RegionExit = preload("res://scripts/region_exit_rules.gd")
 const TRANSMUTER_BREAK_CHANCE := 0.5
 
-const NONMODAL_KINDS: Array[String] = [
-	"cardTransmuter",
-	"tinkerer",
-	"stickerAltar",
-	"demolitionSite",
-]
+const NONMODAL_KINDS := ["cardTransmuter", "demolitionSite"] + (
+	CardStickers.TERRAIN_KINDS if CardStickers.ENABLED else [])
 
 
 static func is_nonmodal_kind(kind: String) -> bool:
@@ -144,7 +142,6 @@ static func evaluate_terrain(run_state: Dictionary, terrain_pos: Vector2i) -> Di
 	var gold := int(run_state.get("gold", 0))
 	var gold_ok := price == 0 or gold >= price
 
-	var slot_lit: Dictionary = {}
 	var slot_preview_cards: Dictionary = {}
 	var slot_errors: Dictionary = {}
 	var slots_ok := false
@@ -153,10 +150,6 @@ static func evaluate_terrain(run_state: Dictionary, terrain_pos: Vector2i) -> Di
 	var deck_drop: Dictionary = {}
 	var extract_cards: Array[Dictionary] = []
 	var extract_slots: Array[Vector2i] = []
-
-	for sd in slot_defs_for(kind):
-		var sp: Vector2i = terrain_pos + (sd["offset"] as Vector2i)
-		slot_lit[sp] = false
 
 	match kind:
 		"cardTransmuter":
@@ -180,7 +173,6 @@ static func evaluate_terrain(run_state: Dictionary, terrain_pos: Vector2i) -> Di
 					reason = "변환할 수 없는 카드입니다"
 					slot_errors[s0] = reason
 				else:
-					slot_lit[s0] = true
 					slots_ok = true
 					transmuter_source = card.duplicate(true)
 
@@ -206,7 +198,6 @@ static func evaluate_terrain(run_state: Dictionary, terrain_pos: Vector2i) -> Di
 					reason = "이 카드에는 해당 스티커를 붙일 수 없습니다"
 					slot_errors[s0] = reason
 				else:
-					slot_lit[s0] = true
 					slots_ok = true
 					slot_preview_cards[s0] = preview
 
@@ -239,7 +230,6 @@ static func evaluate_terrain(run_state: Dictionary, terrain_pos: Vector2i) -> Di
 				else:
 					donor = dc
 					donor_ok = true
-					slot_lit[s_donor] = true
 
 			var target: Dictionary = {}
 			var target_ok := false
@@ -247,18 +237,12 @@ static func evaluate_terrain(run_state: Dictionary, terrain_pos: Vector2i) -> Di
 				slot_errors[s_target] = "대상 칸에는 카드 1장만 올려놓으세요"
 			elif target_cards.size() == 1:
 				var tc: Dictionary = target_cards[0].get("card", {})
-				if donor_ok:
-					var problem := StickerServices._altar_transfer_problem(donor, tc)
-					if not problem.is_empty():
-						slot_errors[s_target] = problem
-					else:
-						target = tc
-						target_ok = true
-						slot_lit[s_target] = true
-				else:
+				var problem := StickerServices._altar_transfer_problem(donor, tc) if donor_ok else ""
+				if problem.is_empty():
 					target = tc
 					target_ok = true
-					slot_lit[s_target] = true
+				else:
+					slot_errors[s_target] = problem
 
 			if not result_empty:
 				slot_errors[s_result] = "오른쪽 결과 칸을 비워주세요"
@@ -266,7 +250,6 @@ static func evaluate_terrain(run_state: Dictionary, terrain_pos: Vector2i) -> Di
 			if donor_ok and target_ok and result_empty:
 				var d_stk := CardStickers.card_sticker_ids(donor)
 				var preview := CardStickers.preview_sticker_attachment(target, d_stk[0])
-				slot_lit[s_result] = true
 				slot_preview_cards[s_result] = preview
 				slots_ok = true
 			else:
@@ -283,10 +266,11 @@ static func evaluate_terrain(run_state: Dictionary, terrain_pos: Vector2i) -> Di
 				else:
 					reason = "중앙 제단에 스티커를 받을 카드 1장을 내려놓으세요"
 
-		"demolitionSite":
+		"demolitionSite" when RegionExit.is_open(map_data, MapRules.region_index_at(terrain_pos)):
 			var decks: Array[Dictionary] = []
 			# Slot definitions are inserted from left to right.
-			for slot: Vector2i in slot_lit:
+			var slots := slot_defs_for(kind).map(func(slot): return terrain_pos + slot.offset)
+			for slot: Vector2i in slots:
 				decks.append_array(_floor_decks_at(run_state, slot))
 			if decks.is_empty():
 				reason = "세 칸 중 한 곳에 파괴할 덱을 내려놓으세요"
@@ -301,8 +285,7 @@ static func evaluate_terrain(run_state: Dictionary, terrain_pos: Vector2i) -> Di
 					reason = "덱이 있는 칸에서 다른 물건을 치워주세요"
 					slot_errors[deck_slot] = reason
 				else:
-					slot_lit[deck_slot] = true
-					for slot: Vector2i in slot_lit:
+					for slot: Vector2i in slots:
 						if slot != deck_slot:
 							extract_slots.append(slot)
 					extract_cards = demolition_extract_preview(deck_drop.get("deck", {}))
@@ -315,8 +298,9 @@ static func evaluate_terrain(run_state: Dictionary, terrain_pos: Vector2i) -> Di
 					if slots_ok:
 						for index in range(extract_cards.size()):
 							var slot := extract_slots[index]
-							slot_lit[slot] = true
 							slot_preview_cards[slot] = extract_cards[index]
+		"demolitionSite":
+			reason = "파괴소가 닫혀 있습니다."
 
 	var ready := slots_ok and gold_ok
 	if slots_ok and not gold_ok:
@@ -333,7 +317,6 @@ static func evaluate_terrain(run_state: Dictionary, terrain_pos: Vector2i) -> Di
 		"slots_ok": slots_ok,
 		"ready": ready,
 		"reason": reason,
-		"slot_lit": slot_lit,
 		"slot_preview_cards": slot_preview_cards,
 		"slot_errors": slot_errors,
 		"transmuter_source": transmuter_source,

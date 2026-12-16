@@ -54,14 +54,20 @@ func _run() -> void:
 	fallback.free()
 	assert(Art.battle_rect({"name": "새끼 바퀴"}, Vector2(70, 75)).size.x == 48)
 	var encountered_names := {}
-	for encounter_index in range(1, 86):
+	for encounter_index in range(1, 88):
 		var rng := RandomNumberGenerator.new()
 		rng.seed = encounter_index
 		var encounter := Catalog.create_encounter(encounter_index, rng)
 		for enemy in encounter.get("enemies", [encounter]):
 			assert(Art.texture_for(enemy) != null, "Unmapped enemy: " + str(enemy.name))
 			encountered_names[enemy.name] = true
-	assert(encountered_names.size() == Art.TILES.size() - 1) # Hatchling is summoned in battle.
+	# Summons and retired enemies can still have art without an encounter.
+	for enemy_name in ["유리 기사", "유리 벌"]:
+		assert(encountered_names.has(enemy_name))
+		assert(Art.texture_for({"name": enemy_name}).get_size() == Vector2(32, 32))
+	var swarm := Art.map_rects(Rect2(0, 0, 100, 100), 4)
+	assert(swarm.size() == 4 and swarm[0].position.y < swarm[2].position.y)
+	assert(swarm[0].position.x < swarm[1].position.x)
 	var group_rects := Art.map_rects(Rect2(0, 0, 100, 100), 3)
 	assert(group_rects.size() == 3 and group_rects[0].intersects(group_rects[1]))
 	assert(group_rects[0].position.x < 0 and group_rects[2].end.x > 100)

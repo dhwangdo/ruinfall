@@ -17,19 +17,33 @@ from scipy.optimize import minimize
 from scipy.special import logsumexp
 
 ROOT = Path(__file__).resolve().parents[2]
-A_INT = [12, 8, 5, 15, 5]
+STICKER_SOURCE = (ROOT / "godot/scripts/stickers.gd").read_text(encoding="utf-8")
+STICKERS_ENABLED = re.search(r"^const ENABLED := (true|false)$", STICKER_SOURCE, re.M)[1] == "true"
+A_INT = [12, 8, 5, 15, 5 if STICKERS_ENABLED else 0]
 A = np.array(A_INT, dtype=np.float64)
 MEAN_BASE = np.array([1.0, .9375, .3125, .3, .5])
 MEAN_GROWTH = np.array([.5, .375, .125, .3, .25])
+if not STICKERS_ENABLED:
+    MEAN_BASE[4] = MEAN_GROWTH[4] = 0.0
 MINIMUM_BASIC_CARDS = 2
 SIGMA_BASE, SIGMA_GROWTH = 6., 2.
 CAP_SIGMA_BASE, CAP_SIGMA_GROWTH = 3.5, .35
 TOTAL_RARE_SIGMA_BASE, TOTAL_RARE_SIGMA_GROWTH = .55, .05
 EDITION_SOURCE = (ROOT / "godot/scripts/deck_editions.gd").read_text(encoding="utf-8")
-EDITION_IDS = re.findall(r'"([^"]+)"', re.search(r"const IDS: Array\[String\] = \[(.*?)\]", EDITION_SOURCE, re.S)[1])
+
+
+def edition_ids(group):
+    source = re.search(rf"const {group}: Array\[String\] = \[(.*?)\]", EDITION_SOURCE, re.S)[1]
+    return re.findall(r'"([^"]+)"', source)
+
+
+EDITION_IDS = edition_ids("BASE_IDS")
+if STICKERS_ENABLED:
+    EDITION_IDS.extend(edition_ids("STICKER_IDS"))
 EDITION_SCORE_MAP = {
     key: int(value)
     for key, value in re.findall(r'"([^"\n]+)": (\d+)', re.search(r"const SCORES := \{(.*?)\}", EDITION_SOURCE, re.S)[1])
+    if key in EDITION_IDS
 }
 EDITION_SCORES = [EDITION_SCORE_MAP[key] for key in EDITION_IDS]
 EDITION_TOTAL = sum(EDITION_SCORES)
@@ -49,7 +63,8 @@ def fit(region):
     constrained_variances = np.square([cap_sigma / 5.0, total_rare_sigma])
     score_mean = float(mean @ A)
     score_cap = int(math.ceil(score_mean + 7.0 * sigma))
-    upper = [min(int(score_cap // A_INT[i]), EDITION_TOTAL if i == 3 else 100) for i in range(5)]
+    upper = [min(score_cap // points, EDITION_TOTAL if i == 3 else 100) if points else 0
+             for i, points in enumerate(A_INT)]
     capacity_points, filled_points, empty_points, edition_points, sticker_points = A_INT
 
     # Enumerate all valid integer states within the score cap (tail probability < 1e-5).
@@ -66,7 +81,7 @@ def fit(region):
                 rem2 = rem1 - empty_points * y2
                 for y1 in range(min(upper[1], rem2 // filled_points) + 1):
                     rem3 = rem2 - filled_points * y1
-                    max_w = min(upper[4], rem3 // sticker_points)
+                    max_w = min(upper[4], rem3 // sticker_points) if sticker_points else 0
                     best_w = -1
                     for gambit, compression, bound in pats:
                         cap = cap_base - 20 * gambit
@@ -111,7 +126,9 @@ def fit(region):
     actual_mean = p @ v
     centered = v - actual_mean
     actual_cov = (centered.T * p) @ centered
-    eigenvalues, eigenvectors = np.linalg.eigh(actual_cov)
+    # The disabled sticker coordinate is constant, so it has no principal direction.
+    active = A > 0
+    eigenvalues, eigenvectors = np.linalg.eigh(actual_cov[np.ix_(active, active)])
 
     h = opt.x[:5]
     gamma = float(-opt.x[5] / (sigma * sigma))
@@ -177,7 +194,7 @@ def fit(region):
         total_rare_mean=float(actual_mean[1:3].sum()),
         total_rare_stddev=math.sqrt(float(actual_cov[1:3, 1:3].sum())),
         eigenvalues=eigenvalues.tolist(),
-        minimum_direction_cosine=abs(float(eigenvectors[:, 0] @ A / np.linalg.norm(A))),
+        minimum_direction_cosine=abs(float(eigenvectors[:, 0] @ A[active] / np.linalg.norm(A[active]))),
         max_moment_error=float(abs(gradient).max()),
         upper_boundary_probability=boundary,
         acceptance=acceptance,
@@ -220,7 +237,7 @@ if __name__ == "__main__":
                 cap_sigma_base=CAP_SIGMA_BASE,
                 cap_sigma_growth=CAP_SIGMA_GROWTH,
                 minimum_basic_cards=MINIMUM_BASIC_CARDS,
-                generated_sticker_rarities=["special", "rare", "legendary"],
+                generated_sticker_rarities=["special", "rare", "legendary"] if STICKERS_ENABLED else [],
                 regions=records,
             ),
             separators=(",", ":"),

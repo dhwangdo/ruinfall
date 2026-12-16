@@ -2,6 +2,10 @@ extends RefCounted
 class_name PortStickers
 
 const CardUse = preload("res://scripts/card_use.gd")
+# Regenerate the deck and permanent tables when changing this switch.
+const ENABLED := false
+const TERRAIN_KINDS := ["tinkerer", "stickerAltar"]
+
 const STICKERS := {
 	"moonstone": {"name": "월석 스티커", "description": "이 카드의 비용이 1 감소합니다.", "cell": Vector2i(1, 0)},
 	"clockwork": {"name": "태엽장치 스티커", "description": "이 카드를 손패에서 파일로 옮기면 비용이 1 감소합니다. 전투마다 한 번만 발동합니다.", "cell": Vector2i(2, 0)},
@@ -24,6 +28,12 @@ const STICKER_ATLAS_PATH := "res://assets/sticker-atlas.png"
 
 
 static func card_sticker_ids(card: Dictionary) -> Array[String]:
+	if not ENABLED:
+		return []
+	return saved_sticker_ids(card)
+
+
+static func saved_sticker_ids(card: Dictionary) -> Array[String]:
 	var result: Array[String] = []
 	var saved: Array = card.get("stickers", [])
 	if saved.is_empty() and card.has("sticker"):
@@ -36,7 +46,7 @@ static func card_sticker_ids(card: Dictionary) -> Array[String]:
 
 
 static func has_sticker(card: Dictionary, sticker_id: String) -> bool:
-	return card_sticker_ids(card).has(sticker_id)
+	return ENABLED and saved_sticker_ids(card).has(sticker_id)
 
 
 static func card_energy_cost(card: Dictionary) -> int:
@@ -57,6 +67,8 @@ static func retains_card(card: Dictionary) -> bool:
 
 
 static func with_card_stickers(card: Dictionary, sticker_ids: Array[String]) -> Dictionary:
+	if not ENABLED:
+		return card.duplicate(true)
 	var next: Dictionary = card.duplicate(true)
 	next.erase("sticker")
 	var unique: Array[String] = []
@@ -71,11 +83,13 @@ static func with_card_stickers(card: Dictionary, sticker_ids: Array[String]) -> 
 
 
 static func sticker_capacity(card: Dictionary) -> int:
+	if not ENABLED:
+		return 0
 	return 3 if str(card.get("effect", "")) == "diy" else 1
 
 
 static func can_attach_sticker(card: Dictionary, sticker_id: String) -> bool:
-	if not STICKERS.has(sticker_id) or has_sticker(card, sticker_id):
+	if not ENABLED or not STICKERS.has(sticker_id) or has_sticker(card, sticker_id):
 		return false
 	var playable := CardUse.is_playable(card)
 	match sticker_id:
@@ -112,7 +126,7 @@ static func compatible_stickers(card: Dictionary) -> Array[String]:
 
 
 static func with_random_sticker(card: Dictionary, chance: float, random: RandomNumberGenerator) -> Dictionary:
-	if not card_sticker_ids(card).is_empty():
+	if not ENABLED or not card_sticker_ids(card).is_empty():
 		return card
 	var roll := random.randf()
 	if chance < 1.0 and roll >= chance:

@@ -367,27 +367,7 @@ func _can_demo_drop(mode: String, index: int) -> bool:
 			return str(target.get("solitaire_rule", "")) == "spell" \
 				and target.has("cost") and int(target.get("cost", -1)) == int(moving.get("cost", -2)) + 1
 		return true
-	if str(moving.get("effect", "")) in ["astronomy_research", "necromancy_research", "odin_spear"]:
-		return false
-	if str(moving.get("effect", "")) == "obsidian_dagger":
-		return str(target.get("kind", "")) == "strike"
-	if bool(moving.get("forged", false)):
-		return false
-	if not target.has("cost"):
-		return false
-	var target_cost := CardStickers.card_energy_cost(target)
-	var forge_target_matches := false
-	match str(moving.get("forge_target_name", "")):
-		"소멸 카드":
-			forge_target_matches = bool(target.get("exhaust", false))
-		"사용 불가 카드":
-			forge_target_matches = not CardUse.is_playable(target)
-		_:
-			forge_target_matches = str(moving.get("forge_target_name", "")) != "" \
-				and str(moving.get("forge_target_name", "")) == str(target.get("name", ""))
-	return (moving.has("forge_cost") and int(moving.get("forge_cost", -1)) == target_cost) \
-		or (moving.has("forge_costs") and moving.get("forge_costs", []).has(target_cost)) \
-		or bool(moving.get("forge_any", false)) or forge_target_matches
+	return CardUse.matches_forge_target(moving, target, CardStickers.card_energy_cost(target))
 
 
 func _replace_moving_card(card: Dictionary, at_pile_scale := false) -> void:
@@ -520,19 +500,8 @@ func _find_forge_target(card: Dictionary) -> Dictionary:
 	candidates.append_array(CardCatalog.SPECIAL_CARDS)
 	candidates.append_array(CardCatalog.RARE_CARDS)
 	candidates.append_array(CardCatalog.LEGENDARY_CARDS)
-	var effect := str(card.get("effect", ""))
 	for candidate in candidates:
-		if str(card.get("forge_target_name", "")) == "소멸 카드" and bool(candidate.get("exhaust", false)):
-			return candidate
-		if str(card.get("forge_target_name", "")) == "사용 불가 카드" and not CardUse.is_playable(candidate):
-			return candidate
-		if card.has("forge_cost") and int(candidate.get("cost", -1)) == int(card.get("forge_cost", -2)):
-			return candidate
-		if card.has("forge_costs") and card.get("forge_costs", []).has(int(candidate.get("cost", -1))):
-			return candidate
-		if bool(card.get("forge_any", false)) and candidate.has("cost"):
-			return candidate
-		if effect == "obsidian_dagger" and str(candidate.get("kind", "")) == "strike":
+		if CardUse.matches_forge_target(card, candidate, CardStickers.card_energy_cost(candidate)):
 			return candidate
 	return CardCatalog.BASIC_CARDS[0]
 

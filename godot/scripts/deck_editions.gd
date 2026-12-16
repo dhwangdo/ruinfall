@@ -1,12 +1,15 @@
 extends RefCounted
 class_name PortDeckEditions
 
-const IDS: Array[String] = [
+const CardStickers = preload("res://scripts/stickers.gd")
+const BASE_IDS: Array[String] = [
 	"roomy", "firstSolitaire", "quickHammer", "sharpLight", "cycle", "metallurgy",
 	"ace", "openingRoll",
-	"gambit", "sunkenLegend", "prism", "giant", "bigPocket",
+	"gambit", "sunkenLegend", "giant", "bigPocket",
 	"fantastic", "legendLeo", "legendHorologium", "freeEdit", "royal", "arcana", "recycle",
 ]
+const STICKER_IDS: Array[String] = ["prism"]
+const IDS := BASE_IDS + STICKER_IDS if CardStickers.ENABLED else BASE_IDS
 const SCORES := {
 	"roomy": 1, "firstSolitaire": 1, "quickHammer": 1, "sharpLight": 1, "cycle": 1,
 	"ace": 1, "openingRoll": 1,
@@ -48,7 +51,8 @@ const DESCRIPTIONS := {
 	"recycle": "전투에서 처음 사용하는 영구 소멸 카드는 덱에서 제거되지 않고 소멸합니다.",
 }
 const TIER_COLORS := {1: "#00c8ff", 2: "#e040fb", 3: "#ffc400"}
-const PERSISTENT_BATTLE_IDS := ["firstSolitaire", "sharpLight", "cycle", "metallurgy", "prism", "giant", "ace", "bigPocket", "arcana", "recycle"]
+const PERSISTENT_BATTLE_IDS := ["firstSolitaire", "sharpLight", "cycle", "metallurgy", "giant", "ace", "bigPocket", "arcana", "recycle"] + \
+	(STICKER_IDS if CardStickers.ENABLED else [])
 const COLORS := {
 	"roomy": TIER_COLORS[1], "firstSolitaire": TIER_COLORS[1], "quickHammer": TIER_COLORS[1],
 	"sharpLight": TIER_COLORS[1], "cycle": TIER_COLORS[1], "gambit": TIER_COLORS[2],
@@ -59,6 +63,12 @@ const COLORS := {
 	"ace": TIER_COLORS[1], "openingRoll": TIER_COLORS[1], "bigPocket": TIER_COLORS[2], "arcana": TIER_COLORS[3],
 	"giftFromFuture": "#4d6fd6",
 }
+
+
+static func active_ids(editions: Array) -> Array:
+	if CardStickers.ENABLED:
+		return editions.duplicate()
+	return editions.filter(func(id): return id not in STICKER_IDS)
 
 
 static func is_future_gift(deck: Dictionary) -> bool:

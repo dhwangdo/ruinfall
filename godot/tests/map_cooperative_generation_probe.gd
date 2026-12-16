@@ -29,7 +29,7 @@ func _run() -> void:
 		var entrance := Rules.region_exit_room_entrance(room)
 		var room_end_y := int(item.region) * Rules.REGION_STRIDE + Rules.REGION_HEIGHT - 1
 		var portal := room.get_center()
-		assert(room.end.y == room_end_y and actual.portal_positions == [portal])
+		assert(room.end.y == room_end_y and actual.portal_positions.size() == 3 and actual.portal_positions.has(portal))
 		assert(entrance.x == Rules.START.x)
 		assert(not actual.enemy_encounters.has(entrance) and not actual.walkable.has(entrance + Vector2i.RIGHT))
 		assert(actual.enemy_positions.size() >= Rules.REGION_EXIT_WINS_PER_OPEN)

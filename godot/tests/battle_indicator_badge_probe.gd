@@ -3,6 +3,8 @@ extends SceneTree
 const Badge = preload("res://scripts/battle_indicator_badge.gd")
 const TooltipBindings = preload("res://scripts/tooltip_bindings.gd")
 const CardCatalog = preload("res://scripts/card_catalog.gd")
+const CardKeywords = preload("res://scripts/card_keywords.gd")
+const RoleMark = preload("res://scripts/card_role_mark.gd")
 const DeckArt = preload("res://scripts/deck_icon_art.gd")
 const Editions = preload("res://scripts/deck_editions.gd")
 
@@ -61,9 +63,13 @@ func _initialize() -> void:
 	var radiance := CardCatalog.create_radiance_card(1)
 	for edition in ["roomy", "quickHammer", "gambit", "sunkenLegend", "fantastic", "freeEdit", "royal"]:
 		assert(not Editions.PERSISTENT_BATTLE_IDS.has(edition))
-	for edition in ["firstSolitaire", "sharpLight", "cycle", "metallurgy", "prism", "giant"]:
+	assert(not Editions.PERSISTENT_BATTLE_IDS.has("prism"))
+	for edition in ["firstSolitaire", "sharpLight", "cycle", "metallurgy", "giant"]:
 		assert(Editions.PERSISTENT_BATTLE_IDS.has(edition))
-	if not str(radiance.get("description", "")).contains("이번 턴 동안 광채의 피해량이 4 증가"):
+	var block := Badge.create(Badge.status("방어 6", "", true))
+	assert(block.get_child(-1).get_theme_color("font_color") == RoleMark.DEFENSE)
+	block.free()
+	if not CardKeywords.plain_text(radiance.description).contains("이번 턴 동안 광채의 피해량이 4 증가"):
 		push_error("Radiance stacking explanation missing")
 		quit(1)
 		return

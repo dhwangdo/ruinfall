@@ -1,7 +1,6 @@
 extends RefCounted
 
 const MapRules = preload("res://scripts/map_rules.gd")
-const CardCatalog = preload("res://scripts/card_catalog.gd")
 const WINS_PER_OPEN := MapRules.REGION_EXIT_WINS_PER_OPEN
 
 
@@ -9,14 +8,18 @@ static func lit_grooves(map_data: Dictionary, region: int) -> int:
 	return int(map_data.get("region_exit_progress", {}).get(region, 0))
 
 
+static func is_open(map_data: Dictionary, region: int) -> bool:
+	return lit_grooves(map_data, region) == WINS_PER_OPEN
+
+
 static func can_enter(map_data: Dictionary, position: Vector2i) -> bool:
 	return MapRules.is_region_exit_portal(map_data, position) \
-		and lit_grooves(map_data, MapRules.region_index_at(position)) == WINS_PER_OPEN
+		and is_open(map_data, MapRules.region_index_at(position))
 
 
 static func on_battle_started(map_data: Dictionary, position: Vector2i) -> void:
 	var region := MapRules.region_index_at(position)
-	if lit_grooves(map_data, region) == WINS_PER_OPEN:
+	if is_open(map_data, region):
 		map_data["region_exit_progress"][region] = 0
 
 
@@ -28,30 +31,11 @@ static func on_victory(run_state: Dictionary, position: Vector2i) -> void:
 	var progress: Dictionary = map_data["region_exit_progress"]
 	var wins := int(run_state["region_battle_wins"])
 	var remainder := wins % WINS_PER_OPEN
-	if remainder == 0:
-		progress[region] = WINS_PER_OPEN
-		_add_reward(run_state, map_data, "floor_cards", region, wins)
-	elif not MapRules.has_live_region_enemy(map_data, region, run_state["defeated_enemies"]):
-		# Clearing the last encounter must leave a way out, even between milestones.
+	# Clearing the last encounter must leave a way out, even between milestones.
+	if remainder == 0 or not MapRules.has_live_region_enemy(map_data, region, run_state["defeated_enemies"]):
 		progress[region] = WINS_PER_OPEN
 	else:
 		progress[region] = remainder
-
-
-static func _add_reward(run_state: Dictionary, map_data: Dictionary, cards_key: String, region: int, wins: int) -> void:
-	var room: Rect2i = map_data["region_exit_rooms"][region]
-	var rng := RandomNumberGenerator.new()
-	rng.seed = int(map_data.get("seed", 0)) ^ (region * 2654435761) ^ (wins * 104729) ^ 0x4b0e42
-	var draw := CardCatalog.materialize_field_card_spawns([{
-		"pos": MapRules.region_exit_reward_tile(room), "region": region, "rarity": "rare",
-		"sticker_chance": 1.0 if wins >= 9 else 0.0,
-	}], int(run_state.get("next_card_id", 1)), rng)
-	var drop: Dictionary = draw.drops[0]
-	drop["region_exit_milestone"] = wins
-	var cards: Array = run_state.get(cards_key, [])
-	cards.push_front(drop)
-	run_state[cards_key] = cards
-	run_state["next_card_id"] = draw.next_card_id
 
 
 static func normalize_loaded_run(run_state: Dictionary) -> void:
@@ -97,10 +81,6 @@ static func normalize_loaded_run(run_state: Dictionary) -> void:
 		progress[region] = WINS_PER_OPEN
 	else:
 		progress[region] = wins % WINS_PER_OPEN
-	if map_data.get("consumed_choice_altars", {}).has(group):
-		return
-	for milestone in range(WINS_PER_OPEN, wins + 1, WINS_PER_OPEN):
-		_add_reward(run_state, map_data, cards_key, region, milestone)
 
 
 static func _replace_old_room_layout(run_state: Dictionary, map_data: Dictionary, position_key: String,

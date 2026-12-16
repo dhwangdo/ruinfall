@@ -2,9 +2,12 @@ extends RefCounted
 
 # Approved card keyword colors, shared by Windows and Web exports.
 const COLORS := {
-	"방어": "#a65416",
 	"★": "#89601e",
-	"마법 저항": "#345e9b",
+	"방어": "#17639c",
+	"마법 저항": "#7341a5",
+	"공격": "#b83730",
+	"스킬": "#875b07",
+	"룰": "#7841aa",
 }
 const DEFAULT_COLOR := "#242620"
 

@@ -106,7 +106,7 @@ func _initialize() -> void:
 	s = play_effect(s, "dice_gamble_strike")
 	assert(s["enemies"][0]["hp"] == 465 and s["dice"] == [5, 7])
 
-	# 8. 던지기, 보물 주머니, 황동 주사위, 운 시험, 롤 롤 롤, 대담한 일격, 과감한 투척
+	# 8. 던지기, 보물 주머니, 황동 주사위, 운 시험, 삼중투척, 대담한 일격, 과감한 투척
 	s = make_state()
 	s = play_effect(s, "dice_throw")
 	assert(s["enemies"][0]["hp"] == 488 and s["dice"] == [10])
@@ -124,7 +124,7 @@ func _initialize() -> void:
 	s = play_effect(s, "dice_luck_test")
 	assert(s["dice"].size() == 2 and int(s["pending_draws"]) == 1)
 
-	# 롤 롤 롤: gain 3 THEN discard lowest -> net 2 dice from empty
+	# 삼중투척: gain 3 THEN discard lowest -> net 2 dice from empty
 	s = make_state()
 	s = play_effect(s, "dice_cascade")
 	assert(s["dice"].size() == 2, "Cascade from empty must gain 3 then discard lowest -> 2")

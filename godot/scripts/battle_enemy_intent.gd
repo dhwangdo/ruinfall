@@ -1,6 +1,9 @@
 extends Control
 
+const RoleMark = preload("res://scripts/card_role_mark.gd")
+
 var has_attack := false
+var has_block := false
 var damage := 0
 var hits := 1
 var consumed_hits := 0
@@ -21,6 +24,7 @@ func configure(enemy: Dictionary, state: Dictionary) -> void:
 	var action: Dictionary = actions[clampi(int(enemy.get("action_index", 0)), 0, actions.size() - 1)] if not actions.is_empty() else {}
 	hits = maxi(1, int(action.get("hits", 1)))
 	has_attack = not bool(enemy.get("stunned", false)) and int(action.get("damage", 0)) > 0
+	has_block = not bool(enemy.get("stunned", false)) and int(action.get("block_gain", 0)) > 0
 	damage = maxi(0, int(state.get("enemy_attack", 0)) / hits) if has_attack else 0
 	secondary = description(action, enemy)
 	var width := float(hits * 46) if has_attack else 0.0
@@ -73,5 +77,5 @@ func _draw() -> void:
 				Vector2(0, 49), Vector2(0, 41), Vector2(11, 41), Vector2(4, 11),
 			])
 			for point in range(blade.size()): blade[point] += origin
-			draw_colored_polygon(blade, Color("#e87e22"))
+			draw_colored_polygon(blade, RoleMark.ATTACK)
 			draw_string(intent_font, origin + Vector2(0, 35), str(damage), HORIZONTAL_ALIGNMENT_CENTER, 44, 25, Color.WHITE)

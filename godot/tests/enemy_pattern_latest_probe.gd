@@ -4,6 +4,8 @@ const Catalog = preload("res://scripts/enemy_catalog.gd")
 const Rules = preload("res://scripts/battle_rules.gd")
 const Art = preload("res://scripts/enemy_tile_art.gd")
 const Codex = preload("res://scripts/map_debug_enemy_codex.gd")
+const MapRules = preload("res://scripts/map_rules.gd")
+const Gates = preload("res://scripts/map_gate_rules.gd")
 
 
 func _initialize() -> void:
@@ -93,5 +95,67 @@ func _initialize() -> void:
 		assert(entry.encounter_index != 22)
 		for group in entry.enemies:
 			assert(group.enemy.actions.all(func(action): return not action.has("name")))
-	print("PASS: region-one damage, strength, healing, independent rat patterns, wisp cycle and unnamed actions")
+	_check_region_scaling(rng)
+	print("PASS: enemy patterns, shared encounter roster, region-by-region HP and attack scaling, intents, and summons")
 	quit()
+
+
+func _check_region_scaling(rng: RandomNumberGenerator) -> void:
+	var knight := Catalog.create_encounter(86, rng)
+	assert(knight.name == "유리 기사" and knight.hp == 30)
+	var duel := Rules.start_battle([], 70, knight, 70)
+	assert(duel.enemy_attack == 20 and Rules.end_turn(duel).player_hp == 50)
+	var swarm := Catalog.create_encounter(87, rng)
+	assert(swarm.enemies.size() == 4)
+	for bee in swarm.enemies:
+		assert(bee.name == "유리 벌" and bee.hp == 5 and bee.actions[0].damage == 6)
+	var swarm_battle := Rules.start_battle([], 70, swarm, 70)
+	assert(Rules.end_turn(swarm_battle).player_hp == 46)
+	assert(Gates.kill_options_for_encounters({87: 1}).is_empty())
+	assert(Gates.kill_options_for_encounters({87: 2})[0].threshold == 8)
+	var roster := Catalog.REGION_ONE_SINGLES + Catalog.REGION_ONE_PAIR_IDS
+	assert(86 in roster and 87 not in roster)
+	var hp_multipliers := [1.0, 1.20, 1.45, 1.75, 2.10, 2.50, 3.00]
+	var attack_multipliers := [1.0, 1.10, 1.20, 1.35, 1.55, 1.75, 2.00]
+	for region in range(1, 8):
+		var sampled := {}
+		for x in range(1000):
+			var cell := Vector2i(x % MapRules.WIDTH, region * MapRules.REGION_STRIDE + x / MapRules.WIDTH)
+			var encounter_id := MapRules.seeded_region_encounter(cell, 123456)
+			assert(encounter_id in roster)
+			sampled[encounter_id] = true
+		assert(sampled.size() == roster.size())
+		for encounter_id: int in roster:
+			var blueprints := Catalog.encounter_blueprints(encounter_id)
+			var encounter := Catalog.create_encounter(encounter_id, rng, region)
+			var enemies: Array = encounter.get("enemies", [encounter])
+			for index in enemies.size():
+				var enemy: Dictionary = enemies[index]
+				var blueprint := blueprints[index]
+				var base_hp := roundi(blueprint.hp * hp_multipliers[region - 1])
+				assert(enemy.hp == enemy.max_hp)
+				if blueprint.get("fixed_max_hp", false):
+					assert(enemy.hp == base_hp)
+				else:
+					assert(enemy.hp >= roundi(base_hp * 0.95) and enemy.hp <= roundi(base_hp * 1.05))
+				var actions: Array = blueprint.actions.duplicate(true)
+				for action: Dictionary in actions:
+					if action.has("damage"):
+						action.damage = roundi(action.damage * attack_multipliers[region - 1])
+				assert(enemy.actions == actions)
+
+	var trio := Catalog.create_encounter(5, rng, 7)
+	for index in trio.enemies.size():
+		trio.enemies[index].action_index = index
+	var battle := Rules.start_battle([], 70, trio, 70)
+	assert(battle.enemy_attack == 10)
+	assert(Catalog.intent_text(battle.enemies[1]).begins_with("피해 14"))
+	var after := Rules.end_turn(battle)
+	assert(after.player_hp == 46 and after.enemies[2].strength == 3)
+
+	var roach := Catalog.create_encounter(25, rng, 7)
+	assert(Catalog.intent_text(roach).contains("체력 21, 피해 10"))
+	after = Rules.end_turn(Rules.start_battle([], 70, roach, 70))
+	assert(after.player_hp == 70 and after.enemies.size() == 3)
+	for child in after.enemies.slice(1):
+		assert(child.hp == 21 and child.max_hp == 21 and child.actions[0].damage == 10)

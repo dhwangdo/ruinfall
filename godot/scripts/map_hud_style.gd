@@ -36,8 +36,40 @@ static func hp_bar_height(_theme_id: String) -> int:
 	return 28
 
 
-static func restart_progress_insets(_theme_id: String) -> Vector4:
-	return Vector4.ZERO
+# Draw the hold meter as part of the native button background, before its text.
+class HoldProgress extends RefCounted:
+	const COLOR := Color("#df463c", 0.52)
+	var button: Button
+	var ratio := 0.0:
+		set(value):
+			if ratio != value:
+				ratio = value
+				if is_instance_valid(button):
+					button.queue_redraw()
+
+	func _init(target: Button) -> void:
+		button = target
+		for state in ["normal", "hover", "pressed", "hover_pressed"]:
+			var base := button.get_theme_stylebox(state)
+			button.add_theme_stylebox_override(state, HoldBackground.new(base, self))
+
+
+class HoldBackground extends StyleBox:
+	var base: StyleBox
+	var progress: HoldProgress
+
+	func _init(original: StyleBox, meter: HoldProgress) -> void:
+		base = original
+		progress = meter
+		for side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
+			set_content_margin(side, base.get_margin(side))
+
+	func _draw(canvas_item: RID, rect: Rect2) -> void:
+		base.draw(canvas_item, rect)
+		if progress.ratio > 0.0:
+			var fill := rect.grow(-1.0)
+			fill.size.x *= progress.ratio
+			RenderingServer.canvas_item_add_rect(canvas_item, fill, HoldProgress.COLOR)
 
 
 static func style_action_button(button: Button, theme_id: String, role: String, font: Font) -> void:
@@ -55,9 +87,9 @@ static func style_action_button(button: Button, theme_id: String, role: String, 
 		button.add_theme_color_override("font_hover_color", tc)
 		button.add_theme_color_override("font_pressed_color", tc)
 		button.add_theme_color_override("font_disabled_color", Color(tc, 0.56))
-		var s := _flat_box(Color("#783a35"), Color("#8e3935"), 1, 3, 12, 10)
+		var s := _flat_box(Color("#39302f"), Color("#685451"), 1, 3, 12, 10)
 		button.add_theme_stylebox_override("normal", s)
-		button.add_theme_stylebox_override("hover", s)
+		button.add_theme_stylebox_override("hover", _flat_box(Color("#4a3332"), Color("#aa6860"), 1, 3, 12, 10))
 		button.add_theme_stylebox_override("pressed", s)
 		button.add_theme_stylebox_override("disabled", _flat_box(Color("#783a35", 0.56), Color("#8e3935", 0.56), 1, 3, 12, 10))
 	else:

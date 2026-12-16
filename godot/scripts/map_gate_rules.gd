@@ -2,6 +2,7 @@ extends RefCounted
 class_name PortMapGateRules
 
 const Stickers = preload("res://scripts/stickers.gd")
+const DeckEditions = preload("res://scripts/deck_editions.gd")
 const EnemyCatalog = preload("res://scripts/enemy_catalog.gd")
 const RunEconomy = preload("res://scripts/run_economy.gd")
 const GOLD_COST_STEP := 5
@@ -10,6 +11,7 @@ const GOLD_COST_MAX_STEPS := 20
 const HP_COST_MIN := 1
 const HP_COST_MAX := 20
 
+const STICKER_OPTIONS := ["inv_sticker_card", "inv_specific_sticker_card", "proof_deck_sticker_count"]
 const ALL_OPTION_KINDS: Array[String] = [
 	"gold",
 	"hp",
@@ -93,9 +95,14 @@ static func _gate_rng(position: Vector2i, region_index: int, map_seed: int) -> R
 	return rng
 
 
-static func _legacy_options_without_gold(region_index: int, rng: RandomNumberGenerator) -> Array[Dictionary]:
-	var pool: Array[String] = ALL_OPTION_KINDS.duplicate()
-	pool.erase("gold")
+static func _option_enabled(kind: String) -> bool:
+	if kind == "gold":
+		return RunEconomy.GOLD_ENABLED
+	return Stickers.ENABLED or kind not in STICKER_OPTIONS
+
+
+static func _legacy_options(region_index: int, rng: RandomNumberGenerator) -> Array[Dictionary]:
+	var pool: Array[String] = ALL_OPTION_KINDS.filter(_option_enabled)
 	for i in range(pool.size() - 1, 0, -1):
 		var j := rng.randi_range(0, i)
 		var tmp := pool[i]
@@ -158,6 +165,8 @@ static func _kill_enemy_option(enemy_name: String) -> Dictionary:
 	var threshold := 3 if EnemyCatalog.is_composite_encounter_enemy(enemy_name) else 2
 	if enemy_name == "쥐":
 		threshold = 6
+	elif enemy_name == "유리 벌":
+		threshold = 8
 	return {"category": "condition", "kind": "proof_kill_enemy", "enemy_name": enemy_name, "threshold": threshold}
 
 
@@ -167,8 +176,7 @@ static func normalize_closed_gate_costs(map_data: Dictionary) -> void:
 		var gate: Variant = gates[position]
 		if not gate is Dictionary or bool(gate.get("opened", false)):
 			continue
-		if not RunEconomy.GOLD_ENABLED:
-			_replace_retired_gold_options(gate, position, int(map_data.get("seed", 0)))
+		_replace_retired_options(gate, position, int(map_data.get("seed", 0)))
 		for option in gate.get("options", []):
 			if not option is Dictionary or not option.has("amount"):
 				continue
@@ -180,13 +188,13 @@ static func normalize_closed_gate_costs(map_data: Dictionary) -> void:
 					option["amount"] = clampi(int(option["amount"]), HP_COST_MIN, HP_COST_MAX)
 
 
-static func _replace_retired_gold_options(gate: Dictionary, position: Vector2i, map_seed: int) -> void:
+static func _replace_retired_options(gate: Dictionary, position: Vector2i, map_seed: int) -> void:
 	var options: Array = gate.get("options", [])
-	var remaining := options.filter(func(option): return not option is Dictionary or option.get("kind", "") != "gold")
+	var remaining := options.filter(func(option): return not option is Dictionary or _option_enabled(option.get("kind", "")))
 	if remaining.size() == options.size():
 		return
 	var region_index := int(gate.get("region", 1))
-	var replacement_pool := _legacy_options_without_gold(region_index, _gate_rng(position, region_index, map_seed))
+	var replacement_pool := _legacy_options(region_index, _gate_rng(position, region_index, map_seed))
 	for candidate in replacement_pool:
 		if remaining.size() >= 3:
 			break
@@ -387,7 +395,7 @@ static func evaluate_option(run_state: Dictionary, option: Dictionary, region_in
 			var best_ed := 0
 			var matched_name := ""
 			for deck in _owned_decks(run_state):
-				var ed_count := (deck.get("editions", []) as Array).size()
+				var ed_count := DeckEditions.active_ids(deck.get("editions", [])).size()
 				best_ed = maxi(best_ed, ed_count)
 				if ed_count >= threshold and matched_name.is_empty():
 					matched_name = str(deck.get("name", ""))

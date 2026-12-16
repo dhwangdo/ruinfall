@@ -47,28 +47,19 @@ func _check_play_stickers() -> void:
 	var before := state()
 	before.enemies[0].hp = 1
 	before.next_card_echo_triggers = 2
-	var strike := Stickers.with_card_stickers(card("strike"), ["bulb", "die", "sapphire"])
+	var strike := card("strike")
+	strike.stickers = ["bulb", "die", "sapphire"]
 	before.hand.append(strike)
 	var after := Rules.play_card(before, strike.id)
-	assert(after.hand.size() == 1 and after.hand[0].effect == "radiance")
-	assert(after.dice == [15])
+	assert(after.hand.is_empty() and after.dice.is_empty())
 	assert(after.enemies[0].hp == 0 and after.enemies[0].weak == 0)
-	assert(after.enemies[1].weak == 1 and after.enemy_weak == 1)
-	var defend := Stickers.with_card_stickers(card("defend"), ["ruby"])
+	assert(after.enemies[1].weak == 0 and after.enemy_weak == 0)
+	var defend := card("defend")
+	defend.sticker = "ruby"
 	after.hand.append(defend)
 	after = Rules.play_card(after, defend.id)
-	assert(after.enemies[0].vulnerable == 0 and after.enemies[1].vulnerable == 1 and after.enemy_vulnerable == 1)
-	assert("anchor" not in Stickers.SPAWN_STICKER_IDS and Stickers.STICKERS.has("anchor"))
-	var random := RandomNumberGenerator.new()
-	random.seed = 309
-	var found := {}
-	var clean_card := card("strike")
-	for _draw in range(128):
-		var ids := Stickers.card_sticker_ids(Stickers.with_random_sticker(clean_card, 1.0, random))
-		found[ids[0]] = true
-	assert(not found.has("anchor"))
+	assert(after.enemies[0].vulnerable == 0 and after.enemies[1].vulnerable == 0)
 	for sticker_id in ["bulb", "die", "sapphire", "ruby"]:
-		assert(found.has(sticker_id))
 		assert(Stickers.sticker_icon(sticker_id).get_size() == Vector2(320, 320))
 		assert(StickerArt.atlas_cell_rect(sticker_id).size == Vector2(320, 320))
 		assert(StickerArt.linear_sticker_texture(sticker_id) != null)
@@ -263,6 +254,13 @@ func _initialize() -> void:
 			for action in group.enemy.actions:
 				assert(action.get("damage_type", "physical") != "magic")
 	assert(not after.has("player_magic_block"))
-	assert(Text.to_bbcode("{defense}방어를 5 얻습니다.").contains("#a65416"))
+	for key in ["{defense}방어", "{resist}마법 저항"]:
+		assert(not Text.to_bbcode(key).contains(Text.Colors.DEFAULT_COLOR))
+	for role in ["공격", "방어", "스킬", "룰"]:
+		var tint := Text.Colors.color_for(role)
+		assert(tint != Text.Colors.DEFAULT_COLOR)
+		assert(Text.to_bbcode("{forge}재련: [%s 카드]" % role).contains(tint))
+		assert(Text.to_bbcode("{forge}재련 x99: [%s 카드]" % role).contains(tint))
+	assert(Text.for_card("카드를 2장 뽑습니다.").contains("[/b]\u2060장"))
 	print("PASS: rebalanced effects, Iron Song forge duration, explicit vs cleanup discards, enemy discard, Wish stream, unified defense, retired pools/enemies")
 	quit()

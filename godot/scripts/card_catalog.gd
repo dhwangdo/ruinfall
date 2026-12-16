@@ -36,6 +36,7 @@ const DECK_NAME_SYLLABLES: Array[String] = [
 	"엘", "알", "일", "올", "울", "벨", "델", "셀", "젤", "첼", "켈", "텔", "펠", "헬",
 ]
 
+const STARTER_COPIES := {"몸 사리기": 3, "반격": 3, "길 트기": 2, "자세 정비": 2}
 const BASIC_CARDS: Array[Dictionary] = [
 	{
 		"name": "연속 베기", "basic_role": "attack", "kind": "strike", "effect": "double_hit", "use_mode": "targeted", "rarity": "basic",
@@ -82,6 +83,21 @@ const BASIC_CARDS: Array[Dictionary] = [
 		"cost": 1, "value": 4, "block_value": 4, "grants_block": true,
 		"description": "{defense}방어를 4 얻습니다.\n{damage}피해를 4 줍니다.",
 	},
+	{
+		"name": "반격", "basic_role": "attack", "kind": "strike", "effect": "double_hit", "use_mode": "targeted", "rarity": "basic",
+		"cost": 1, "value": 5, "attack_hits": 1, "forge_target_name": "방어 카드",
+		"description": "{damage}피해를 5씩 1[2]번 줍니다.\n{forge}재련: [{defense}방어 카드]",
+	},
+	{
+		"name": "길 트기", "basic_role": "attack", "kind": "strike", "effect": "strike", "use_mode": "targeted", "rarity": "basic",
+		"cost": 1, "value": 6, "draw": 1,
+		"description": "{damage}피해를 6 줍니다.\n카드를 1장 뽑습니다.",
+	},
+	{
+		"name": "자세 정비", "basic_role": "defense", "kind": "skill", "effect": "star_guard", "use_mode": "untargeted", "rarity": "basic",
+		"cost": 1, "value": 4,
+		"description": "{defense}방어를 4 얻습니다.\n{star}★을 얻습니다.",
+	},
 ]
 
 const SPECIAL_CARDS: Array[Dictionary] = [
@@ -99,7 +115,7 @@ const SPECIAL_CARDS: Array[Dictionary] = [
 	{"name": "야수화", "kind": "skill", "effect": "beastification", "use_mode": "untargeted", "rarity": "special", "cost": 1, "value": 3, "upgraded_value": 6, "exhaust": true, "playable": true, "forge_target_name": "소멸 카드", "description": "{strength}힘을 3[6] 얻습니다.\n{exhaust}소멸.\n{forge}재련: [{exhaust}소멸 카드]"},
 	{"name": "금속화", "kind": "skill", "effect": "metalization", "use_mode": "untargeted", "rarity": "special", "cost": 1, "value": 2, "upgraded_value": 4, "exhaust": true, "playable": true, "forge_target_name": "사용 불가 카드", "description": "{toughness}강인함을 2[4] 얻습니다.\n{exhaust}소멸.\n{forge}재련: [{unusable}사용 불가 카드]"},
 	{"name": "모래 뿌리기", "kind": "skill", "effect": "sand_toss", "use_mode": "untargeted", "rarity": "special", "cost": 0, "value": 1, "discard_cost": 1, "playable": true, "description": "{discard}버리기 1.\n모든 적에게 {weak}약화를 1 부여합니다."},
-	{"name": "탁월수", "kind": "skill", "effect": "saeongjima", "use_mode": "unplayable", "rarity": "special", "value": 2, "draw": 2, "playable": false, "description": "{unusable}사용 불가.\n이 카드가 버려지면 카드를 무작위로 2장 뽑습니다."},
+	{"name": "전화위복", "kind": "skill", "effect": "saeongjima", "use_mode": "unplayable", "rarity": "special", "value": 2, "draw": 2, "playable": false, "description": "{unusable}사용 불가.\n이 카드가 버려지면 카드를 무작위로 2장 뽑습니다."},
 	{"name": "철의 노래", "kind": "skill", "effect": "iron_song", "use_mode": "untargeted", "rarity": "special", "cost": 1, "value": 5, "forge_target_name": "사용 불가 카드", "playable": true, "description": "{defense}방어를 5 얻습니다.\n다음 턴[과 다다음 턴] 시작 시 반복합니다.\n{forge}재련: [{unusable}사용 불가 카드]"},
 	{"name": "별의 샘", "kind": "skill", "effect": "osiris_sun", "use_mode": "untargeted", "rarity": "special", "spawn_weight": 0.5, "cost": 1, "value": 1, "exhaust": true, "rule": true, "playable": true, "description": "{rule}룰. 턴 시작 시 {star}★을 얻습니다."},
 	{"name": "백스텝", "kind": "skill", "effect": "defend", "use_mode": "untargeted", "rarity": "special", "cost": 0, "value": 5, "playable": true, "description": "{defense}방어를 5 얻습니다."},
@@ -123,7 +139,7 @@ const SPECIAL_CARDS: Array[Dictionary] = [
 	{"name": "진압", "kind": "strike", "effect": "suppression", "use_mode": "targeted", "rarity": "special", "cost": 3, "value": 12, "playable": true, "description": "{damage}피해를 12 줍니다.\n준 {damage}피해만큼 {defense}방어를 얻습니다."},
 	{"name": "사서의 특권", "kind": "skill", "effect": "librarians_privilege", "use_mode": "untargeted", "rarity": "special", "spawn_weight": 0.5, "cost": 2, "value": 1, "exhaust": true, "rule": true, "playable": true, "description": "{rule}룰. 턴 시작 시 카드를 1장 뽑습니다."},
 	DASH,
-	{"name": "치환 합금", "kind": "strike", "effect": "exchange", "use_mode": "targeted", "rarity": "special", "cost": 3, "value": 15, "forge_any": true, "playable": true, "description": "{damage}피해를 15 줍니다.\n[밑패와 비용을 교환합니다.]\n{forge}재련: [아무거나]"},
+	{"name": "치환 합금", "kind": "strike", "effect": "exchange", "use_mode": "targeted", "rarity": "special", "cost": 3, "value": 15, "forge_any": true, "playable": true, "description": "{damage}피해를 15 줍니다.\n[밑패와 비용을 교환합니다.]\n{forge}재련: [비용이 있는 카드]"},
 	{"name": "늑대 부적", "kind": "skill", "effect": "wolf_talisman", "use_mode": "unplayable", "rarity": "special", "value": 1, "playable": false, "description": "{unusable}사용 불가.\n전투 덱에 있는 동안 {strength}힘을 1 얻습니다."},
 	{"name": "거북이 부적", "kind": "skill", "effect": "turtle_talisman", "use_mode": "unplayable", "rarity": "special", "value": 1, "playable": false, "description": "{unusable}사용 불가.\n전투 덱에 있는 동안 {toughness}강인함을 1 얻습니다."},
 	{"name": "가호", "kind": "skill", "effect": "blessing", "use_mode": "untargeted", "rarity": "special", "spawn_weight": 2.0, "cost": 1, "temporary_magic_resistance": 2, "description": "이번 턴 동안 {resist}마법 저항을 2 얻습니다."},
@@ -147,7 +163,7 @@ const SPECIAL_CARDS: Array[Dictionary] = [
 	{"name": "보물 주머니", "kind": "skill", "effect": "dice_treasure_pouch", "use_mode": "untargeted", "rarity": "special", "cost": 1, "playable": true, "description": "5와 15 {die}주사위를 얻습니다."},
 	{"name": "황동 주사위", "kind": "skill", "effect": "dice_brass_die", "use_mode": "untargeted", "rarity": "special", "cost": 1, "value": 7, "grants_block": true, "playable": true, "description": "{defense}방어를 7 얻습니다.\n12 {die}주사위를 얻습니다."},
 	{"name": "운 시험", "kind": "skill", "effect": "dice_luck_test", "use_mode": "untargeted", "rarity": "special", "cost": 1, "draw": 1, "playable": true, "description": "{die}주사위를 2개 얻습니다.\n카드를 1장 뽑습니다."},
-	{"name": "롤 롤 롤", "kind": "skill", "effect": "dice_cascade", "use_mode": "untargeted", "rarity": "special", "cost": 1, "playable": true, "description": "{die}주사위를 3개 얻습니다.\n가장 낮은 {die}주사위를 버립니다."},
+	{"name": "삼중투척", "kind": "skill", "effect": "dice_cascade", "use_mode": "untargeted", "rarity": "special", "cost": 1, "playable": true, "description": "{die}주사위를 3개 얻습니다.\n가장 낮은 {die}주사위를 버립니다."},
 	{"name": "대담한 일격", "kind": "strike", "effect": "dice_bold_strike", "use_mode": "targeted", "rarity": "special", "cost": 2, "value": 18, "playable": true, "description": "{damage}피해를 18 줍니다.\n8, 10, 15 {die}주사위를 얻습니다."},
 	{"name": "과감한 투척", "kind": "skill", "effect": "dice_daring_toss", "use_mode": "untargeted", "rarity": "special", "cost": 0, "discard_cost": 1, "playable": true, "description": "{discard}버리기 1.\n{die}주사위를 2개 얻습니다."},
 	{"name": "되치기", "kind": "strike", "effect": "dice_counter_roll", "use_mode": "targeted", "rarity": "special", "cost": 0, "value": 6, "playable": true, "description": "{damage}피해를 6 줍니다.\n5+ {die}주사위를 소모해\n{die}주사위를 1개 얻습니다."},
@@ -155,7 +171,7 @@ const SPECIAL_CARDS: Array[Dictionary] = [
 	{"name": "승부수", "kind": "strike", "effect": "dice_gamble_strike", "use_mode": "targeted", "rarity": "special", "spawn_weight": 2.0, "cost": 1, "value": 10, "playable": true, "description": "{damage}피해를 10 줍니다.\n8+ {die}주사위를 소모해\n{damage}피해를 15 더 줍니다."},
 	{"name": "서프라이즈", "kind": "strike", "effect": "dice_lucky_punch", "use_mode": "targeted", "rarity": "special", "spawn_weight": 2.0, "cost": 0, "value": 7, "playable": true, "description": "{damage}피해를 7 줍니다.\n12+ {die}주사위를 소모해\n{weak}약화와 {vulnerable}취약을 1 부여합니다."},
 	{"name": "붕괴 광선", "kind": "strike", "effect": "dice_collapse_ray", "use_mode": "targeted", "rarity": "special", "spawn_weight": 2.0, "cost": 0, "value": 15, "playable": true, "description": "15+ {die}주사위를 소모해\n{damage}피해를 15 주고 {weak}약화와 {vulnerable}취약을 2 부여합니다."},
-	{"name": "손금 보기", "kind": "skill", "effect": "dice_palm_reading", "use_mode": "untargeted", "rarity": "special", "cost": 1, "playable": true, "description": "10+ {die}주사위를 소모해\n카드를 무작위로 3장 뽑고 {star}★를 얻습니다."},
+	{"name": "손금 보기", "kind": "skill", "effect": "dice_palm_reading", "use_mode": "untargeted", "rarity": "special", "cost": 1, "playable": true, "description": "10+ {die}주사위를 소모해\n카드를 무작위로 3장 뽑고 {star}★을 얻습니다."},
 	{"name": "굴절 광선", "kind": "skill", "effect": "dice_refracted_ray", "use_mode": "untargeted", "rarity": "special", "cost": 1, "playable": true, "description": "{radiance}광채 1장을 얻습니다.\n15+ {die}주사위를 소모해\n{radiance}광채 2장을 더 얻습니다."},
 	{"name": "천운", "kind": "skill", "effect": "dice_godsend", "use_mode": "untargeted", "rarity": "special", "cost": 0, "playable": true, "description": "16+ {die}주사위를 소모해\n{energy}에너지를 2 얻고 카드를 2장 뽑습니다."},
 	{"name": "파국", "kind": "skill", "effect": "dice_catastrophe", "use_mode": "untargeted", "rarity": "special", "cost": 1, "playable": true, "description": "18+ {die}주사위를 소모해\n모든 적에게 {weak}약화와 {vulnerable}취약을 3 부여합니다."},
@@ -170,18 +186,17 @@ const SPECIAL_CARDS: Array[Dictionary] = [
 	{"name": "운명 조작", "kind": "skill", "effect": "dice_rig_fate", "use_mode": "untargeted", "rarity": "special", "spawn_weight": 0.5, "cost": 1, "exhaust": true, "rule": true, "playable": true, "description": "{rule}룰. {die}주사위를 얻을 때 1개 더 굴려 가장 높은 눈 하나를 얻습니다."},
 ]
 
-const RARE_CARDS: Array[Dictionary] = [
+const BASE_RARE_CARDS: Array[Dictionary] = [
 	{"name": "법리 해석", "kind": "skill", "effect": "legal_interpretation", "use_mode": "untargeted", "rarity": "rare", "cost": 0, "value": 1, "exhaust": true, "playable": true, "description": "파일에서 무작위 {rule}룰 카드 1장을 가져옵니다.\n그 카드의 비용이 이번 전투 동안 1 감소합니다.\n{exhaust}소멸."},
 	{"name": "뽑아내기", "kind": "skill", "effect": "draw_entire_file", "use_mode": "untargeted", "rarity": "rare", "cost": 1, "exhaust": true, "playable": true, "description": "선택한 파일의 카드를 모두 뽑습니다.\n{exhaust}소멸."},
-	{"name": "개박살", "kind": "strike", "effect": "demolish", "use_mode": "targeted", "rarity": "rare", "cost": 3, "value": 20, "playable": true, "description": "{damage}피해를 20 줍니다.\n{vulnerable}취약과 {weak}약화를 2 부여합니다."},
+	{"name": "분쇄", "kind": "strike", "effect": "demolish", "use_mode": "targeted", "rarity": "rare", "cost": 3, "value": 20, "playable": true, "description": "{damage}피해를 20 줍니다.\n{vulnerable}취약과 {weak}약화를 2 부여합니다."},
 	{"name": "아드레날린", "kind": "skill", "effect": "adrenaline", "use_mode": "untargeted", "rarity": "rare", "cost": 0, "value": 2, "draw": 2, "exhaust": true, "playable": true, "description": "체력을 3 잃습니다.\n{energy}에너지를 2 얻고 카드를 2장 뽑습니다.\n{exhaust}소멸."},
 	{"name": "과부하", "kind": "skill", "effect": "overload", "use_mode": "untargeted", "rarity": "rare", "cost": 0, "value": 3, "exhaust": true, "self_debuffs": {"paralysis": 1}, "playable": true, "description": "{energy}에너지를 3 얻습니다.\n{paralysis}마비를 1 얻습니다.\n{exhaust}소멸."},
 	{"name": "초월", "kind": "skill", "effect": "transcend", "use_mode": "untargeted", "rarity": "rare", "cost": 4, "value": 2, "exhaust": true, "playable": true, "description": "{invincible}무적을 2 얻습니다.\n{exhaust}소멸."},
 	{"name": "강철의 폭풍", "kind": "skill", "effect": "steel_storm", "use_mode": "untargeted", "rarity": "rare", "cost": 3, "value": 0, "exhaust": true, "rule": true, "playable": true, "description": "{rule}룰. 턴 종료 시 모든 적에게 현재 {defense}방어만큼 {damage}피해를 줍니다."},
 	{"name": "평행 거울", "kind": "skill", "effect": "parallel_mirror", "use_mode": "untargeted", "rarity": "rare", "cost": 3, "exhaust": true, "playable": true, "description": "손패의 {radiance}광채를 모두 복사합니다.\n{exhaust}소멸."},
 	{"name": "견고한 태세", "kind": "skill", "effect": "sturdy_stance", "use_mode": "untargeted", "rarity": "rare", "cost": 1, "value": 0, "exhaust": true, "rule": true, "playable": true, "description": "{rule}룰. 턴 종료 시 {defense}방어도를 %d까지 보존합니다." % STURDY_STANCE_BLOCK_LIMIT},
-	{"name": "흑요석 단검", "kind": "strike", "effect": "obsidian_dagger", "use_mode": "targeted", "rarity": "rare", "cost": 1, "value": 10, "playable": true, "description": "{damage}피해를 10 줍니다.\n[밑패를 {exhaust}소멸시키고 이 카드를 강화합니다]"},
-	{"name": "DIY", "kind": "skill", "effect": "diy", "use_mode": "untargeted", "rarity": "rare", "cost": 0, "playable": true, "description": "서로 다른 스티커를 3개까지 붙일 수 있습니다."},
+	{"name": "흑요석 단검", "kind": "strike", "effect": "obsidian_dagger", "use_mode": "targeted", "rarity": "rare", "cost": 1, "value": 10, "playable": true, "description": "{damage}피해를 10 줍니다.\n[밑패를 {exhaust}소멸시키고 이 카드를 강화합니다.]"},
 	{"name": "초신성", "kind": "skill", "effect": "supernova", "use_mode": "untargeted", "rarity": "rare", "cost": 0, "value": 3, "exhaust": true, "playable": true, "description": "{star}★{star}★{star}★을 소모하고 {energy}에너지를 3 얻습니다.\n{exhaust}소멸."},
 	{"name": "책 펼치기", "kind": "skill", "effect": "draw_each_file", "use_mode": "untargeted", "rarity": "rare", "cost": 1, "playable": true, "description": "각 파일에서 카드를 1장씩 뽑습니다."},
 	{"name": "대전략가", "kind": "skill", "effect": "super_strategist", "use_mode": "untargeted", "rarity": "rare", "cost": 1, "value": 3, "draw": 2, "exhaust": true, "playable": true, "description": "{star}★{star}★{star}★을 얻습니다.\n카드를 2장 뽑습니다.\n{exhaust}소멸."},
@@ -199,6 +214,10 @@ const RARE_CARDS: Array[Dictionary] = [
 	{"name": "기연", "kind": "skill", "effect": "dice_serendipity", "use_mode": "untargeted", "rarity": "rare", "cost": 0, "playable": true, "description": "19+ {die}주사위를 소모해\n무작위 전설 카드 1장을 {token}토큰으로 얻습니다."},
 	{"name": "메아리", "kind": "skill", "effect": "dice_echo", "use_mode": "untargeted", "rarity": "rare", "cost": 0, "playable": true, "description": "20 {die}주사위를 소모해\n이번 턴에 사용하는 다음 카드가 3번 발동합니다."},
 ]
+const STICKER_RARE_CARDS: Array[Dictionary] = [
+	{"name": "DIY", "kind": "skill", "effect": "diy", "use_mode": "untargeted", "rarity": "rare", "cost": 0, "playable": true, "description": "서로 다른 스티커를 3개까지 붙일 수 있습니다."},
+]
+const RARE_CARDS := BASE_RARE_CARDS + STICKER_RARE_CARDS if CardStickers.ENABLED else BASE_RARE_CARDS
 
 const LEGENDARY_CARDS: Array[Dictionary] = [
 	{"name": "레오", "kind": "skill", "effect": "leo", "use_mode": "untargeted", "rarity": "legendary", "cost": 2, "value": 0, "exhaust": true, "rule": true, "playable": true, "description": "{rule}룰. 내 모든 공격 카드가 2번씩 발동합니다."},
@@ -225,7 +244,7 @@ const PERMANENT_CARDS: Array[Dictionary] = [
 	{"name": "말벌 떼의 단검", "kind": "strike", "effect": "hornet_swarm_dagger", "use_mode": "targeted", "cost": 0,
 		"value": 1, "attack_hits": 15, "tier": 1, "description": "{damage}피해를 1씩 15번 줍니다."},
 	{"name": "스무잎클로버", "effect": "dice_twenty_leaf_clover", "use_mode": "untargeted", "cost": 0,
-		"value": 20, "draw": 2, "tier": 1, "description": "눈이 20인 {die}주사위를 1개 얻습니다.\n카드를 2장 뽑습니다."},
+		"value": 20, "draw": 2, "tier": 1, "description": "20 {die}주사위를 얻습니다.\n카드를 2장 뽑습니다."},
 	{"name": "사형 선고", "effect": "death_sentence", "use_mode": "targeted", "cost": 0, "tier": 2, "description": "체력이 최대 체력의 절반 이하인 적 하나를 즉시 처치합니다."},
 	{"name": "금서 해방", "effect": "legal_interpretation", "use_mode": "untargeted", "cost": 0, "value": 3, "tier": 2, "description": "파일에서 {rule}룰 카드를 3장 가져옵니다.\n가져온 카드의 비용을 1 감소시킵니다."},
 	{"name": "황금 모래시계", "effect": "last_hourglass", "use_mode": "untargeted", "cost": 0, "tier": 3, "description": "이 턴이 끝나면 추가 턴을 1번 얻습니다."},
@@ -250,19 +269,19 @@ static func create_starter_deck(random: RandomNumberGenerator = null) -> Array[D
 	return create_region_one_starter_deck_a(1, random)
 
 
-## Three copies of each of four basics and three Solar Fragments.
+static func field_basics() -> Array[Dictionary]:
+	return BASIC_CARDS.filter(func(card): return not STARTER_COPIES.has(card.name))
+
+
+## Fixed starter composition, shuffled before assigning card IDs.
 static func create_region_one_starter_deck_a(first_id: int = 1, random: RandomNumberGenerator = null) -> Array[Dictionary]:
 	if random == null:
 		random = RandomNumberGenerator.new()
 		random.randomize()
-	var required_names := [TRAILBLAZING_SLASH_NAME, "기회 창출"]
-	var starter_pool := BASIC_CARDS.filter(func(card): return card["name"] in required_names)
-	for role in ["attack", "defense"]:
-		var options := BASIC_CARDS.filter(func(card): return card["basic_role"] == role and card["name"] not in required_names)
-		starter_pool.append(options[CardSampling.weighted_card_index(options, random)])
 	var basic_copies: Array[Dictionary] = []
-	for _copy in range(3):
-		basic_copies.append_array(starter_pool)
+	for card in BASIC_CARDS:
+		for _copy in range(int(STARTER_COPIES.get(card.name, 0))):
+			basic_copies.append(card)
 	var deck: Array[Dictionary] = []
 	for blueprint in _shuffled_pool(basic_copies, random, false):
 		deck.append(_make_card(blueprint, first_id + deck.size()))
@@ -289,16 +308,14 @@ static func _shuffled_pool(pool: Array, random: RandomNumberGenerator, weighted:
 
 static func materialize_field_card_spawns(spawns: Array, first_id: int, random: RandomNumberGenerator) -> Dictionary:
 	var bags := {
-		"basic": _shuffled_pool(BASIC_CARDS, random),
 		"special": _shuffled_pool(SPECIAL_CARDS, random),
 		"rare": _shuffled_pool(RARE_CARDS, random),
 		"mixed": [],
 	}
 	var pools := {
-		"basic": BASIC_CARDS,
 		"special": SPECIAL_CARDS,
 		"rare": RARE_CARDS,
-		"mixed": BASIC_CARDS + SPECIAL_CARDS + RARE_CARDS,
+		"mixed": SPECIAL_CARDS + RARE_CARDS,
 	}
 	var group_used_names: Dictionary = {}
 	var drops: Array = []
@@ -323,7 +340,7 @@ static func materialize_field_card_spawns(spawns: Array, first_id: int, random: 
 			rarity = "special"
 		var choice_group := str(spawn.get("choice_group", ""))
 		var altar_tier := str(spawn.get("altar_tier", ""))
-		var sticker_chance := float(spawn.get("sticker_chance", 0.0))
+		var sticker_chance := float(spawn.get("sticker_chance", 0.0)) if CardStickers.ENABLED else 0.0
 		var weighted := rarity != "mixed"
 		var bag: Array = bags[rarity]
 		if bag.is_empty():
@@ -403,30 +420,19 @@ static func create_region_deck(region_number: int, first_id: int, random: Random
 			legend["edition_bound"] = true
 			cards.append(legend)
 			next_id += 1
-		# Reserve rare slots before drawing basic/special/empty counts from a 1.33x bag.
+		# Common fillers are absent from found decks. Keep their former slots empty.
 		var filler_capacity := capacity - rare_slots - permanent_count
 		if single_card_deck:
 			for _slot in range(filler_capacity):
 				cards.append(_make_card(single_blueprint, next_id))
 				next_id += 1
 		else:
-			var filler_counts := CardSampling.roll_filler_counts(filler_capacity, random)
-			var basic_count := int(filler_counts.basic)
-			var special_count := int(filler_counts.special)
-			# Guarantee two basic kinds, using empty slots before replacing specials.
-			var missing_basics := maxi(0, 2 - basic_count)
-			var empty_count := filler_capacity - basic_count - special_count
-			special_count -= maxi(0, missing_basics - empty_count)
-			basic_count += missing_basics
-			# Only special/rare/legendary copies host generated stickers. Reserve enough
-			# before choosing kinds; consume empty slots first, then excess basics.
-			var missing_specials := maxi(0, int(shape.w) - cards.size() - special_count)
-			empty_count = filler_capacity - basic_count - special_count
-			basic_count -= maxi(0, missing_specials - empty_count)
-			special_count += missing_specials
-			var filler := CardSampling.basic_cards(BASIC_CARDS, basic_count, capacity, random)
-			filler.append_array(CardSampling.special_cards(SPECIAL_CARDS, special_count, capacity, random))
-			for blueprint in filler:
+			var special_count := CardSampling.roll_special_count(filler_capacity, random)
+			if int(shape.w) > 0:
+				special_count = maxi(special_count, int(shape.w) - cards.size())
+			if special_count > filler_capacity or cards.size() + special_count + permanent_count == 0:
+				continue
+			for blueprint in CardSampling.special_cards(SPECIAL_CARDS, special_count, capacity, random):
 				cards.append(_make_card(blueprint, next_id))
 				next_id += 1
 			for tier_index in range(permanent_counts.size()):
@@ -441,16 +447,17 @@ static func create_region_deck(region_number: int, first_id: int, random: Random
 			for _slot in range(capacity):
 				cards.append(_make_card(single_blueprint, next_id))
 				next_id += 1
-		var sticker_candidates: Array[int] = []
-		for index in range(cards.size()):
-			if str(cards[index].get("rarity", "")) in ["special", "rare", "legendary"] \
-					and not CardStickers.compatible_stickers(cards[index]).is_empty():
-				sticker_candidates.append(index)
-		if int(shape.w) > sticker_candidates.size():
-			continue
-		for _sticker in range(int(shape.w)):
-			var index: int = sticker_candidates.pop_at(random.randi_range(0, sticker_candidates.size() - 1))
-			cards[index] = CardStickers.with_random_sticker(cards[index], 1.0, random)
+		if int(shape.w) > 0:
+			var sticker_candidates: Array[int] = []
+			for index in range(cards.size()):
+				if str(cards[index].get("rarity", "")) in ["special", "rare", "legendary"] \
+						and not CardStickers.compatible_stickers(cards[index]).is_empty():
+					sticker_candidates.append(index)
+			if int(shape.w) > sticker_candidates.size():
+				continue
+			for _sticker in range(int(shape.w)):
+				var index: int = sticker_candidates.pop_at(random.randi_range(0, sticker_candidates.size() - 1))
+				cards[index] = CardStickers.with_random_sticker(cards[index], 1.0, random)
 		return {
 			"deck": {
 				"id": "found-r%d-%d" % [k, first_id], "name": _create_deck_name(capacity, random),
@@ -469,12 +476,10 @@ static func roll_region_shape(region_number: int, random: RandomNumberGenerator)
 static func create_region_zero_deck(preset: int, first_id: int, random: RandomNumberGenerator) -> Dictionary:
 	var capacity := 25 if preset == 0 else 20
 	var rare_slots := 1 if preset == 0 else 0
-	var basic_count := 13 if preset == 0 else 14
-	var special_count := 0 if preset == 0 else 2
+	var special_count := 13 if preset == 0 else 16
 	var cards: Array[Dictionary] = []
 	var next_id := first_id
-	var filler := CardSampling.basic_cards(BASIC_CARDS, basic_count, capacity, random)
-	filler.append_array(CardSampling.special_cards(SPECIAL_CARDS, special_count, capacity, random))
+	var filler := CardSampling.special_cards(SPECIAL_CARDS, special_count, capacity, random)
 	for blueprint in filler:
 		cards.append(_make_card(blueprint, next_id))
 		next_id += 1

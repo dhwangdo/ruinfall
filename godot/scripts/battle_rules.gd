@@ -8,7 +8,7 @@ const DiceRules = preload("res://scripts/battle_dice_rules.gd")
 
 const STARTING_ENERGY := 3
 const CARDS_PER_FILE := 5
-const MAX_OBSIDIAN_FORGES := 99
+const MAX_OBSIDIAN_FORGES := CardUse.MAX_OBSIDIAN_FORGES
 const EnemyCatalog = preload("res://scripts/enemy_catalog.gd")
 const CardCatalog = preload("res://scripts/card_catalog.gd")
 const CardStickers = preload("res://scripts/stickers.gd")
@@ -26,7 +26,7 @@ static func start_battle(deck: Array, player_hp: int, encounter: Dictionary = {}
 		random.randomize()
 	var battle_seed := supplied_seed if supplied_seed >= 0 else int(random.randi())
 	var cards: Array = deck.duplicate(true)
-	var editions: Array = deck_editions.duplicate()
+	var editions := DeckEditions.active_ids(deck_editions)
 	var cards_per_file := 4 if editions.has("fantastic") else CARDS_PER_FILE
 	var quick_hammer_forged := 0
 	var quick_hammer_retrieved: Array = []
@@ -108,8 +108,8 @@ static func start_battle(deck: Array, player_hp: int, encounter: Dictionary = {}
 		"player_invulnerability_turns": 0,
 		"energy": STARTING_ENERGY,
 		"max_energy": STARTING_ENERGY,
-		"stars": 1,
-		"temporary_solitaire_actions": 1 + int(editions.has("firstSolitaire")),
+		"stars": 0,
+		"temporary_solitaire_actions": 2 + int(editions.has("firstSolitaire")),
 		"strength": talisman_strength,
 		"pending_strength_loss": 0,
 		"radiance_played_this_turn": 0,
@@ -611,37 +611,17 @@ static func _has_active_rule(state: Dictionary, effect: String) -> bool:
 
 
 static func _resolve_forge_placement(state: Dictionary, moving_card: Dictionary, target_card: Dictionary) -> Dictionary:
-	if target_card.is_empty():
+	var target_cost := effective_card_cost(state, target_card) if target_card.has("cost") else 0
+	if not CardUse.matches_forge_target(moving_card, target_card, target_cost):
 		return {"applied": false, "card": moving_card, "target": target_card}
-	if str(moving_card.get("effect", "")) == "obsidian_dagger":
-		var completed_forges: Array = moving_card.get("forge_costs_completed", [])
-		if completed_forges.size() >= MAX_OBSIDIAN_FORGES or str(target_card.get("kind", "")) != "strike":
-			return {"applied": false, "card": moving_card, "target": target_card}
+	if moving_card.get("effect") == "obsidian_dagger":
 		var dagger := moving_card.duplicate(true)
 		_add_obsidian_forge(dagger)
 		state["forge_count"] = int(state.get("forge_count", 0)) + 1
 		return {"applied": true, "card": dagger, "target": {}, "consumes_target": true}
-	if bool(moving_card.get("forged", false)):
-		return {"applied": false, "card": moving_card, "target": target_card}
-	var target_cost := effective_card_cost(state, target_card) if target_card.has("cost") else 0
-	var forge_target_name := str(moving_card.get("forge_target_name", ""))
-	var target_matches := forge_target_name != "" and forge_target_name == str(target_card.get("name", ""))
-	if forge_target_name == "소멸 카드":
-		target_matches = bool(target_card.get("exhaust", false))
-	elif forge_target_name == "사용 불가 카드":
-		target_matches = not CardUse.is_playable(target_card)
-	var forge_cost_matches := target_card.has("cost") and int(moving_card.get("forge_cost", 2147483647)) == target_cost
-	if moving_card.has("forge_costs"):
-		forge_cost_matches = forge_cost_matches or (target_card.has("cost") and moving_card.get("forge_costs", []).has(target_cost))
-	var exchange := str(moving_card.get("effect", "")) == "exchange" and target_card.has("cost") and moving_card.has("cost")
-	if str(moving_card.get("effect", "")) == "exchange" and not exchange:
-		return {"applied": false, "card": moving_card, "target": target_card}
-	var applied := exchange or forge_cost_matches or bool(moving_card.get("forge_any", false)) or target_matches
-	if not applied:
-		return {"applied": false, "card": moving_card, "target": target_card}
 	var forged_card := moving_card.duplicate(true)
 	var updated_target := target_card.duplicate(true)
-	if exchange:
+	if moving_card.get("effect") == "exchange":
 		forged_card["base_cost"] = moving_card.get("base_cost", moving_card["cost"])
 		updated_target["base_cost"] = target_card.get("base_cost", target_card["cost"])
 		forged_card["cost"] = int(target_card["cost"])
@@ -878,7 +858,7 @@ static func _begin_extra_turn(state: Dictionary, preferred_target_index: int, tu
 
 static func _begin_turn_draw(state: Dictionary, preferred_target_index: int, draw_view: Variant) -> void:
 	_draw_from_files(state, draw_view, true)
-	state["temporary_solitaire_actions"] = 1 + int(state.get("deck_editions", []).has("firstSolitaire"))
+	state["temporary_solitaire_actions"] = 2 + int(state.get("deck_editions", []).has("firstSolitaire"))
 	if state.has("refill_draw_files"):
 		_restore_enemy_target(state, preferred_target_index)
 		_refresh_enemy_intent(state)
@@ -1093,7 +1073,7 @@ static func _apply_enemy_action_effects_step(state: Dictionary, enemies: Array, 
 		pending_summoners.append(enemy_index)
 		state["pending_summoners"] = pending_summoners
 		_record_enemy_turn_message_step(turn_view, enemy_index, enemies[enemy_index],
-			EnemyCatalog.roach_summon_description(), "enemy", "buff", state)
+			EnemyCatalog.roach_summon_description(enemies[enemy_index]), "enemy", "buff", state)
 	_save_enemy_aliases(state)
 	_clear_enemy_discard_target(state, enemy_index)
 
@@ -1648,9 +1628,8 @@ static func _apply_direct_damage(state: Dictionary, damage: int, play_view: Vari
 
 
 static func _apply_card_defense_and_resistance(next: Dictionary, card: Dictionary, effect: String, total_damage: int, enemy_hp_before_attack: int) -> void:
-	var gains_block := bool(card.get("grants_block", false)) or effect in ["defend", "scale_armor", "deflect", "star_guard", "iron_song", "iron_wave", "water_wave"]
 	var defense := 0
-	if gains_block:
+	if CardUse.grants_base_block(card):
 		var base_block := int(card.get("block_value", card.get("value", 0)))
 		if effect == "dice_safety_net":
 			var safety_res := DiceRules.consume_qualifying(next, 5)
@@ -2838,18 +2817,18 @@ static func _spawn_enemy_minions(state: Dictionary) -> void:
 			continue
 		parent["summons_created"] = int(parent.get("summons_created", 0)) + EnemyCatalog.ROACH_SUMMON_COUNT
 		enemies[parent_index] = parent
-		var summon_hp := floori(float(EnemyCatalog.ROACH_BASE_HP) * float(parent.get("summon_hp_multiplier", 1.0)))
+		var summon_stats := EnemyCatalog.roach_summon_stats(parent)
 		for _summon_index in EnemyCatalog.ROACH_SUMMON_COUNT:
 			enemies.append({
 				"id": next_id,
 				"name": "새끼 바퀴",
-				"hp": summon_hp,
-				"max_hp": summon_hp,
+				"hp": summon_stats.hp,
+				"max_hp": summon_stats.hp,
 				"strength": 0,
 				"vulnerable": 0,
 				"weak": 0,
 				"physical_block": 0,
-				"actions": [{"damage": EnemyCatalog.ROACH_BASE_DAMAGE, "cycle": true}],
+				"actions": [{"damage": summon_stats.damage, "cycle": true}],
 				"action_index": 0,
 				"first_action_completed": false,
 				"death_resolved": false,
@@ -2857,7 +2836,7 @@ static func _spawn_enemy_minions(state: Dictionary) -> void:
 				"trait": "",
 			})
 			next_id += 1
-		state["message"] += " · " + EnemyCatalog.roach_summon_description()
+		state["message"] += " · " + EnemyCatalog.roach_summon_description(parent)
 	state["enemies"] = enemies
 	state["pending_summoners"] = []
 	_ensure_living_target(state)
@@ -3054,34 +3033,10 @@ static func effective_card_cost(state: Dictionary, card: Dictionary) -> int:
 	return cost
 
 
-static func sort_hand_by_cost(state: Dictionary, hand: Array) -> Array[Dictionary]:
-	var rarity_rank := {"legendary": 0, "rare": 1, "permanent": 2, "special": 3, "basic": 4, "starter": 5, "status": 6}
-	var sortable: Array[Dictionary] = []
-	for index in range(hand.size()):
-		var card: Dictionary = hand[index]
-		var sort_cost := INF
-		if not CardUse.is_playable(card):
-			sort_cost = -999.0
-		elif card.has("cost"):
-			sort_cost = float(effective_card_cost(state, card))
-		sortable.append({
-			"card": card,
-			"cost": sort_cost,
-			"rarity": int(rarity_rank.get(str(card.get("rarity", "status")), 6)),
-			"index": index,
-		})
-	sortable.sort_custom(func(left: Dictionary, right: Dictionary) -> bool:
-		if float(left["cost"]) != float(right["cost"]):
-			return float(left["cost"]) < float(right["cost"])
-		if int(left["rarity"]) != int(right["rarity"]):
-			return int(left["rarity"]) < int(right["rarity"])
-		return int(left["index"]) < int(right["index"])
-	)
-	var sorted_hand: Array[Dictionary] = []
-	for entry in sortable:
-		var card: Dictionary = entry["card"]
-		sorted_hand.append(card.duplicate(true))
-	return sorted_hand
+static func sort_hand(state: Dictionary, hand: Array) -> Array[Dictionary]:
+	var sorted := preload("res://scripts/deck_card_view.gd").sorted_cards(hand,
+		func(card: Dictionary) -> int: return effective_card_cost(state, card))
+	return sorted.duplicate(true)
 
 
 static func can_pay_card_cost(state: Dictionary, card: Dictionary) -> bool:

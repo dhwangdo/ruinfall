@@ -5,15 +5,8 @@ const CardUse = preload("res://scripts/card_use.gd")
 const CardStickers = preload("res://scripts/stickers.gd")
 const DeckEditorRules = preload("res://scripts/deck_editor_rules.gd")
 const DeckEditions = preload("res://scripts/deck_editions.gd")
-
-const RARITY_RANK := {
-	"legendary": 0,
-	"rare": 1,
-	"permanent": 2,
-	"special": 3,
-	"basic": 4,
-	"starter": 5,
-	"status": 6,
+const RARITY_ORDER := {
+	"legendary": 0, "rare": 1, "permanent": 2, "special": 3, "basic": 4, "starter": 4, "status": 5,
 }
 
 
@@ -96,14 +89,18 @@ static func _group_key(card: Dictionary) -> String:
 	])
 
 
-static func sort_cards_by_rarity_desc(cards: Array) -> Array:
+static func sorted_cards(cards: Array, cost_for: Callable = Callable()) -> Array[Dictionary]:
 	var wrapped: Array[Dictionary] = []
 	for index in range(cards.size()):
-		var card_val = cards[index]
-		if card_val is Dictionary:
-			wrapped.append({"card": card_val, "source_index": index})
+		if not cards[index] is Dictionary:
+			continue
+		var card: Dictionary = cards[index]
+		var group := {"card": card, "source_index": index}
+		if cost_for.is_valid() and card.has("cost") and CardUse.is_playable(card):
+			group["sort_cost"] = cost_for.call(card)
+		wrapped.append(group)
 	wrapped.sort_custom(_card_group_less)
-	var sorted: Array = []
+	var sorted: Array[Dictionary] = []
 	for item in wrapped:
 		sorted.append(item["card"])
 	return sorted
@@ -112,12 +109,16 @@ static func sort_cards_by_rarity_desc(cards: Array) -> Array:
 static func _card_group_less(left: Dictionary, right: Dictionary) -> bool:
 	var left_card: Dictionary = left["card"]
 	var right_card: Dictionary = right["card"]
-	var left_rarity := int(RARITY_RANK.get(str(left_card.get("rarity", "")), 99))
-	var right_rarity := int(RARITY_RANK.get(str(right_card.get("rarity", "")), 99))
-	if left_rarity != right_rarity:
-		return left_rarity < right_rarity
-	var left_cost := _card_cost(left_card)
-	var right_cost := _card_cost(right_card)
+	var left_rank := int(RARITY_ORDER.get(left_card.get("rarity", ""), 6))
+	var right_rank := int(RARITY_ORDER.get(right_card.get("rarity", ""), 6))
+	if left_rank != right_rank:
+		return left_rank < right_rank
+	var left_role := CardUse.role(left_card)
+	var right_role := CardUse.role(right_card)
+	if left_role != right_role:
+		return left_role < right_role
+	var left_cost := int(left.sort_cost) if left.has("sort_cost") else _card_cost(left_card)
+	var right_cost := int(right.sort_cost) if right.has("sort_cost") else _card_cost(right_card)
 	if left_cost != right_cost:
 		return left_cost < right_cost
 	var left_name := str(left_card.get("name", ""))

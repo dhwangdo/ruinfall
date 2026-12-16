@@ -1,7 +1,9 @@
 extends RefCounted
 
 const CardStickers = preload("res://scripts/stickers.gd")
-const CardKeywords = preload("res://scripts/card_keywords.gd")
+const CompactCardView = preload("res://scripts/compact_card_view.gd")
+const Formatter = preload("res://scripts/card_description_formatter.gd")
+const DescriptionText = preload("res://scripts/card_description_text.gd")
 const PretendardCardFont = preload("res://assets/fonts/PretendardVariable.woff2")
 
 static var _name_font: FontVariation
@@ -36,12 +38,9 @@ static func compact(
 	var slot := Control.new()
 	slot.custom_minimum_size = card_size * scale
 	slot.mouse_filter = Control.MOUSE_FILTER_PASS
-	var border_color := Color("#8f9090")
-	if str(card.get("rarity", "")) in ["rare", "legendary"]:
-		border_color = Color("#e2b632")
 	var card_style := StyleBoxFlat.new()
 	card_style.bg_color = Color("#e1ded5")
-	card_style.border_color = border_color
+	card_style.border_color = CompactCardView.rarity_frame_color(card)
 	card_style.set_border_width_all(4)
 	card_style.set_corner_radius_all(4)
 	card_style.content_margin_left = 3
@@ -64,65 +63,44 @@ static func compact(
 	body.add_theme_constant_override("separation", 0)
 	card_panel.add_child(body)
 	var header_style := StyleBoxFlat.new()
-	var header_color := Color("#756a60")
-	match str(card.get("rarity", "")):
-		"starter", "basic":
-			header_color = Color("#555b60")
-		"status":
-			header_color = Color("#e34b58")
-		"special":
-			header_color = Color("#3976a1")
-		"rare":
-			header_color = Color("#7439a6")
-		"permanent":
-			header_color = Color("#823b2e")
-		"legendary":
-			header_color = Color("#a87924")
-	header_style.bg_color = header_color
+	var rarity := str(card.get("rarity", ""))
+	header_style.bg_color = CompactCardView.rarity_band_color(rarity, CompactCardView.is_native_token(card))
 	header_style.set_border_width_all(0)
 	header_style.set_corner_radius_all(3)
-	header_style.content_margin_left = 4
-	header_style.content_margin_right = 4
+	header_style.content_margin_left = 0
+	header_style.content_margin_right = 0
 	header_style.content_margin_top = 1
 	header_style.content_margin_bottom = 1
-	var header_panel := PanelContainer.new()
+	var header_panel := CompactCardView.RoleMark.new(card, 12.0, 3.0)
 	header_panel.mouse_filter = Control.MOUSE_FILTER_PASS
 	header_panel.custom_minimum_size.y = 22
 	header_panel.add_theme_stylebox_override("panel", header_style)
-	var header := HBoxContainer.new()
-	header.mouse_filter = Control.MOUSE_FILTER_PASS
 	var cost := Label.new()
 	cost.mouse_filter = Control.MOUSE_FILTER_PASS
 	cost.text = str(CardStickers.card_energy_cost(card)) if card.has("cost") else "—"
 	cost.add_theme_font_size_override("font_size", 13)
 	cost.add_theme_font_override("font", _cost_font)
 	cost.add_theme_color_override("font_color", Color.WHITE)
-	header.add_child(cost)
 	var card_name := Label.new()
 	card_name.mouse_filter = Control.MOUSE_FILTER_PASS
 	card_name.text = str(card.get("name", "카드"))
-	card_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card_name.add_theme_font_size_override("font_size", 9)
 	card_name.add_theme_font_override("font", _name_font)
 	card_name.add_theme_color_override("font_color", Color.WHITE)
-	card_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	card_name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	card_name.clip_text = true
-	header.add_child(card_name)
-	header_panel.add_child(header)
+	header_panel.add_title(card_name, cost, card_size.x - 6.0, 9)
 	body.add_child(header_panel)
 	var card_body := Control.new()
 	card_body.mouse_filter = Control.MOUSE_FILTER_PASS
 	card_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_child(card_body)
-	var description := CardKeywords.plain_text(str(card.get("description", "효과 정보 없음")))
+	var description := Formatter.format_compact(card) if card.has("description") else "효과 정보 없음"
 	var description_label := Label.new()
+	description_label.name = "PreviewDescription"
 	description_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	description_label.offset_left = 3
 	description_label.offset_top = 2
 	description_label.offset_right = -3
 	description_label.offset_bottom = -25
-	description_label.text = description
+	description_label.text = DescriptionText.keep_words(description)
 	description_label.add_theme_font_size_override("font_size", 7)
 	description_label.add_theme_font_override("font", _body_font)
 	description_label.add_theme_color_override("font_color", Color("#292b28"))

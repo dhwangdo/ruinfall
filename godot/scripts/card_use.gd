@@ -1,5 +1,12 @@
 extends RefCounted
 
+enum Role { ATTACK, DEFENSE, SKILL, RULE }
+
+const MAX_OBSIDIAN_FORGES := 99
+const FORGE_ROLES := {
+	"공격 카드": Role.ATTACK, "방어 카드": Role.DEFENSE, "스킬 카드": Role.SKILL, "룰 카드": Role.RULE,
+}
+
 const UNPLAYABLE := "unplayable"
 const TARGETED := "targeted"
 const UNTARGETED := "untargeted"
@@ -20,7 +27,8 @@ static func mode(card: Dictionary) -> String:
 		return UNPLAYABLE
 	var effect := str(card.get("effect", ""))
 	if effect == "sand_toss" or (effect == "spinning_slash" and bool(card.get("forged", card.get("upgraded", false)))):
-		card["use_mode"] = UNTARGETED
+		if not card.is_read_only():
+			card["use_mode"] = UNTARGETED
 		return UNTARGETED
 	var stored := str(card.get("use_mode", ""))
 	if MODES.has(stored):
@@ -33,12 +41,57 @@ static func mode(card: Dictionary) -> String:
 		resolved = TARGETED
 	elif is_attack(card):
 		resolved = UNTARGETED if UNTARGETED_ATTACK_EFFECTS.has(effect) else TARGETED
-	card["use_mode"] = resolved
+	if not card.is_read_only():
+		card["use_mode"] = resolved
 	return resolved
 
 
 static func is_attack(card: Dictionary) -> bool:
 	return str(card.get("kind", "")) == "strike" or ATTACK_EFFECTS.has(str(card.get("effect", "")))
+
+
+static func grants_base_block(card: Dictionary) -> bool:
+	return bool(card.get("grants_block", false)) or card.get("effect") in [
+		"defend", "scale_armor", "deflect", "star_guard", "iron_song", "iron_wave", "water_wave",
+	]
+
+
+# Keep the marker, display order and forge eligibility in sync for hybrid cards.
+static func role(card: Dictionary) -> Role:
+	if bool(card.get("rule", false)):
+		return Role.RULE
+	if is_attack(card):
+		return Role.ATTACK
+	if grants_base_block(card):
+		return Role.DEFENSE
+	return Role.SKILL
+
+
+# The preview passes sticker cost. Combat supplies the current effective cost.
+static func matches_forge_target(moving: Dictionary, target: Dictionary, target_cost: int) -> bool:
+	if target.is_empty():
+		return false
+	if moving.get("effect") == "obsidian_dagger":
+		return moving.get("forge_costs_completed", []).size() < MAX_OBSIDIAN_FORGES and role(target) == Role.ATTACK
+	if moving.get("forged", false):
+		return false
+	if moving.get("effect") == "exchange":
+		return moving.has("cost") and target.has("cost")
+	if moving.get("forge_any", false):
+		return true
+	if moving.has("forge_cost") or moving.has("forge_costs"):
+		return target.has("cost") and (moving.get("forge_cost") == target_cost \
+			or moving.get("forge_costs", []).has(target_cost))
+	var requirement := str(moving.get("forge_target_name", ""))
+	if FORGE_ROLES.has(requirement):
+		return role(target) == FORGE_ROLES[requirement]
+	match requirement:
+		"소멸 카드":
+			return bool(target.get("exhaust", false))
+		"사용 불가 카드":
+			return not is_playable(target)
+		_:
+			return not requirement.is_empty() and requirement == str(target.get("name", ""))
 
 
 static func is_playable(card: Dictionary) -> bool:
