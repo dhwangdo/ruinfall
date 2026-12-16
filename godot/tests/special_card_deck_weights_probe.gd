@@ -25,18 +25,26 @@ func _check_kind_weights() -> void:
 	for card in Catalog.RARE_CARDS + Catalog.LEGENDARY_CARDS:
 		if card.get("rule", false):
 			assert(card.get("spawn_weight", 1.0) == 1.0)
-	var names := HALF_WEIGHT_NAMES + ["백스텝", "운 시험", "파국", "가호", "수레바퀴"]
+	var names := HALF_WEIGHT_NAMES + ["백스텝", "운 시험", "파국", "가호", "수레바퀴", "용맹한 일격"]
 	var pool := Catalog.SPECIAL_CARDS.filter(func(card): return card.name in names)
 	assert(pool.size() == names.size())
+	# Role is sampled first. Spawn weights compete only within that role.
+	var weights := {}
+	var role_totals := [0.0, 0.0, 0.0, 0.0]
+	for card in pool:
+		var weight := 0.5 if card.name in HALF_WEIGHT_NAMES or card.name == "수레바퀴" else (2.0 if card.name in DOUBLE_WEIGHT_NAMES else 1.0)
+		weights[card.name] = weight
+		role_totals[Sampling.CardUse.role(card)] += weight
 	var random := RandomNumberGenerator.new()
 	random.seed = 314159
 	var counts := {}
 	for _sample in range(12000):
 		var card_name: String = Sampling.special_cards(pool, 1, 25, random)[0].name
 		counts[card_name] = int(counts.get(card_name, 0)) + 1
-	for card_name in names:
-		var weight := 0.5 if card_name in HALF_WEIGHT_NAMES or card_name == "수레바퀴" else (2.0 if card_name == "가호" else 1.0)
-		assert(absf(float(counts[card_name]) / 12000.0 - weight / 7.0) < 0.015)
+	for card in pool:
+		var role := Sampling.CardUse.role(card)
+		var expected: float = [0.3, 0.3, 0.3, 0.1][role] * weights[card.name] / role_totals[role]
+		assert(absf(float(counts[card.name]) / 12000.0 - expected) < 0.015, card.name)
 	var small_pool := pool.slice(0, 3)
 	var complete_pool := Sampling.special_cards(small_pool, 3, 80, random)
 	for card in small_pool:

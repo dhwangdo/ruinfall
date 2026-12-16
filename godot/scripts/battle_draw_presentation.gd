@@ -6,8 +6,7 @@ const CardFlights = preload("res://scripts/battle_card_flights.gd")
 const CardDepartures = preload("res://scripts/battle_card_departures.gd")
 const CardVisualScale = preload("res://scripts/card_visual_scale.gd")
 const HoldGuide = preload("res://scripts/battle_hold_guide.gd")
-const HAND_DRAW_DELAY_SECONDS := 0.36
-const TURN_DRAW_DELAY_SECONDS := 0.18
+const TURN_BANNER_SECONDS := 0.56
 const HIDDEN_MODULATE_META := &"draw_original_modulate"
 
 var active := false
@@ -52,7 +51,7 @@ func invalidate() -> void:
 
 
 func begin_hand_draw(game, draw_view: Dictionary, final_state: Dictionary) -> void:
-	begin_prepared(game, draw_view, final_state, HAND_DRAW_DELAY_SECONDS)
+	begin_prepared(game, draw_view, final_state, not game.battle_state.has("refill_draw_files"))
 
 
 func begin_confiscations(game, confiscations: Array, card_scale: float) -> void:
@@ -79,8 +78,48 @@ func begin_confiscations(game, confiscations: Array, card_scale: float) -> void:
 		game._show_battle()
 
 
+func turn_banner(game, player_turn: bool, turn: int) -> bool:
+	var ticket := generation
+	var caption := "내 턴" if player_turn else "적 턴"
+	game.game_audio.effect("turn_player" if player_turn else "turn_enemy")
+	var band := ColorRect.new()
+	band.name = "BattleTurnBanner"
+	band.color = Color("#16171a", 0.84)
+	band.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	band.z_index = 118
+	game.add_child(band)
+	band.anchor_top = 0.5
+	band.anchor_bottom = 0.5
+	band.anchor_right = 1.0
+	band.offset_right = 0.0
+	band.offset_top = -44
+	band.offset_bottom = 44
+	var lines := VBoxContainer.new()
+	lines.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	lines.alignment = BoxContainer.ALIGNMENT_CENTER
+	lines.add_theme_constant_override("separation", 0)
+	lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	band.add_child(lines)
+	for label in [game._label(caption, 34, Color("#e7e6e2")), game._label("%d턴" % turn, 20, Color("#e5c76a"))]:
+		label.add_theme_font_override("font", game.battle_card_cost_font)
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		lines.add_child(label)
+	var duration := BattleSpeed.seconds(TURN_BANNER_SECONDS)
+	if not _reduced_motion():
+		band.modulate.a = 0.0
+		var tween := band.create_tween()
+		tween.tween_property(band, "modulate:a", 1.0, duration * 0.12)
+		tween.tween_interval(duration * 0.70)
+		tween.tween_property(band, "modulate:a", 0.0, duration * 0.18)
+	await game.get_tree().create_timer(duration).timeout
+	if is_instance_valid(band):
+		band.queue_free()
+	return _is_current(game, ticket)
+
+
 func begin_prepared(game, draw_view: Dictionary, final_state: Dictionary,
-		delay_seconds: float = TURN_DRAW_DELAY_SECONDS) -> void:
+		announce_turn := true) -> void:
 	if final_state.get("status") != "playing":
 		game.battle_state = final_state
 		game._show_battle()
@@ -92,23 +131,84 @@ func begin_prepared(game, draw_view: Dictionary, final_state: Dictionary,
 	var file_indexes: Array = draw_view.get("file_indexes", [])
 	show_file_lights(game, file_indexes)
 	var ticket := generation
-	await game.get_tree().create_timer(BattleSpeed.seconds(maxf(delay_seconds, 0.0))).timeout
+	if announce_turn:
+		if not await turn_banner(game, true, int(final_state["turn"])):
+			return
+	else:
+		await game.get_tree().create_timer(BattleSpeed.seconds(0.18)).timeout
 	if not _is_current(game, ticket):
 		return
 	var origins := capture_origins(game)
-	var cleared: Dictionary = draw_view.get("cleared", {})
-	if cleared.is_empty():
-		await apply_state(game, final_state, origins, file_indexes)
+	if final_state.has("refill_draw_files"):
+		await _present_clear(game, draw_view, final_state, origins)
 		return
-	if not await apply_state(game, cleared, origins, file_indexes, true):
-		return
-	ticket = generation
-	show_file_lights(game, final_state.get("refill_draw_files", []))
-	_show_clear_notice(game)
-	await game.get_tree().create_timer(BattleSpeed.seconds(0.9)).timeout
+	await apply_state(game, final_state, origins, file_indexes)
+
+
+func _present_clear(game, draw_view: Dictionary, prepared: Dictionary, origins: Dictionary) -> void:
+	var returning: Dictionary = draw_view["returning"]
+	game.battle_state = draw_view["cleared"]
+	game._show_battle(true)
+	var ticket := generation
+	var empty_files: Array = draw_view["file_indexes"].filter(func(i): return not returning.has(i))
+	show_file_lights(game, empty_files)
+	var layer := Control.new()
+	layer.name = "BattleClearFlights"
+	layer.z_index = 110
+	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	game.add_child(layer)
+	var ghosts := {}
+	var duration := 0.04 if _reduced_motion() else 0.30
+	for index in returning:
+		var card: Dictionary = returning[index]
+		if not origins.has(card.id):
+			continue
+		var origin: Rect2 = origins[card.id]
+		var ghost: Control = game._card_widget(card, false, false, false)
+		layer.add_child(ghost)
+		ghost.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
+		CardVisualScale.apply(ghost, origin.size.x / CardVisualScale.BASE_SIZE.x)
+		ghost.global_position = origin.position
+		_add_draw_light(ghost)
+		ghosts[index] = ghost
+		var toward_hand := Vector2(game.size.x * 0.5 - origin.size.x * 0.5, game.size.y - origin.size.y)
+		# Travel most of the way down while keeping the source files distinguishable.
+		var pause_at := Vector2(lerpf(origin.position.x, toward_hand.x, 0.24),
+			lerpf(origin.position.y, toward_hand.y, 0.64))
+		ghost.create_tween().tween_property(ghost, "global_position", pause_at, BattleSpeed.seconds(duration)).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	await game.get_tree().create_timer(BattleSpeed.seconds(duration)).timeout
 	if not _is_current(game, ticket):
 		return
-	game._show_battle()
+	_show_clear_notice(game)
+	await game.get_tree().create_timer(BattleSpeed.seconds(0.52)).timeout
+	if not _is_current(game, ticket):
+		return
+	# Keep the lifted cards in place while rebuilding the reshuffled piles underneath.
+	game.remove_child(layer)
+	game.battle_state = prepared
+	game._show_battle(true)
+	game.add_child(layer)
+	ticket = generation
+	for index in ghosts:
+		var button = game.battle_pile_widgets[index]
+		var top: Control = button.file_drag_previews.get(prepared.piles[index].size() - 1)
+		if is_instance_valid(top):
+			top.modulate.a = 0.0
+		var light: Control = button.get_node_or_null("DrawOpportunityLight")
+		if light:
+			light.hide()
+	await game.get_tree().process_frame
+	await game.get_tree().process_frame
+	if not _is_current(game, ticket):
+		return
+	var destinations := capture_origins(game)
+	for index in ghosts:
+		var ghost: Control = ghosts[index]
+		var target: Rect2 = destinations.get(returning[index].id, origins[returning[index].id])
+		ghost.create_tween().tween_property(ghost, "global_position", target.position, BattleSpeed.seconds(duration)).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+	await game.get_tree().create_timer(BattleSpeed.seconds(duration)).timeout
+	if _is_current(game, ticket):
+		game._show_battle()
 
 
 func capture_origins(game) -> Dictionary:
@@ -252,7 +352,7 @@ func _show_clear_notice(game) -> void:
 	overlay.name = "BattlePileClearNotice"
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	overlay.z_index = 105
+	overlay.z_index = 115
 	game.add_child(overlay)
 	var label := Label.new()
 	label.text = "CLEAR!"

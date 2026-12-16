@@ -177,18 +177,44 @@ func _check_refill_draw_lights() -> void:
 	game.battle_state.discard = [refill]
 	game._show_battle()
 	game._end_turn()
-	await _check_draw_light_transfer(game, 0, 2)
-	assert(game.battle_state.refill_draw_files == [1, 2] and game._battle_drop_available())
+	var saw_pause := false
+	var saw_turn := false
+	for frame in 600:
+		await process_frame
+		if game.has_node("BattleTurnBanner"):
+			var banner := game.get_node("BattleTurnBanner") as ColorRect
+			assert(banner.size.x == game.size.x and banner.size.y == 88)
+			assert(banner.color == Color("#16171a", 0.84))
+			var labels := banner.get_child(0)
+			assert(labels.get_child(0).get_theme_font("font") == game.battle_card_cost_font)
+			assert(labels.get_child(0).get_theme_color("font_color") == Color("#e7e6e2"))
+			assert(labels.get_child(1).get_theme_color("font_color") == Color("#e5c76a"))
+			assert(labels.get_combined_minimum_size().y <= banner.size.y)
+			assert(banner.get_child(0).get_child(0).text == "내 턴")
+			assert(banner.get_child(0).get_child(1).text == "2턴")
+			saw_turn = true
+		if game.has_node("BattlePileClearNotice"):
+			var flight := game.get_node("BattleClearFlights")
+			assert(flight.get_child_count() == 1 and flight.get_child(0).has_node("DrawOpportunityLight"))
+			assert(flight.get_child(0).get_global_rect().get_center().y > game.size.y * 0.55)
+			assert(game.battle_state.hand.is_empty())
+			saw_pause = true
+		if not game.battle_turn_resolving and not game.battle_draw_presentation.active:
+			break
+	assert(saw_turn and saw_pause)
+	assert(game.battle_state.refill_draw_files == [0, 1, 2] and game._battle_drop_available())
+	assert(game.battle_state.piles[0].back().id == first.id and game.battle_state.hand.is_empty())
+	assert(game.battle_pile_widgets[0].has_node("DrawOpportunityLight"))
 	assert(game.active_battle_end_button.text == "카드 뽑기")
 	var draw_focus := game.get_node("BattleChoiceFocus") as Control
 	assert(draw_focus.get_node("BattleChoiceDimmer").visible)
 	assert(draw_focus.mouse_filter == Control.MOUSE_FILTER_IGNORE)
 	assert(game.battle_pile_widgets[1].has_node("DrawOpportunityLight"))
 	assert(game.battle_pile_widgets[2].has_node("DrawOpportunityLight"))
-	game._on_battle_card_dropped(Rules.SolitaireRules.file_payload(game.battle_state, 0, 0), "file", 1)
+	game._on_battle_card_dropped(Rules.SolitaireRules.file_payload(game.battle_state, 0, 1), "file", 1)
 	assert(game.battle_pile_widgets[1].has_node("DrawOpportunityLight"))
 	game._end_turn()
-	assert(not game.battle_pile_widgets[0].has_node("DrawOpportunityLight"))
+	assert(game.battle_pile_widgets[0].has_node("DrawOpportunityLight"))
 	await _check_draw_light_transfer(game, 1, 2)
 	assert(game.battle_state.hand.size() == 2 and game.active_battle_end_button.text == "2턴 종료")
 	assert(not game.has_node("BattleChoiceFocus"))
@@ -200,13 +226,14 @@ func _check_refill_draw_lights() -> void:
 
 
 func _check_draw_light_transfer(game: Game, source: int, empty: int) -> void:
+	var source_id: int = game.battle_state.piles[source].back().id
 	var saw_lit_ghost := false
 	for _frame in range(480):
 		await process_frame
 		var layer = game.battle_draw_presentation.active_flights
 		if is_instance_valid(layer) and layer.name == "BattleDrawFlights":
 			for flight in layer._flights:
-				if flight.ghost.has_node("DrawOpportunityLight"):
+				if flight.target == game.battle_hand_card_widgets.get(source_id) and flight.ghost.has_node("DrawOpportunityLight"):
 					assert(not game.battle_pile_widgets[source].has_node("DrawOpportunityLight"))
 					assert(game.battle_pile_widgets[empty].has_node("DrawOpportunityLight"))
 					saw_lit_ghost = true

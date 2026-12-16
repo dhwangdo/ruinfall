@@ -93,7 +93,7 @@ func _ready() -> void:
 	content.add_child(_animation_speed_row())
 	content.add_child(_volume_row(true))
 	content.add_child(_volume_row(false))
-	var credits := _label("Willow and the Light · Dama-May · Tranquility Base (Ogg 변환)\nKevin MacLeod (incompetech.com) · CC BY 4.0\nhttps://creativecommons.org/licenses/by/4.0/", 13, Color("#afbab5"))
+	var credits := _label("Willow and the Light · Dama-May · Tranquility Base (Ogg 변환)\nNight Cave · Decisions\nKevin MacLeod (incompetech.com) · CC BY 4.0\nhttps://creativecommons.org/licenses/by/4.0/", 13, Color("#afbab5"))
 	credits.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	credits.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	content.add_child(credits)

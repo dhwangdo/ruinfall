@@ -4,7 +4,6 @@ const Rules := preload("res://scripts/map_rules.gd")
 const RunSave := preload("res://scripts/run_save.gd")
 const Battle := preload("res://scripts/battle_rules.gd")
 const Catalog := preload("res://scripts/card_catalog.gd")
-const CardUse := preload("res://scripts/card_use.gd")
 const Formatter := preload("res://scripts/card_description_formatter.gd")
 const DeckView := preload("res://scripts/deck_card_view.gd")
 const Services := preload("res://scripts/sticker_services.gd")
@@ -36,7 +35,7 @@ func run() -> void:
 	var deck: Dictionary = game.run_state.owned_decks[0]
 	assert(deck.id == "starter" and deck.capacity == 20 and deck.rare_slot_capacity == 0)
 	# Floor-card materialization also advances the shared ID counter.
-	assert(deck.cards.size() == 13 and game.run_state.next_card_id >= 14)
+	assert(deck.cards.size() == 12 and game.run_state.next_card_id >= 13)
 	assert(game.run_state.deck == deck.cards and game.run_state.active_deck_id == deck.id)
 	assert(game.run_state.player_hp == 70 and game.run_state.max_hp == 70)
 	assert(game.run_state.gods_lament_charges == 0)
@@ -57,7 +56,7 @@ func run() -> void:
 			attacks[card.name] = true
 		else:
 			defenses[card.name] = true
-	assert(attacks.size() == 2 and defenses.size() == 2 and solar_count == 3)
+	assert(attacks.size() == 2 and defenses.size() == 2 and solar_count == 2)
 	_check_starter_actions(deck.cards)
 	_check_display_order(deck.cards)
 	await _check_region_entry_and_save(game)
@@ -71,48 +70,45 @@ func _check_starter_actions(cards: Array) -> void:
 	var by_name := {}
 	for card in cards:
 		by_name[card.name] = card
-	var strike: Dictionary = by_name["반격"]
+	var strike: Dictionary = by_name["연속 베기"]
 	var guard: Dictionary = by_name["몸 사리기"]
 	var draw: Dictionary = by_name["길 트기"]
 	var prepare: Dictionary = by_name["자세 정비"]
 	for card in [strike, guard, draw, prepare]:
 		assert(Services.transmuter_candidates(card).all(func(c): return not Catalog.STARTER_COPIES.has(c.name)))
-	assert(Formatter.format(strike).contains("재련: [방어 카드]"))
-	assert(CardUse.matches_forge_target(strike, prepare, prepare.cost))
-	assert(not CardUse.matches_forge_target(strike, draw, draw.cost))
+		assert(not Formatter.format(card).contains("재련"))
+	assert(Catalog.RARE_CARDS.any(func(c): return c.effect == "foresight" and c.rarity == "rare"))
+	assert(not Catalog.SPECIAL_CARDS.any(func(c): return c.effect == "foresight"))
 	var enemy := {"name": "target", "hp": 100, "max_hp": 100, "actions": [{"damage": 0}]}
 	var before := Battle.start_battle([], 70, enemy, 70, [], 20, null, 42, true)
 	var spare: Dictionary = by_name["태양의 파편"]
 	before.piles = [[prepare, strike], [guard], [spare, draw], []].duplicate(true)
 	for pile in before.piles:
 		Battle._reveal_file_top(pile)
-	var unforged := Battle.draw_opening_hand(before)
-	assert(Battle.play_card(unforged, strike.id).enemies[0].hp == 95)
-	var state := Battle.move_top_between_files(before, 0, 1)
-	assert(state.forge_count == 1 and state.piles[1].back().forged)
-	state = Battle.move_top_between_files(state, 1, 3)
+	var state := Battle.move_top_between_files(before, 0, 3)
+	assert(state.forge_count == 0)
 	state = Battle.draw_opening_hand(state)
 	assert(state.hand.size() == 4 and state.hand[1].id == guard.id)
-	assert(Formatter.format(state.hand[3]).contains("5씩 2번"))
+	assert(Formatter.format(state.hand[3]).contains("4씩 2번"))
 	state = Battle.play_card(state, strike.id)
-	assert(state.enemies[0].hp == 90)
+	assert(state.enemies[0].hp == 92)
 	state = Battle.play_card(state, prepare.id)
 	assert(state.player_block == 4 and state.stars == 1)
 	state = Battle.play_card(state, draw.id)
-	assert(state.pending_draws == 1 and state.enemies[0].hp == 84)
+	assert(state.pending_draws == 1 and state.enemies[0].hp == 86)
 	state = Battle.draw_from_file(state, 2)
 	assert(state.hand.back().id == spare.id and state.pending_draws == 0)
 
 
 func _check_display_order(cards: Array) -> void:
 	var sample: Array = []
-	for name in ["법학 연구", "퀵스텝", "자세 정비", "몸 사리기", "반격", "길 트기", "태양의 파편"]:
+	for name in ["법학 연구", "퀵스텝", "자세 정비", "몸 사리기", "연속 베기", "길 트기", "태양의 파편"]:
 		sample.append((cards + Catalog.SPECIAL_CARDS).filter(func(c): return c.name == name)[0].duplicate(true))
 	var names := func(c): return c.name
 	var sorted := DeckView.sorted_cards(sample)
-	assert(sorted.map(names) == ["태양의 파편", "퀵스텝", "법학 연구", "길 트기", "반격", "몸 사리기", "자세 정비"])
+	assert(sorted.map(names) == ["태양의 파편", "퀵스텝", "법학 연구", "길 트기", "연속 베기", "몸 사리기", "자세 정비"])
 	sample[4].battle_cost_discount = 1
-	assert(Battle.sort_hand({}, sample).map(names).slice(3, 5) == ["반격", "길 트기"])
+	assert(Battle.sort_hand({}, sample).map(names).slice(3, 5) == ["연속 베기", "길 트기"])
 	var mixed := [Catalog.RARE_CARDS[0], Catalog.LEGENDARY_CARDS[0], Catalog.RARE_CARDS[1], Catalog.LEGENDARY_CARDS[1]]
 	assert(DeckView.sorted_cards(mixed).map(func(c): return c.rarity) == ["legendary", "legendary", "rare", "rare"])
 	assert(sample[0].name == "법학 연구" and sample.back().name == "태양의 파편")

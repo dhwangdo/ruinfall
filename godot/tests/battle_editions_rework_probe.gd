@@ -47,11 +47,11 @@ func _check_opening_preparation() -> void:
 	comet["stickers"] = ["comet"]
 	comet["forge_any"] = true
 	deck.append(comet)
-	before = Rules.start_battle(deck, 1000, enemy, 1000, ["fantastic", "roomy", "gambit"], 17, null, 17, true)
-	assert(before.piles.size() == 6 and before.piles.back().is_empty())
-	assert(before.energy == 6 and before.hand.is_empty(), "Saved Comet must not change opening placement")
+	before = Rules.start_battle(deck, 1000, enemy, 1000, ["fantastic", "gambit"], 17, null, 17, true)
+	assert(before.piles.size() == 5 and before.piles.back().is_empty())
+	assert(before.energy == 5 and before.hand.is_empty(), "Saved Comet must not change opening placement")
 	drawn = Rules.draw_opening_hand(before)
-	assert(drawn.hand.size() == 5)
+	assert(drawn.hand.size() == 6)
 
 	before["hand"] = []
 	before["piles"] = [[], [], [], [], [], []]
@@ -73,17 +73,17 @@ func _check_refill_preparation() -> void:
 	var view: Dictionary = {}
 	var prepared := Rules.end_turn(before, view)
 	assert(view.file_indexes == [0, 1, 2] and view.has("cleared"))
-	assert(prepared.refill_draw_files == [1, 2] and prepared.turn == 2)
-	assert(prepared.hand == [first] and prepared.piles[0][0].id == refill.id)
-	assert(Rules.end_turn(prepared).turn == 2 and Rules.play_card(prepared, first.id).hand == [first])
+	assert(prepared.refill_draw_files == [0, 1, 2] and prepared.turn == 2)
+	assert(prepared.hand.is_empty() and prepared.piles[0].back().id == first.id)
+	assert(Rules.end_turn(prepared).turn == 2 and Rules.play_card(prepared, first.id).hand.is_empty())
 	assert(prepared.temporary_solitaire_actions == 2)
 	var moved := Rules.move_top_between_files(prepared, 0, 1)
-	assert(moved.temporary_solitaire_actions == 1 and moved.piles[1][0].id == refill.id)
+	assert(moved.temporary_solitaire_actions == 1 and moved.piles[1][0].id == first.id)
 	var refill_view: Dictionary = {}
 	var after := Rules.draw_refilled_hand(moved, refill_view)
-	assert(refill_view.file_indexes == [1, 2])
+	assert(refill_view.file_indexes == [0, 1, 2])
 	assert(not Rules.has_pending_hand_draw(after) and after.turn == 2)
-	assert(after.hand.map(func(item): return item.id) == [first.id, refill.id])
+	assert(after.hand.map(func(item): return item.id) == [refill.id, first.id])
 	assert(after.temporary_solitaire_actions == 1)
 	assert(after.player_block == 5 and after.pending_iron_song[0].turns == 1)
 	assert(Rules.draw_refilled_hand(after) == after)
@@ -91,8 +91,19 @@ func _check_refill_preparation() -> void:
 	var without_move := Rules.draw_refilled_hand(prepared)
 	assert(without_move.hand == [first] and without_move.piles[0][0].id == refill.id)
 	before["piles"] = [[first]]
-	var no_remaining_draw := Rules.end_turn(before)
-	assert(no_remaining_draw.reshuffle_count == 1 and not Rules.has_pending_hand_draw(no_remaining_draw))
+	var reloaded := Rules.end_turn(before)
+	assert(reloaded.reshuffle_count == 1 and reloaded.refill_draw_files == [0])
+	var second := card("strike")
+	before.piles = [[], [first], [second], []]
+	before.discard = []
+	for index in 16:
+		before.discard.append(card("strike"))
+	var four := Rules.end_turn(before, view)
+	assert(four.hand.is_empty() and four.refill_draw_files == [0, 1, 2, 3])
+	assert(four.piles[1].back().id == first.id and four.piles[2].back().id == second.id)
+	var drawn := Rules.draw_refilled_hand(four)
+	assert(drawn.hand.size() == 4 and drawn.hand[1].id == first.id and drawn.hand[2].id == second.id)
+	assert(drawn.piles.map(func(pile): return pile.size()) == [4, 5, 5, 0])
 
 
 func _initialize() -> void:
@@ -113,11 +124,8 @@ func _initialize() -> void:
 		deck.append(card("strike"))
 	deck = deck.slice(0, 20)
 	var before := state([], deck)
-	var after := state(["roomy"], deck)
-	assert(after.piles.size() == before.piles.size() + 1)
-	assert(after.piles[-1].is_empty())
-	after = state(["gambit"], deck)
-	assert(after.hand.size() == before.hand.size() + 3 and after.energy == 6 and after.max_energy == 3)
+	var after := state(["gambit"], deck)
+	assert(after.hand.size() == before.hand.size() + 4 and after.energy == 5 and after.max_energy == 3)
 	after = Rules.end_turn(after)
 	assert(after.energy == 3)
 	after = state(["fantastic"], deck)
@@ -198,6 +206,7 @@ func _initialize() -> void:
 	assert(after.energy == 2 and after.hand.is_empty(), "A second 3+ cost play in the same turn gets no refund")
 	after = Rules.end_turn(after)
 	assert(after.energy == 3 and not after.giant_used, "Giant resets at the next turn start")
+	after = Rules.draw_refilled_hand(after)
 	after.hand = [costly.duplicate(true)]
 	after = Rules.play_card(after, 9101)
 	assert(after.energy == 2 and after.giant_used)

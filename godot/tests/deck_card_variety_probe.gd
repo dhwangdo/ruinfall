@@ -15,11 +15,11 @@ func _initialize() -> void:
 	_check_kind_distribution(random)
 	for sample in range(1000):
 		var starter := Catalog.create_region_one_starter_deck_a(100, random)
-		assert(starter.size() == 13)
+		assert(starter.size() == 12)
 		var basics := starter.filter(func(card): return card.rarity == "basic")
-		assert(basics.size() == 10 and starter.filter(func(card): return card.effect == "solar_fragment").size() == 3)
+		assert(basics.size() == 10 and starter.filter(func(card): return card.effect == "solar_fragment").size() == 2)
 		var names := _check_basics(basics)
-		assert(names == {"몸 사리기": 3, "반격": 3, "길 트기": 2, "자세 정비": 2})
+		assert(names == {"몸 사리기": 3, "연속 베기": 3, "길 트기": 2, "자세 정비": 2})
 		assert(basics.all(func(card): return card.cost == 1))
 		for index in range(starter.size()):
 			assert(starter[index].id == 100 + index)
@@ -44,7 +44,7 @@ func _initialize() -> void:
 	a.seed = 91
 	b.seed = 91
 	assert(Catalog.create_region_one_starter_deck_a(12, a) == Catalog.create_region_one_starter_deck_a(12, b))
-	print("PASS: card pool, 13-card starter, capacity distributions, basic roles, 1.33x copy bags, editing and generated deck invariants")
+	print("PASS: card pool, 12-card starter, capacity distributions, basic roles, 1.33x copy bags, editing and generated deck invariants")
 	quit()
 
 

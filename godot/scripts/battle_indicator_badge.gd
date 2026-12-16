@@ -22,7 +22,6 @@ const ICONS := {
 	"stunned": preload("res://assets/ui/status/stunned.svg"),
 	"web": preload("res://assets/ui/status/web.svg"),
 	"expiry": preload("res://assets/ui/status/expiry.svg"),
-	"edition_roomy": preload("res://assets/ui/status/edition_roomy.svg"),
 	"edition_firstSolitaire": preload("res://assets/ui/status/edition_firstSolitaire.svg"),
 	"edition_quickHammer": preload("res://assets/ui/status/edition_quickHammer.svg"),
 	"edition_sharpLight": preload("res://assets/ui/status/edition_sharpLight.svg"),

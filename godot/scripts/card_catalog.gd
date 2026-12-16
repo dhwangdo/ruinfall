@@ -36,7 +36,7 @@ const DECK_NAME_SYLLABLES: Array[String] = [
 	"엘", "알", "일", "올", "울", "벨", "델", "셀", "젤", "첼", "켈", "텔", "펠", "헬",
 ]
 
-const STARTER_COPIES := {"몸 사리기": 3, "반격": 3, "길 트기": 2, "자세 정비": 2}
+const STARTER_COPIES := {"몸 사리기": 3, "연속 베기": 3, "길 트기": 2, "자세 정비": 2}
 const BASIC_CARDS: Array[Dictionary] = [
 	{
 		"name": "연속 베기", "basic_role": "attack", "kind": "strike", "effect": "double_hit", "use_mode": "targeted", "rarity": "basic",
@@ -149,7 +149,6 @@ const SPECIAL_CARDS: Array[Dictionary] = [
 	{"name": "평정", "kind": "skill", "effect": "composure", "use_mode": "untargeted", "rarity": "special", "cost": 0, "remove_player_debuffs": {"weak": 1, "vulnerable": 1}, "description": "{weak}약화와 {vulnerable}취약을 1 제거합니다."},
 	{"name": "약점 보완", "kind": "skill", "effect": "cover_weakness", "use_mode": "untargeted", "rarity": "special", "spawn_weight": 2.0, "cost": 1, "value": 6, "grants_block": true, "remove_player_debuffs": {"vulnerable": 2}, "description": "{defense}방어를 6 얻습니다.\n{vulnerable}취약을 2 제거합니다."},
 	{"name": "용맹한 일격", "kind": "strike", "effect": "brave_strike", "use_mode": "targeted", "rarity": "special", "spawn_weight": 2.0, "cost": 1, "value": 12, "remove_player_debuffs": {"weak": 3}, "description": "{weak}약화를 3 제거합니다.\n{damage}피해를 12 줍니다."},
-	{"name": "예지", "kind": "skill", "effect": "foresight", "use_mode": "untargeted", "rarity": "special", "cost": 0, "draw": 2, "playable": true, "description": "다음 턴 시작 시 카드를 2장 뽑습니다."},
 	{"name": "무리한 방어", "kind": "skill", "effect": "defend", "use_mode": "untargeted", "rarity": "special", "cost": 0, "value": 9, "grants_block": true, "self_debuffs": {"vulnerable": 1}, "playable": true, "description": "{defense}방어를 9 얻습니다.\n{vulnerable}취약을 1 얻습니다."},
 	{"name": "광란의 일격", "kind": "strike", "effect": "strike", "use_mode": "targeted", "rarity": "special", "cost": 1, "value": 18, "self_debuffs": {"confusion": 1}, "playable": true, "description": "{damage}피해를 18 줍니다.\n{confusion}혼란을 1 얻습니다."},
 	{"name": "철벽", "kind": "skill", "effect": "defend", "use_mode": "untargeted", "rarity": "special", "cost": 3, "value": 24, "grants_block": true, "playable": true, "description": "{defense}방어를 24 얻습니다."},
@@ -187,6 +186,7 @@ const SPECIAL_CARDS: Array[Dictionary] = [
 ]
 
 const BASE_RARE_CARDS: Array[Dictionary] = [
+	{"name": "예지", "kind": "skill", "effect": "foresight", "use_mode": "untargeted", "rarity": "rare", "cost": 0, "draw": 2, "playable": true, "description": "다음 턴 시작 시 카드를 2장 뽑습니다."},
 	{"name": "법리 해석", "kind": "skill", "effect": "legal_interpretation", "use_mode": "untargeted", "rarity": "rare", "cost": 0, "value": 1, "exhaust": true, "playable": true, "description": "파일에서 무작위 {rule}룰 카드 1장을 가져옵니다.\n그 카드의 비용이 이번 전투 동안 1 감소합니다.\n{exhaust}소멸."},
 	{"name": "뽑아내기", "kind": "skill", "effect": "draw_entire_file", "use_mode": "untargeted", "rarity": "rare", "cost": 1, "exhaust": true, "playable": true, "description": "선택한 파일의 카드를 모두 뽑습니다.\n{exhaust}소멸."},
 	{"name": "분쇄", "kind": "strike", "effect": "demolish", "use_mode": "targeted", "rarity": "rare", "cost": 3, "value": 20, "playable": true, "description": "{damage}피해를 20 줍니다.\n{vulnerable}취약과 {weak}약화를 2 부여합니다."},
@@ -224,12 +224,10 @@ const LEGENDARY_CARDS: Array[Dictionary] = [
 	{"name": "호롤로지움", "kind": "skill", "effect": "horologium", "use_mode": "untargeted", "rarity": "legendary", "cost": 0, "value": 1, "exhaust": true, "playable": true, "description": "이 턴이 끝나면 추가 턴을 1번 얻습니다.\n{exhaust}소멸."},
 ]
 
-const SOLAR_FRAGMENT_DAMAGE := 16
-const SOLAR_FRAGMENT_VULNERABLE := 2
 const SOLAR_FRAGMENT := {
-	"name": "태양의 파편", "kind": "strike", "effect": "solar_fragment", "use_mode": "targeted",
-	"cost": 0, "value": SOLAR_FRAGMENT_DAMAGE, "tier": 1,
-	"description": "{damage}피해를 %d 줍니다.\n{vulnerable}취약을 %d 부여합니다." % [SOLAR_FRAGMENT_DAMAGE, SOLAR_FRAGMENT_VULNERABLE],
+	"name": "태양의 파편", "kind": "skill", "effect": "solar_fragment", "use_mode": "untargeted", "all_targets": true,
+	"cost": 0, "value": 4, "tier": 1,
+	"description": "모든 적에게 {weak}약화와 {vulnerable}취약을 4 부여합니다.",
 }
 const BLANK_CHECK := {"name": BLANK_CHECK_NAME, "effect": "blank_contract", "use_mode": "untargeted",
 	"cost": 0, "draw": 3, "tier": 1, "description": "다음에 사용하는 카드의 비용이 0이 됩니다.\n카드를 3장 뽑습니다."}
@@ -285,7 +283,7 @@ static func create_region_one_starter_deck_a(first_id: int = 1, random: RandomNu
 	var deck: Array[Dictionary] = []
 	for blueprint in _shuffled_pool(basic_copies, random, false):
 		deck.append(_make_card(blueprint, first_id + deck.size()))
-	for _copy in range(3):
+	for _copy in range(2):
 		deck.append(_make_permanent_card(SOLAR_FRAGMENT, first_id + deck.size()))
 	return deck
 

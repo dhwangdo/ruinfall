@@ -58,22 +58,24 @@ func _check_battle() -> void:
 				assert(marked.contains("{rule}룰"), "Missing 룰 marker on %s" % card.name)
 
 	var solar := _card("solar_fragment", 190)
-	assert(Battle.CardUse.requires_target(solar) and Battle.CardUse.is_attack(solar))
-	assert(Formatter.format(solar) == "피해를 16 줍니다.\n취약을 2 부여합니다.\n영구 소멸.")
+	assert(not Battle.CardUse.requires_target(solar) and not Battle.CardUse.is_attack(solar))
+	assert(Formatter.format(solar) == "모든 적에게 약화와 취약을 4 부여합니다.\n영구 소멸.")
 	var old_solar := solar.duplicate(true)
-	old_solar.merge({"kind": "skill", "use_mode": "untargeted", "value": 32, "description": "{damage}피해를 32 줍니다.", "stickers": ["hook"]}, true)
+	old_solar.merge({"kind": "strike", "use_mode": "targeted", "value": 32, "description": "{damage}피해를 32 줍니다.", "stickers": ["hook"]}, true)
 	Save._update_saved_cards({"deck": [old_solar]})
-	assert(old_solar.value == 16 and Battle.CardUse.requires_target(old_solar) and Battle.CardUse.is_attack(old_solar))
+	assert(old_solar.value == 4 and not Battle.CardUse.requires_target(old_solar) and not Battle.CardUse.is_attack(old_solar))
 	assert(Formatter.format(old_solar) == Formatter.format(solar))
 	assert(old_solar.permanent_origin_id == 190 and old_solar.stickers == ["hook"] and not Stickers.has_sticker(old_solar, "hook"))
 	var single := _battle()
 	single.hand = [solar]
-	assert(Preview.describe(solar, solar.description, single, 0).contains("피해를 0 줍니다."))
+	single.strength = 7
+	single.double_next_attack_damage = true
+	assert(Preview.describe(solar, solar.description, single, 0) == solar.description)
 	var single_view := {}
-	single = Battle.play_card(Battle.select_enemy_target(single, 1), solar.id, single_view)
-	assert(single.enemies[0].hp == 50 and single.enemies[1].hp == 84)
-	assert(single.enemies[0].get("vulnerable", 0) == 0 and single.enemies[1].vulnerable == 2)
-	assert(single_view.hits.size() == 1 and single_view.hits[0].enemy_index == 1)
+	single = Battle.play_card(single, solar.id, single_view)
+	assert(single.enemies[0].hp == 50 and single.enemies[0].physical_block == 20 and single.enemies[1].hp == 100)
+	assert(single.enemies.all(func(enemy): return enemy.weak == 4 and enemy.vulnerable == 4))
+	assert(single_view.get("hits", []).is_empty() and single.double_next_attack_damage)
 	var copy := solar.duplicate(true)
 	copy.id = -40
 	var another_copy := copy.duplicate(true)
@@ -83,15 +85,15 @@ func _check_battle() -> void:
 	before.next_card_echo_triggers = 3
 	var echo_view := {}
 	var after := Battle.play_card(Battle.select_enemy_target(before, 1), -40, echo_view)
-	assert(echo_view.hits.map(func(hit): return hit.damage) == [16, 24, 24])
-	assert(after.enemies[0].hp == 50 and after.enemies[1].hp == 36)
-	assert(after.enemies[1].vulnerable == 6)
+	assert(echo_view.get("hits", []).is_empty())
+	assert(after.enemies[0].hp == 50 and after.enemies[1].hp == 100)
+	assert(after.enemies.all(func(enemy): return enemy.weak == 12 and enemy.vulnerable == 12))
 	assert(after.permanent_consumed == {190: true})
 	assert(after.hand.size() == 2 and after.exhausted.size() == 1)
 	var saved := {"deck": [solar], "owned_decks": [{"cards": [solar]}]}
 	Save.consume_permanent_cards(saved, after.permanent_consumed, {})
 	assert(saved.deck.is_empty() and saved.owned_decks[0].cards.is_empty())
-	assert(Battle.play_card(Battle.select_enemy_target(after, 0), -41).enemies[0].hp == 50)
+	assert(Battle.play_card(after, -41).enemies[0].weak == 16)
 
 	var decree := _card("death_sentence", 191)
 	before = _battle()

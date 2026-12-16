@@ -250,6 +250,7 @@ var _ui_glyph_warm_chars: Array[String] = []
 var _ui_glyph_warm_index := 0
 var _ui_glyph_warm_box: Control
 var game_audio := GameAudio.new()
+var title_transition_active := false
 
 
 func _ready() -> void:
@@ -386,6 +387,9 @@ func _on_battle_animation_speed_changed(preset: String) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if title_transition_active:
+		get_viewport().set_input_as_handled()
+		return
 	if screen_name != "title" and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F5:
 		get_viewport().set_input_as_handled()
 		_reload_last_save()
@@ -734,8 +738,10 @@ func _process(delta: float) -> void:
 	if is_instance_valid(active_restart_progress):
 		active_restart_progress.ratio = run_reset_hold.progress()
 	if run_reset_hold.tick():
-		_clear_run_save()
-		_start_run()
+		if screen_name == "title":
+			_leave_title(_restart_run)
+		else:
+			_restart_run()
 		return
 	_update_map_wait_notice()
 	_update_map_deck_selector_host()
@@ -1128,18 +1134,50 @@ func _web_weight_font(base_font: FontFile, weight_axis: int, weight: int) -> Fon
 
 
 func _show_title() -> void:
-	game_audio.music()
+	game_audio.music("title")
 	screen_name = "title"
 	_clear_screen()
 	var title := TitleScreen.new()
 	add_child(title)
 	if FileAccess.file_exists(run_save_path):
-		title.menu_item("이어하기", _load_saved_run, true)
+		title.menu_item("이어하기", _leave_title.bind(_load_saved_run), true)
 		var restart := title.menu_item("새 탐험", Callable())
 		active_restart_progress = _hold_button_progress(restart, run_reset_hold)
 	else:
-		title.menu_item("탐험 시작", _start_run, true)
+		title.menu_item("탐험 시작", _leave_title.bind(_start_run), true)
 	title.menu_item("설정", _open_map_settings)
+
+
+func _restart_run() -> void:
+	_clear_run_save()
+	_start_run()
+
+
+func _leave_title(enter: Callable) -> void:
+	if title_transition_active or screen_name != "title":
+		return
+	title_transition_active = true
+	run_reset_hold.cancel()
+	game_audio.effect("title_enter")
+	var curtain := ColorRect.new()
+	curtain.name = "TitleTransition"
+	curtain.color = Color("#050609")
+	curtain.modulate.a = 0.0
+	curtain.z_index = 4095
+	# Keep the curtain through the map's screen rebuild.
+	add_child(curtain, false, Node.INTERNAL_MODE_BACK)
+	curtain.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var fade_out := create_tween().set_trans(Tween.TRANS_SINE)
+	fade_out.tween_property(curtain, "modulate:a", 1.0, 0.20)
+	game_audio.fade_music(fade_out, false, 0.20)
+	await fade_out.finished
+	enter.call()
+	var fade_in := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	fade_in.tween_property(curtain, "modulate:a", 0.0, 0.36)
+	game_audio.fade_music(fade_in, true, 0.36)
+	await fade_in.finished
+	curtain.queue_free()
+	title_transition_active = false
 
 
 func _start_run() -> void:
@@ -2652,6 +2690,7 @@ func _start_battle(enemy_position: Vector2i) -> void:
 	run_state["encounter_position"] = enemy_position
 	_show_map()
 	screen_name = "encounter"
+	game_audio.effect("encounter")
 	var generation := map_encounter_generation
 	var blocker := Control.new()
 	blocker.name = "MapEncounterInputBlocker"
@@ -2755,6 +2794,7 @@ func _map_enemy_hover_rows(enemy_position: Vector2i) -> Array[Dictionary]:
 
 
 func _start_battle_now(enemy_position: Vector2i) -> void:
+	game_audio.battle_music()
 	battle_session_generation += 1
 	battle_card_presentation.invalidate()
 	battle_turn_resolving = false
@@ -3501,7 +3541,6 @@ func _confirm_battle_deck() -> void:
 func _show_battle(keep_draw_phase: bool = false) -> void:
 	if screen_name in ["battleFlee", "reward"]:
 		return
-	game_audio.music()
 	battle_draw_presentation.prepare_rebuild(self, keep_draw_phase)
 	screen_name = "battle"
 	battle_hand_card_widgets.clear()
@@ -4050,6 +4089,7 @@ func _refresh_battle_step_effects(snapshot: Dictionary) -> void:
 		var widget: Control = battle_enemy_widgets.get(index)
 		if not is_instance_valid(widget):
 			continue
+		BattleEnemyView.set_display_hp(widget, int(enemies[index]["hp"]), false)
 		var statuses: Array = []
 		for text in _enemy_status_text(enemies[index]).split(" · ", false):
 			statuses.append(BattleIndicatorBadge.status(text, _enemy_status_tooltip(enemies[index], text), true))
@@ -4445,7 +4485,9 @@ func _execute_card_play(card_id: int, held_origin: Dictionary = {}) -> void:
 				break
 	if not played_card.is_empty() and (BattleRules._hand_card_index(next_state.get("hand", []), card_id) < 0 \
 			or int(next_state.get("pending_play_card_id", -1)) == card_id):
-		game_audio.play_card(played_card)
+		# Attack sounds follow individual impacts, including attacks waiting for a discard.
+		if not CardUse.is_attack(played_card) or (play_view.get("hits", []).is_empty() and int(next_state.get("pending_play_card_id", -1)) != card_id):
+			game_audio.play_card(played_card)
 		var destination := active_battle_play_area.get_global_rect() if is_instance_valid(active_battle_play_area) else get_viewport_rect()
 		if CardUse.requires_target(played_card):
 			var enemy_target: Control = battle_enemy_widgets.get(int(battle_state.get("target_enemy_index", 0)))
@@ -4803,6 +4845,8 @@ func _show_battle_result(title_text: String, save_on_close: bool = true) -> void
 	screen_name = "reward"
 	_sync_build_stamp_visibility()
 	var won := title_text == "승리!"
+	if won:
+		game_audio.effect("victory")
 	var backdrop := ColorRect.new()
 	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	backdrop.z_index = 200

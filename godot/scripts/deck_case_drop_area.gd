@@ -1,15 +1,27 @@
 extends Control
 
+const TRANSFER_HOLD_MS := 600
 var deck_drop_target: Dictionary = {}
 var deck_drop_callback: Callable
 var drag_hover_valid := false
+var _hover_source := ""
+var _hover_started := 0
+var _progress := 0.0
 
 
 func _ready() -> void:
+	set_process(false)
 	queue_redraw()
 
 
 func _draw() -> void:
+	if _progress > 0:
+		var tint := Color("#8ddac5") if _progress >= 1.0 else Color("#ffe4a6")
+		var width := size.x * _progress
+		draw_rect(Rect2(0, 0, width, 2), tint)
+		draw_rect(Rect2(0, size.y - 2, width, 2), tint)
+		if _progress >= 1.0:
+			draw_rect(Rect2(Vector2.ZERO, size), tint, false, 4)
 	if str(deck_drop_target.get("area", "")) != "emptyOwned":
 		return
 	var rect := Rect2(Vector2.ZERO, size)
@@ -42,23 +54,48 @@ func _can_drop_data(_at_position: Vector2, data: Variant) -> bool:
 	elif target_area == "floor":
 		valid = source_area == "owned"
 	_set_drag_highlight(valid)
+	if valid and target_area == "owned" and _hover_source != str(data.deck_id):
+		_hover_source = str(data.deck_id)
+		_hover_started = Time.get_ticks_msec()
+		_progress = 0.0
+		set_process(true)
 	return valid
 
 
+func _process(_delta: float) -> void:
+	var hovered := get_viewport().gui_get_hovered_control()
+	if not get_viewport().gui_is_dragging() or not hovered or (hovered != self and not is_ancestor_of(hovered)):
+		_reset_drag_highlight()
+		return
+	if _progress < 1.0:
+		_progress = minf(1.0, float(Time.get_ticks_msec() - _hover_started) / TRANSFER_HOLD_MS)
+		queue_redraw()
+
+
 func _drop_data(at_position: Vector2, data: Variant) -> void:
-	if _can_drop_data(at_position, data) and deck_drop_callback.is_valid():
-		deck_drop_callback.call(deck_drop_target.duplicate(true), data.duplicate(true))
+	if not _can_drop_data(at_position, data) or not deck_drop_callback.is_valid():
+		_reset_drag_highlight()
+		return
+	var target := deck_drop_target.duplicate(true)
+	if not _hover_source.is_empty() and Time.get_ticks_msec() - _hover_started >= TRANSFER_HOLD_MS:
+		target["transfer_cards"] = true
 	_reset_drag_highlight()
+	deck_drop_callback.call(target, data.duplicate(true))
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_DRAG_END:
+	if what == NOTIFICATION_DRAG_END or what == NOTIFICATION_MOUSE_EXIT:
 		_reset_drag_highlight()
 	elif what == NOTIFICATION_RESIZED:
 		queue_redraw()
 
 
 func _set_drag_highlight(enabled: bool) -> void:
+	if not enabled:
+		set_process(false)
+		_hover_source = ""
+		_progress = 0.0
+		queue_redraw()
 	if drag_hover_valid == enabled:
 		return
 	drag_hover_valid = enabled

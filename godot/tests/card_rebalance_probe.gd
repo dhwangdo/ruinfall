@@ -157,12 +157,12 @@ func _initialize() -> void:
 		after = Rules.play_card(before, song.id)
 		assert(after.player_block == 5)
 		after.agility = 2 if forged else 0
-		after = Rules.end_turn(after)
+		after = Rules.draw_refilled_hand(Rules.end_turn(after))
 		assert(after.player_block == (7 if forged else 5))
 		after.agility = 3
-		after = Rules.end_turn(after)
+		after = Rules.draw_refilled_hand(Rules.end_turn(after))
 		assert(after.player_block == (8 if forged else 0))
-		after = Rules.end_turn(after)
+		after = Rules.draw_refilled_hand(Rules.end_turn(after))
 		assert(after.player_block == 0)
 
 	# Removing initial block must also remove agility/hand-manual bonuses on those cards.

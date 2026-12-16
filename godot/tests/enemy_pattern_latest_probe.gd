@@ -115,8 +115,8 @@ func _check_region_scaling(rng: RandomNumberGenerator) -> void:
 	assert(Gates.kill_options_for_encounters({87: 2})[0].threshold == 8)
 	var roster := Catalog.REGION_ONE_SINGLES + Catalog.REGION_ONE_PAIR_IDS
 	assert(86 in roster and 87 not in roster)
-	var hp_multipliers := [1.0, 1.20, 1.45, 1.75, 2.10, 2.50, 3.00]
-	var attack_multipliers := [1.0, 1.10, 1.20, 1.35, 1.55, 1.75, 2.00]
+	var hp_multipliers := [1.0, 1.22, 1.50, 1.83, 2.22, 2.68, 3.25]
+	var attack_multipliers := [1.0, 1.12, 1.24, 1.41, 1.63, 1.86, 2.15]
 	for region in range(1, 8):
 		var sampled := {}
 		for x in range(1000):
@@ -148,14 +148,14 @@ func _check_region_scaling(rng: RandomNumberGenerator) -> void:
 	for index in trio.enemies.size():
 		trio.enemies[index].action_index = index
 	var battle := Rules.start_battle([], 70, trio, 70)
-	assert(battle.enemy_attack == 10)
-	assert(Catalog.intent_text(battle.enemies[1]).begins_with("피해 14"))
+	assert(battle.enemy_attack == 11)
+	assert(Catalog.intent_text(battle.enemies[1]).begins_with("피해 15"))
 	var after := Rules.end_turn(battle)
-	assert(after.player_hp == 46 and after.enemies[2].strength == 3)
+	assert(after.player_hp == 44 and after.enemies[2].strength == 3)
 
 	var roach := Catalog.create_encounter(25, rng, 7)
-	assert(Catalog.intent_text(roach).contains("체력 21, 피해 10"))
+	assert(Catalog.intent_text(roach).contains("체력 23, 피해 11"))
 	after = Rules.end_turn(Rules.start_battle([], 70, roach, 70))
 	assert(after.player_hp == 70 and after.enemies.size() == 3)
 	for child in after.enemies.slice(1):
-		assert(child.hp == 21 and child.max_hp == 21 and child.actions[0].damage == 10)
+		assert(child.hp == 23 and child.max_hp == 23 and child.actions[0].damage == 11)

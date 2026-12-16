@@ -1,0 +1,109 @@
+extends SceneTree
+
+const Rules = preload("res://scripts/battle_rules.gd")
+const Catalog = preload("res://scripts/card_catalog.gd")
+
+
+class AudioLog extends "res://scripts/game_audio.gd":
+	var played := []
+	func effect(sound: String) -> void:
+		played.append(sound)
+
+
+class Game extends "res://scripts/main.gd":
+	func _ready() -> void:
+		_install_theme()
+	func _process(_delta: float) -> void:
+		pass
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	root.size = Vector2i(1280, 850)
+	var game := Game.new()
+	var audio := AudioLog.new()
+	game.game_audio = audio
+	game.size = Vector2(root.size)
+	root.add_child(game)
+	game.run_state = {"deck": [], "max_hp": 70, "player_name": "확인"}
+	var enemy := {"name": "쥐", "hp": 100, "max_hp": 100, "actions": [{"damage": 4, "hits": 2}]}
+	var slash: Dictionary = Catalog.BASIC_CARDS.filter(func(c): return c.name == "연속 베기")[0].duplicate(true)
+	slash.id = 100
+	var start := Rules.start_battle([], 70, enemy, 70)
+	start.hand = [slash]
+	start.enemy_physical_block = 4
+	start.enemies[0].physical_block = 4
+	game.battle_state = start
+	game._show_battle()
+	for i in 4:
+		await process_frame
+	await game._execute_card_play(slash.id)
+	await create_timer(0.6).timeout
+	assert(audio.played == ["card_attack", "card_attack", "enemy_hit"], str(audio.played))
+	assert(game.battle_state.enemies[0].hp == 96)
+	audio.played.clear()
+	game.battle_state.player_block = 6
+	var storm: Dictionary = Catalog.RARE_CARDS.filter(func(c): return c.effect == "steel_storm")[0].duplicate(true)
+	storm.id = 101
+	game.battle_state.active_rule_cards = [storm]
+	game._show_battle()
+	for i in 3:
+		await process_frame
+	game._end_turn()
+	var flashed := false
+	var enemy_banner := false
+	var saw_lunge := false
+	var deadline := Time.get_ticks_msec() + 4500
+	while game.battle_turn_resolving and Time.get_ticks_msec() < deadline:
+		await process_frame
+		var widget: Control = game.battle_enemy_widgets[0]
+		var banner := game.get_node_or_null("BattleTurnBanner")
+		if banner and game.battle_turn_resolving:
+			assert(flashed and not saw_lunge, str([flashed, saw_lunge, banner.get_child(0).get_child(0).text]))
+			assert(banner.get_child(0).get_child(0).text == "적 턴")
+			assert(banner.get_child(0).get_child(1).text == "1턴")
+			enemy_banner = true
+		if widget.get_meta("enemy_portrait").self_modulate.g < 0.6:
+			flashed = true
+		var layer = game.battle_draw_presentation.active_flights
+		if is_instance_valid(layer) and layer.name == "BattleEnemyStrike" and is_instance_valid(layer.ghost):
+			saw_lunge = true
+			assert(widget.get_meta("enemy_hp_text").text == "90 / 100")
+			assert(layer.ghost.get_meta("enemy_hp_text").text == "90 / 100")
+	assert(flashed and enemy_banner and saw_lunge and not game.battle_turn_resolving)
+	assert(audio.played == ["enemy_hit", "turn_enemy", "enemy_attack", "enemy_attack", "turn_player"], str(audio.played))
+	assert(game.battle_state.enemies[0].hp == 90 and game.battle_state.player_hp == 68)
+	var stacked := Rules.start_battle([], 70, {"enemies": [enemy.duplicate(true), enemy.duplicate(true)]}, 70)
+	stacked.active_rule_cards = [storm, storm]
+	stacked.player_block = 60
+	var trace := {}
+	var result := Rules.end_turn(stacked, null, trace)
+	assert(result.status == "won" and trace.steps.is_empty())
+	assert(trace.hits.map(func(hit): return hit.damage) == [60, 40, 60, 40])
+	var blast := Rules.start_battle([], 70, {"enemies": [
+		{"hp": 3, "max_hp": 3, "powder": 6, "actions": [{}]}, enemy.duplicate(true)
+	]}, 70)
+	blast.hand = [slash]
+	result = Rules.play_card(blast, slash.id, trace)
+	assert(trace.hits.size() == 2 and trace.hits[0].attack and not trace.hits[1].attack)
+	assert(trace.hits[1].remaining_hp == 94 and result.enemies[1].hp == 94)
+	audio.played.clear()
+	for hit in trace.hits:
+		game.battle_turn_presentation.show_enemy_hit(game, hit)
+	assert(audio.played == ["card_attack", "enemy_hit", "enemy_death", "enemy_hit"], str(audio.played))
+	var wisp := Rules.start_battle([], 70, {"hp": 3, "max_hp": 3, "actions": [{"damage": 1, "self_destruct": true}]}, 70)
+	var wisp_view := {}
+	Rules.end_turn(wisp, null, wisp_view)
+	assert(wisp_view.steps.back().get("self_destruct", false))
+	audio.played.clear()
+	game._show_battle_result("도주!", false)
+	assert(audio.played.is_empty())
+	game._show_battle_result("승리!", false)
+	assert(audio.played == ["victory"])
+	game.queue_free()
+	await process_frame
+	print("PASS: blocked slash, impact count, red flash, Steel Storm, lunge HP and lethal multi-target hits")
+	quit()

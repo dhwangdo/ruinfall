@@ -32,13 +32,28 @@ func _menu(game: Game) -> Dictionary:
 	return items
 
 
+func _wait_for_map(game: Game) -> void:
+	assert(game.title_transition_active and game.screen_name == "title")
+	assert(game.game_audio._sounds.has("title_enter"))
+	var curtain := game.get_node("TitleTransition") as ColorRect
+	var saw_map := false
+	var deadline := Time.get_ticks_msec() + 6000
+	while game.title_transition_active and Time.get_ticks_msec() < deadline:
+		await process_frame
+		if game.screen_name == "map" and is_instance_valid(curtain) and curtain.modulate.a > 0:
+			saw_map = true
+	assert(saw_map and not game.title_transition_active)
+	assert(game.game_audio._music_player.volume_linear > 0)
+
+
 func run() -> void:
 	var path := "user://title-probe-%d.save" % OS.get_process_id()
 	Save.clear_run_save(path)
 	var game := _launch(path)
 	await process_frame
 	assert(game.screen_name == "title" and game.run_state.is_empty())
-	assert(not game.game_audio._music_player.playing)
+	assert(game.game_audio._music_player.playing and game.game_audio._track == "title")
+	assert(absf(game.game_audio._music_player.stream.get_length() - 134.4) < 0.2)
 	assert(game.game_audio._sounds.is_empty())
 	assert(not FileAccess.file_exists(path))
 	var items := _menu(game)
@@ -47,27 +62,30 @@ func run() -> void:
 	assert(is_instance_valid(game.map_settings_overlay))
 	game.map_settings_overlay.close_requested.emit()
 	items["탐험 시작"].pressed.emit()
-	await process_frame
+	await _wait_for_map(game)
 	assert(game.screen_name == "map" and game._save_run())
-	assert(game.game_audio._music_player.playing)
-	assert(game.game_audio._sounds.is_empty())
+	assert(game.game_audio._music_player.playing and game.game_audio._track == "region_1")
+	assert(game.game_audio._sounds.size() == 1)
 	var seed_value: int = game.run_state.map_seed
 	game.queue_free()
 	await process_frame
 	game = _launch(path)
 	items = _menu(game)
 	assert(game.screen_name == "title" and items.keys() == ["이어하기", "새 탐험", "설정"])
-	assert(not game.game_audio._music_player.playing)
+	assert(game.game_audio._music_player.playing and game.game_audio._track == "title")
 	items["새 탐험"].pressed.emit()
+	assert(game.game_audio._sounds.is_empty())
 	assert(game.run_state.is_empty() and Save.read_saved_run(path).state.map_seed == seed_value)
 	items["이어하기"].pressed.emit()
+	await _wait_for_map(game)
 	assert(game.screen_name == "map" and game.run_state.map_seed == seed_value)
-	assert(game.game_audio._music_player.playing)
+	assert(game.game_audio._music_player.playing and game.game_audio._track == "region_1")
 	game.queue_free()
 	await process_frame
 	set_meta("resume_after_f5", true)
 	game = _launch(path)
 	assert(game.screen_name == "map" and not has_meta("resume_after_f5"))
+	assert(game.game_audio._sounds.is_empty())
 	assert(game.run_state.map_seed == seed_value)
 	game.battle_state = {"status": "lost"}
 	game._show_battle()

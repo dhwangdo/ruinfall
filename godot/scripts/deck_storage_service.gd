@@ -734,36 +734,36 @@ static func move_card_between_decks(host: Node, card_id: int, source_deck_id: St
 
 
 static func move_card_between_decks_by_id(host: Node, card_id: int, source_deck_id: String, target_deck_id: String) -> void:
-	if target_deck_id == source_deck_id:
+	_transfer_cards(host, source_deck_id, target_deck_id, card_id)
+
+
+static func _transfer_cards(host: Node, source_id: String, target_id: String, only_id: Variant = null) -> void:
+	if source_id.is_empty() or target_id.is_empty() or source_id == target_id:
 		return
-	var run_state: Dictionary = host.run_state
-	var safe_area := MapRules.is_safe_area_tile(run_state["map"], run_state["position"])
-	var source_deck := _find_owned_deck(run_state, source_deck_id)
-	var source_cards := _deck_cards(run_state, source_deck, source_deck_id) if not source_deck.is_empty() else []
-	var card: Dictionary = {}
-	for source_card in source_cards:
-		if int(source_card.get("id", -1)) == card_id:
-			card = source_card
-			break
-	if card.is_empty():
+	var state: Dictionary = host.run_state
+	var source := _find_owned_deck(state, source_id)
+	var target := _find_owned_deck(state, target_id)
+	if source.is_empty() or target.is_empty():
 		return
-	if not can_transfer_deck_card(host, card, safe_area, source_deck_id):
+	var can_edit := _is_safe_area_for_deck(state, source_id)
+	var source_cards := _deck_cards(state, source, source_id)
+	var kept := []
+	var incoming := _deck_cards(state, target, target_id).duplicate()
+	var capacity := int(target.get("capacity", 25))
+	var rare_slots := DeckEditions.rare_slot_capacity(target)
+	for card in source_cards:
+		if (only_id != null and card.get("id") != only_id) \
+				or not can_transfer_deck_card(host, card, can_edit, source_id) \
+				or not DeckEditorRules.add_card_error(incoming, card, capacity, rare_slots).is_empty():
+			kept.append(card)
+		else:
+			incoming.append(card)
+	if kept.size() == source_cards.size():
 		return
-	var error := deck_add_error(run_state, card, target_deck_id)
-	if error != "":
-		return
-	source_cards = source_cards.duplicate(true)
-	for index in range(source_cards.size()):
-		if int(source_cards[index].get("id", -1)) == card_id:
-			source_cards.remove_at(index)
-			break
-	var target_deck := _find_owned_deck(run_state, target_deck_id)
-	var target_cards := _deck_cards(run_state, target_deck, target_deck_id).duplicate(true)
-	target_cards.append(card.duplicate(true))
-	set_owned_deck_cards(host, source_deck_id, source_cards)
-	set_owned_deck_cards(host, target_deck_id, target_cards)
+	set_owned_deck_cards(host, source_id, kept)
+	set_owned_deck_cards(host, target_id, incoming)
 	host.game_audio.effect("insert")
-	host.deck_editor_selected_deck_id = target_deck_id
+	host.deck_editor_selected_deck_id = target_id
 	host._show_deck()
 
 
@@ -805,7 +805,10 @@ static func on_deck_case_dropped(target: Dictionary, data: Dictionary, host: Nod
 	var deck_id := str(data.get("deck_id", ""))
 	match str(target.get("area", "")):
 		"owned":
-			swap_owned_decks(host, deck_id, str(target.get("deck_id", "")))
+			if target.get("transfer_cards", false):
+				_transfer_cards(host, deck_id, str(target.get("deck_id", "")))
+			else:
+				swap_owned_decks(host, deck_id, str(target.get("deck_id", "")))
 		"emptyOwned":
 			pick_up_floor_deck(host, deck_id)
 		"floor":

@@ -121,7 +121,7 @@ func _present(game_ref: WeakRef, ticket: int, session: int, action: Dictionary) 
 				var index := int(hit["enemy_index"])
 				hp_overrides[index] = int(hit["remaining_hp"])
 				game._refresh_battle_enemy_presentation(index)
-				game.battle_turn_presentation.show_enemy_popup(game, index, "-%d" % int(hit["damage"]))
+				game.battle_turn_presentation.show_enemy_hit(game, hit)
 			"release_hp":
 				var index := int(event["index"])
 				hp_overrides.erase(index)

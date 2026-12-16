@@ -69,8 +69,15 @@ func present(game, before: Dictionary, final_state: Dictionary, draw_view: Dicti
 		_show_player_popup(game, "부식: 방어 절반", "debuff")
 		if not await _wait(game, ticket, 0.18):
 			return
+	for hit in turn_view.get("hits", []):
+		show_enemy_hit(game, hit, true)
+		if not await _wait(game, ticket, 0.16):
+			return
 	if not await _present_toxic_slime(game, ticket, before, turn_view.get("toxic_slime", {})):
 		return
+	if not turn_view.get("steps", []).is_empty():
+		if not await presenter.turn_banner(game, false, int(before["turn"])):
+			return
 	for step in _completed_intent_steps(turn_view.get("steps", [])):
 		if not await _present_enemy_step(game, ticket, step):
 			return
@@ -176,7 +183,12 @@ func _present_enemy_step(game, ticket: int, step: Dictionary) -> bool:
 		return false
 	_render_vitals(game, step)
 	if attack:
+		game.game_audio.effect("enemy_attack")
+		if step.get("self_destruct", false):
+			game.game_audio.effect("enemy_death")
 		_show_hit(game, int(step.get("damage", 0)))
+		for hit in step.get("hits", []):
+			show_enemy_hit(game, hit, true)
 		if is_instance_valid(source):
 			var consumed := int(source.get_meta("consumed_attack_hits", 0)) + 1
 			EnemyView.set_consumed_attack_hits(source, consumed)
@@ -286,6 +298,32 @@ func _show_player_popup(game, text: String, kind: String) -> void:
 	active_popup.configure(text, game.active_battle_player_hp.get_global_rect(), kind,
 		Callable(self, "_player_popup_anchor").bind(game))
 	active_popup.play()
+
+
+func show_enemy_hit(game, hit: Dictionary, update_hp := false) -> void:
+	if hit.get("attack", false):
+		game.game_audio.effect("card_attack")
+	if int(hit["damage"]) <= 0:
+		return
+	game.game_audio.effect("enemy_hit")
+	if int(hit["remaining_hp"]) == 0:
+		game.game_audio.effect("enemy_death")
+	var index := int(hit["enemy_index"])
+	var target: Control = game.battle_enemy_widgets.get(index)
+	if not is_instance_valid(target):
+		return
+	if update_hp:
+		EnemyView.set_display_hp(target, hit["remaining_hp"], false)
+	var portrait: Control = target.get_meta("enemy_portrait", null)
+	if is_instance_valid(portrait):
+		var previous: Tween = portrait.get_meta("hit_flash") if portrait.has_meta("hit_flash") else null
+		if previous and previous.is_valid():
+			previous.kill()
+		portrait.self_modulate = Color(1.40, 0.49, 0.49)
+		var tween := portrait.create_tween().set_speed_scale(BattleSpeed.multiplier())
+		portrait.set_meta("hit_flash", tween)
+		tween.tween_property(portrait, "self_modulate", Color.WHITE, 0.15)
+	show_enemy_popup(game, index, "-%d" % int(hit["damage"]))
 
 
 func show_enemy_popup(game, index: int, text: String, kind: String = "damage") -> void:

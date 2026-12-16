@@ -77,7 +77,7 @@ func _initialize() -> void:
 		"owned_decks": [{
 			"id": "d1",
 			"capacity": 30,
-			"editions": ["roomy"],
+			"editions": ["quickHammer"],
 			"cards": [
 				{"id": 1, "name": "초월", "rarity": "rare", "description": "무적을 2 얻습니다."},
 				{"id": 2, "name": "던지기", "rarity": "special", "effect": "dice_throw", "description": "10 주사위를 얻습니다.", "stickers": ["moonstone"]},

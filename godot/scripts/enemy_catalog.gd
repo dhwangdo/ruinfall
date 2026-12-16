@@ -12,8 +12,8 @@ const REGION_ONE_PAIR_IDS := [66, 68, 69, 70, 72, 73, 78, 79, 81, 82, 83, 85]
 const REGION_ONE_SINGLES := [1, 5, 19, 20, 25, 86]
 const REGION_TWO_SINGLES := [2, 4, 6, 27, 30, 34]
 const REGION_THREE_SINGLES := [11, 13]
-const REGION_HP_PERCENT := [100, 100, 120, 145, 175, 210, 250, 300]
-const REGION_ATTACK_PERCENT := [100, 100, 110, 120, 135, 155, 175, 200]
+const REGION_HP_PERCENT := [100, 100, 122, 150, 183, 222, 268, 325]
+const REGION_ATTACK_PERCENT := [100, 100, 112, 124, 141, 163, 186, 215]
 
 
 static func is_composite_encounter_enemy(enemy_name: String) -> bool:

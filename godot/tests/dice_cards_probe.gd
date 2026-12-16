@@ -223,7 +223,7 @@ func _initialize() -> void:
 	s["dice"] = [17]
 	s = play_effect(s, "dice_critical")
 	assert(bool(s["double_next_attack_damage"]) and s["dice"].is_empty())
-	s = Rules.end_turn(s)
+	s = Rules.draw_refilled_hand(Rules.end_turn(s))
 	assert(bool(s["double_next_attack_damage"]), "Critical persists until next attack")
 	s["energy"] = 99
 	s = play_effect(s, "dice_throw") # Base 12 × 2.

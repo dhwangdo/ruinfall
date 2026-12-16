@@ -12,6 +12,13 @@ var save_path := "user://battle-flee-probe-%d.save" % OS.get_process_id()
 var hold_clock_ms := 0.0
 
 
+class AudioLog extends "res://scripts/game_audio.gd":
+	var encounters := 0
+	func effect(sound: String) -> void:
+		if sound == "encounter":
+			encounters += 1
+
+
 class Game extends "res://scripts/main.gd":
 	var reload_requests := 0
 
@@ -33,6 +40,7 @@ func _initialize() -> void:
 
 func _new_game() -> Game:
 	var game := Game.new()
+	game.game_audio = AudioLog.new()
 	game.run_save_path = save_path
 	game.battle_flee_hold = game.RunResetHoldScript.new(func() -> float: return hold_clock_ms)
 	root.add_child(game)
@@ -78,7 +86,9 @@ func _run() -> void:
 	second_deck.id = "second"
 	game.run_state.owned_decks.append(second_deck)
 	game.battle_deck_check_enabled = true
+	assert(game.game_audio.encounters == 0)
 	game._try_move(ENCOUNTER)
+	assert(game.game_audio.encounters == 1)
 	assert(game.screen_name == "encounter")
 	var saved: Dictionary = RunSave.read_saved_run(save_path).get("state", {})
 	assert(saved.get("position") == APPROACH and not saved.has("encounter_position"))
@@ -89,6 +99,7 @@ func _run() -> void:
 	game._try_move(ENCOUNTER)
 	game._finish_map_encounter(ENCOUNTER, game.map_encounter_generation)
 	assert(game.screen_name == "battleDeckCheck" and game.battle_state.is_empty())
+	assert(game.game_audio.encounters == 2)
 	game.queue_free()
 	await process_frame
 
@@ -100,6 +111,7 @@ func _run() -> void:
 	game._try_move(ENCOUNTER)
 	game._finish_map_encounter(ENCOUNTER, game.map_encounter_generation)
 	assert(game.screen_name == "battle")
+	assert(game.game_audio.encounters == 1)
 	saved = RunSave.read_saved_run(save_path).get("state", {})
 	assert(saved.get("position") == ENCOUNTER and saved.get("encounter_position") == ENCOUNTER)
 	assert(saved.get("battle_retreat_position") == APPROACH)
