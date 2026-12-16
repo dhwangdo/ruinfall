@@ -277,6 +277,7 @@ static func finish_session(host: Node) -> void:
 			var card: Dictionary = pending.get("card", {})
 			host.deck_editor_high_rarity_return_area_by_card_id.erase(int(card.get("id", -1)))
 	host.deck_editor_pending_removals.clear()
+	host.deck_editor_high_rarity_return_area_by_card_id.clear()
 	host.deck_editor_session_active = false
 	host.deck_editor_selected_deck_id = ""
 	host.deck_editor_origins_by_card_id.clear()
@@ -760,6 +761,7 @@ static func _transfer_cards(host: Node, source_id: String, target_id: String, on
 	var can_edit := _is_safe_area_for_deck(state, source_id)
 	var source_cards := _deck_cards(state, source, source_id)
 	var kept := []
+	var moved := []
 	var incoming := _deck_cards(state, target, target_id).duplicate()
 	var capacity := int(target.get("capacity", 25))
 	var rare_slots := DeckEditions.rare_slot_capacity(target)
@@ -770,8 +772,16 @@ static func _transfer_cards(host: Node, source_id: String, target_id: String, on
 			kept.append(card)
 		else:
 			incoming.append(card)
+			moved.append(card)
 	if kept.size() == source_cards.size():
 		return
+	if host.deck_editor_session_active and deck_allows_free_edit(state, source_id) \
+			and not _is_safe_area_for_deck(state, target_id):
+		for moved_card in moved:
+			var moved_id := int(moved_card.get("id", -1))
+			host.deck_editor_origins_by_card_id[moved_id] = null
+			if is_rare_slot_card(moved_card):
+				host.deck_editor_high_rarity_return_area_by_card_id[moved_id] = "floor"
 	set_owned_deck_cards(host, source_id, kept)
 	set_owned_deck_cards(host, target_id, incoming)
 	host.game_audio.effect("insert")
@@ -1042,6 +1052,7 @@ static func group_cards(cards: Array) -> Array[Dictionary]:
 			str(card.get("rarity", "")),
 			sticker_key,
 			"forged" if bool(card.get("forged", false)) else "normal",
+			"bound" if DeckEditorRules.is_bound(card) else "unbound",
 			"token" if bool(card.get("enemyToken", card.get("enemy_token", false))) else "card",
 			JSON.stringify(card.get("forgeCostsCompleted", card.get("forge_costs_completed", []))),
 		]

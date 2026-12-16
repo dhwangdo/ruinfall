@@ -6,7 +6,22 @@ const PREVIEW_SIZE := Vector2(190, 100)
 
 var deck_drag_payload: Dictionary = {}
 var deck_preview_data: Dictionary = {}
+var deck_drop_host: Control
+var deck_drop_zone := "swap"
 var _is_active_drag_source := false
+
+
+func _can_drop_data(_at_position: Vector2, data: Variant) -> bool:
+	if typeof(data) == TYPE_DICTIONARY and str(data.get("kind", "")) == "deck-case" \
+			and is_instance_valid(deck_drop_host) and deck_drop_host.has_method("can_drop_deck_zone"):
+		return bool(deck_drop_host.call("can_drop_deck_zone", deck_drop_zone, data))
+	return false
+
+
+func _drop_data(_at_position: Vector2, data: Variant) -> void:
+	if typeof(data) == TYPE_DICTIONARY and str(data.get("kind", "")) == "deck-case" \
+			and is_instance_valid(deck_drop_host) and deck_drop_host.has_method("drop_deck_zone"):
+		deck_drop_host.call("drop_deck_zone", deck_drop_zone, data)
 
 
 func _get_drag_data(_at_position: Vector2) -> Variant:

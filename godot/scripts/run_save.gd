@@ -172,7 +172,10 @@ static func _restore_legacy_time_room_encounters(run_state: Dictionary) -> void:
 		encounters[position] = encounter
 		if index < states.size():
 			states[index]["encounter_index"] = encounter
-		if memory.has(index):
+		var mem_key := str(index)
+		if memory.has(mem_key):
+			memory[mem_key]["encounter_index"] = encounter
+		elif memory.has(index):
 			memory[index]["encounter_index"] = encounter
 
 

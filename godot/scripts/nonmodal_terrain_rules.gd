@@ -435,9 +435,17 @@ static func execute_terrain(run_state: Dictionary, terrain_pos: Vector2i, rng: R
 				run_state["gold"] = int(run_state.get("gold", 0)) - price
 			var map_data: Dictionary = run_state.get("map", {})
 			map_data["room_types"][terrain_pos] = "empty"
+			var service_slots: Dictionary = map_data.get("service_slot_tiles", {})
 			var deck_pos := Vector2i(int(deck_drop.x), int(deck_drop.y))
 			var affected_positions: Array[Vector2i] = [terrain_pos, deck_pos]
-			affected_positions.append_array(extract_slots)
+			for slot_def in slot_defs_for(kind):
+				var slot_pos: Vector2i = terrain_pos + Vector2i(slot_def["offset"])
+				service_slots.erase(slot_pos)
+				if not affected_positions.has(slot_pos):
+					affected_positions.append(slot_pos)
+			for slot_pos in extract_slots:
+				if not affected_positions.has(slot_pos):
+					affected_positions.append(slot_pos)
 			return {"ok": true, "kind": kind, "affected_positions": affected_positions,
 				"extracted_count": extracted.size(), "destruction": {"position": deck_pos, "deck": deck_drop["deck"]}}
 

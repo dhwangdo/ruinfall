@@ -11,6 +11,8 @@ var run_can_drop_callback: Callable
 var ticket_drop_target: Dictionary = {}
 var ticket_drop_callback: Callable
 var ticket_can_drop_callback: Callable
+var deck_drop_host: Control
+var deck_drop_zone := "transfer"
 var drag_hover_valid := false
 var active_drag_preview: Control
 var _is_active_drag_source := false
@@ -72,6 +74,10 @@ func _make_drag_preview(payload: Dictionary) -> Control:
 
 
 func _can_drop_data(_at_position: Vector2, data: Variant) -> bool:
+	if typeof(data) == TYPE_DICTIONARY and str(data.get("kind", "")) == "deck-case" \
+			and is_instance_valid(deck_drop_host) and deck_drop_host.has_method("can_drop_deck_zone"):
+		_set_drag_highlight(false)
+		return bool(deck_drop_host.call("can_drop_deck_zone", deck_drop_zone, data))
 	var can_accept_run_card := not run_drop_target.is_empty() and _can_drop_run_card(data)
 	var can_accept_ticket := not ticket_drop_target.is_empty() and _can_drop_ticket(data)
 	var can_remove_service_card := accepts_service_removal and typeof(data) == TYPE_DICTIONARY \
@@ -83,6 +89,11 @@ func _can_drop_data(_at_position: Vector2, data: Variant) -> bool:
 
 
 func _drop_data(_at_position: Vector2, data: Variant) -> void:
+	if typeof(data) == TYPE_DICTIONARY and str(data.get("kind", "")) == "deck-case" \
+			and is_instance_valid(deck_drop_host) and deck_drop_host.has_method("drop_deck_zone"):
+		deck_drop_host.call("drop_deck_zone", deck_drop_zone, data)
+		_reset_drag_highlight()
+		return
 	if not run_drop_target.is_empty() and _can_drop_run_card(data):
 		if run_drop_callback.is_valid():
 			run_drop_callback.call(run_drop_target.duplicate(true), data.duplicate(true))

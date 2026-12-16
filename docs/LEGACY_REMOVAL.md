@@ -7,9 +7,9 @@
 | 지도 검색 | map_search_panel.gd, map_search_rules.gd, map_search_tile.gd, map_search_region_minimap.gd | 카드 그룹화는 card_grouping.gd로 분리. 지도 덱 미리보기는 유지 |
 | 미니맵 | map_minimap.gd, main.gd의 설정·생성·갱신·이벤트 | 현행 지도와 휠/핀치 확대 유지 |
 | 옛 덱 금고·세트피스 | map_rules.gd와 map_generation_rules.gd의 사전 배치, 발견·개방 기록, 금고 아이콘과 future_vault.gdshader | 바닥 덱·미래에서 온 선물 에디션·0지역 덱 보상 유지 |
-| 중단된 상점·피 상점 배치 | map_generation_rules.gd의 0개 배치 항목과 지도 명칭 | 시드 결과를 유지하는 예약 난수 소비 두 번만 유지 |
+| 중단된 상점·피 상점 배치 | map_generation_rules.gd의 0개 배치 항목과 지도 명칭 | 시드 결과를 유지하는 예약 난수 소비 9회 유지 |
 | 클래식 외 HUD 테마 | map_hud_style.gd의 obsidian_glass / iron_engrave / monolith_flat / dungeon_stone 분기와 전용 생성기 | 클래식 스타일 유지 |
-| 당시 게이트 호버 설명 | map_view.gd의 게이트 호버 신호와 main.gd의 툴팁 | 이후 복원됐다. 현재는 발견한 닫힌 게이트에 조건과 충족 여부를 표시하며, 상호작용 창에서도 같은 조건을 사용한다. |
+| 당시 게이트 호버 설명 | map_view.gd의 게이트 호버 신호와 main.gd의 툴팁 | 이후 복원됐다. 적 처치 게이트는 툴팁에 대상 적과 승리 문양을 표시하고 지도에서 바로 열며, 구 카드 제출 선택지에서만 상호작용 창을 사용한다. |
 
 정리 당시 일반 바닥 덱의 기존 밀도를 보존하기 위해 `FLOOR_DECK_COUNT_BONUS = 2`를 사용했다. 세트피스의 모양과 배치를 계산해 개수만 가져오던 의존을 제거했다. 현행 생성은 일반 지역당 바닥 덱 목표를 15~20개 중 직접 뽑는다. `legacy_cleanup_generation_probe.gd`는 두 시드의 1·4·7지역 지형·적·게이트·골드·바닥 덱 배치가 현행 기준 해시와 일치하는지 검사한다.
 

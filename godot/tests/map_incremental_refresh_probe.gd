@@ -190,7 +190,7 @@ func _check_enemy_hover(game: Game, enemy_pos: Vector2i) -> void:
 func assert_map_actions(game: Game) -> void:
 	var found := {}
 	for control in game.active_map_top_hud.find_children("*", "Button", true, false):
-		if control.text in ["인벤토리", "다시하기", "설정"]:
+		if control.text in ["인벤토리", "포기하기", "설정"]:
 			assert(control.is_visible_in_tree() and control.size.x > 0)
 			found[control.text] = control
 	assert(found.size() == 3, "Inventory, restart and settings buttons must remain visible")
@@ -200,8 +200,8 @@ func assert_map_actions(game: Game) -> void:
 	var press := InputEventMouseButton.new()
 	press.button_index = MOUSE_BUTTON_LEFT
 	press.pressed = true
-	found["다시하기"].gui_input.emit(press)
+	found["포기하기"].gui_input.emit(press)
 	assert(game.run_reset_hold.held_sources().has("pointer"))
 	press.pressed = false
-	found["다시하기"].gui_input.emit(press)
+	found["포기하기"].gui_input.emit(press)
 	assert(game.run_reset_hold.held_sources().is_empty())

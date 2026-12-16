@@ -238,11 +238,13 @@ static func _build_owned_deck_rows(host: Node, editor_board: VBoxContainer,
 		var deck_row := _new_row(104.0, Color("#0c0d0c", 0.85),
 			Color("#0c0d0c", 0.80), Color("#db8a3d"), 5, Color("#db8a3d"), "deck:%s" % deck_id)
 		var deck_drop_area: Control = deck_row["panel"]
+		var deck_heading_panel: PanelContainer = deck_row["heading_panel"]
+		var deck_scroll_view: ScrollContainer = deck_row["scroll"]
 		deck_drop_area.set_script(DeckCaseDropAreaScript)
 		deck_drop_area.set("deck_drop_target", {"area": "owned", "deck_id": deck_id})
 		deck_drop_area.set("deck_drop_callback", Callable(DeckStorageService, "on_deck_case_dropped").bind(host))
+		deck_drop_area.set("swap_zone_control", deck_heading_panel)
 		var deck_header: VBoxContainer = deck_row["header"]
-		var deck_heading_panel: PanelContainer = deck_row["heading_panel"]
 		var deck_heading_style := deck_heading_panel.get_theme_stylebox("panel").duplicate() as StyleBoxFlat
 		deck_heading_style.content_margin_left = 0
 		deck_heading_style.content_margin_top = 0
@@ -254,6 +256,8 @@ static func _build_owned_deck_rows(host: Node, editor_board: VBoxContainer,
 		select_deck.set("deck_drag_payload", {"kind": "deck-case", "source_area": "owned", "deck_id": deck_id})
 		select_deck.set("deck_preview_data", {"name": deck_name, "editions": deck.get("editions", []),
 			"count": deck_cards.size(), "capacity": deck_capacity, "show_icon": true})
+		select_deck.set("deck_drop_host", deck_drop_area)
+		select_deck.set("deck_drop_zone", "swap")
 		select_deck.disabled = false
 		select_deck.add_theme_font_override("font", DeckEditorHeadingFont)
 		select_deck.add_theme_font_size_override("font_size", 15)
@@ -292,6 +296,13 @@ static func _build_owned_deck_rows(host: Node, editor_board: VBoxContainer,
 		deck_card_list.set("run_drop_callback", Callable(DeckStorageService, "on_run_card_dropped").bind(host))
 		deck_card_list.set("run_can_drop_callback", Callable(DeckStorageService, "can_card_move_to_target_by_safe_rules").bind(host))
 		deck_card_list.set("row_panel", deck_row["panel"])
+		deck_card_list.set("deck_drop_host", deck_drop_area)
+		deck_card_list.set("deck_drop_zone", "transfer")
+		deck_scroll_view.set_drag_forwarding(
+			Callable(),
+			Callable(PortDeckEditorView, "_can_drop_on_row_scroll").bind("transfer", deck_drop_area, deck_card_list),
+			Callable(PortDeckEditorView, "_drop_on_row_scroll").bind("transfer", deck_drop_area, deck_card_list)
+		)
 		deck_card_list.add_child(_leading_spacer())
 
 		var rare_card_groups: Array[Dictionary] = []
@@ -303,12 +314,12 @@ static func _build_owned_deck_rows(host: Node, editor_board: VBoxContainer,
 				rare_card_groups.append(group)
 			else:
 				normal_card_groups.append(group)
-		_append_deck_card_groups(host, deck_card_list, rare_card_groups, deck_id, deck_can_edit)
+		_append_deck_card_groups(host, deck_card_list, rare_card_groups, deck_id, deck_can_edit, deck_drop_area)
 		for _empty_rare_slot in range(maxi(0, rare_slot_capacity - (deck_cards.size() if royal else deck_rare_count))):
 			deck_card_list.add_child(empty_slot("rare"))
 		if rare_slot_capacity > 0 and not royal:
 			deck_card_list.add_child(empty_slot("divider"))
-		_append_deck_card_groups(host, deck_card_list, normal_card_groups, deck_id, deck_can_edit)
+		_append_deck_card_groups(host, deck_card_list, normal_card_groups, deck_id, deck_can_edit, deck_drop_area)
 		var normal_card_count := deck_cards.size() - deck_rare_count
 		var normal_slot_capacity := maxi(0, deck_capacity - rare_slot_capacity)
 		for _empty_normal_slot in range(maxi(0, normal_slot_capacity - normal_card_count)):
@@ -332,11 +343,14 @@ static func _build_owned_deck_rows(host: Node, editor_board: VBoxContainer,
 
 
 static func _append_deck_card_groups(host: Node, deck_card_list: HBoxContainer, groups: Array[Dictionary],
-		deck_id: String, deck_can_edit: bool) -> void:
+		deck_id: String, deck_can_edit: bool, deck_drop_host: Control = null) -> void:
 	for group in groups:
 		var card := DeckStorageService.group_representative(group)
 		var card_ids: Array = group["ids"]
 		var deck_card_widget := card_widget(host, card, card_ids.size())
+		if deck_drop_host != null:
+			deck_card_widget.set("deck_drop_host", deck_drop_host)
+			deck_card_widget.set("deck_drop_zone", "transfer")
 		if not deck_can_edit:
 			_apply_pending_deck_add_effect(host, deck_card_widget, card_ids)
 		_configure_deck_card_ticket_drop(host, deck_card_widget, deck_id, card)
@@ -370,16 +384,24 @@ static func _build_floor_row(host: Node, editor_board: VBoxContainer) -> void:
 	var floor_header: VBoxContainer = floor_row["header"]
 	floor_header.add_child(_editor_label(host, "바닥", 15, host.COLOR_TEXT))
 	var floor_card_list: HBoxContainer = floor_row["cards"]
+	var floor_scroll_view: ScrollContainer = floor_row["scroll"]
+	var floor_drop_area: Control = floor_row["panel"]
+	floor_drop_area.set_script(DeckCaseDropAreaScript)
+	floor_drop_area.set("deck_drop_target", {"area": "floor"})
+	floor_drop_area.set("deck_drop_callback", Callable(DeckStorageService, "on_deck_case_dropped").bind(host))
 	floor_card_list.set_script(RunCardDropAreaScript)
 	floor_card_list.set("run_drop_target", {"area": "floor"})
 	floor_card_list.set("run_drop_callback", Callable(DeckStorageService, "on_run_card_dropped").bind(host))
 	floor_card_list.set("run_can_drop_callback", Callable(DeckStorageService, "can_card_move_to_target_by_safe_rules").bind(host))
 	floor_card_list.set("run_will_remove_callback", Callable(DeckStorageService, "will_schedule_removal_on_floor_drop").bind(host))
 	floor_card_list.set("row_panel", floor_row["panel"])
-	var floor_drop_area: Control = floor_row["panel"]
-	floor_drop_area.set_script(DeckCaseDropAreaScript)
-	floor_drop_area.set("deck_drop_target", {"area": "floor"})
-	floor_drop_area.set("deck_drop_callback", Callable(DeckStorageService, "on_deck_case_dropped").bind(host))
+	floor_card_list.set("deck_drop_host", floor_drop_area)
+	floor_card_list.set("deck_drop_zone", "full")
+	floor_scroll_view.set_drag_forwarding(
+		Callable(),
+		Callable(PortDeckEditorView, "_can_drop_on_row_scroll").bind("full", floor_drop_area, floor_card_list),
+		Callable(PortDeckEditorView, "_drop_on_row_scroll").bind("full", floor_drop_area, floor_card_list)
+	)
 	floor_card_list.add_child(_leading_spacer())
 
 	# Web displays removal candidates in the existing floor row, grouped per deck + card.
@@ -399,6 +421,8 @@ static func _build_floor_row(host: Node, editor_board: VBoxContainer) -> void:
 			var pending_card := DeckStorageService.group_representative(group)
 			var pending_ids: Array = group["ids"]
 			var pending_view := card_widget(host, pending_card, pending_ids.size())
+			pending_view.set("deck_drop_host", floor_drop_area)
+			pending_view.set("deck_drop_zone", "full")
 			var removal_effect = PendingRemovalEffectScript.new()
 			pending_view.add_child(removal_effect)
 			removal_effect.configure(pending_view, host.deck_editor_effect_started_usec,
@@ -414,6 +438,8 @@ static func _build_floor_row(host: Node, editor_board: VBoxContainer) -> void:
 		var floor_card := DeckStorageService.group_representative(group)
 		var floor_card_ids: Array = group["ids"]
 		var floor_card_widget := card_widget(host, floor_card, floor_card_ids.size())
+		floor_card_widget.set("deck_drop_host", floor_drop_area)
+		floor_card_widget.set("deck_drop_zone", "full")
 		configure_run_card_drag(host, floor_card_widget, floor_card, "floor")
 		floor_card_widget.gui_input.connect(Callable(PortDeckEditorView, "_on_floor_card_gui_input").bind(host, floor_card.duplicate(true)))
 		add_card_to_row(floor_card_list, floor_card_widget, floor_card_ids.size())
@@ -424,7 +450,7 @@ static func _build_floor_row(host: Node, editor_board: VBoxContainer) -> void:
 	for group in DeckStorageService.group_consumables(floor_consumables):
 		var floor_consumable := DeckStorageService.group_representative(group)
 		var floor_consumable_ids: Array = group["ids"]
-		floor_card_list.add_child(consumable_widget(host, floor_consumable, "floor", floor_consumable_ids.size()))
+		floor_card_list.add_child(consumable_widget(host, floor_consumable, "floor", floor_consumable_ids.size(), floor_drop_area))
 
 	for drop in decks_on_tile:
 		var floor_deck: Dictionary = drop.get("deck", {})
@@ -451,6 +477,8 @@ static func _build_floor_row(host: Node, editor_board: VBoxContainer) -> void:
 		floor_deck_button.set("deck_preview_data", {"name": floor_deck.get("name", "금고 덱"),
 			"editions": floor_deck.get("editions", []), "count": floor_deck.get("cards", []).size(),
 			"capacity": int(floor_deck.get("capacity", 25)), "show_icon": true})
+		floor_deck_button.set("deck_drop_host", floor_drop_area)
+		floor_deck_button.set("deck_drop_zone", "full")
 		floor_deck_button.pressed.connect(Callable(DeckStorageService, "pick_up_floor_deck").bind(host, floor_deck_id))
 		floor_card_list.add_child(floor_deck_button)
 	editor_board.add_child(floor_row["panel"])
@@ -492,6 +520,7 @@ static func _new_row(row_height: float, header_color: Color,
 	panel.add_child(removal_overlay)
 	var heading_panel := PanelContainer.new()
 	heading_panel.custom_minimum_size = Vector2(190, row_height)
+	heading_panel.mouse_filter = Control.MOUSE_FILTER_PASS
 	var heading_style := StyleBoxFlat.new()
 	heading_style.bg_color = header_color
 	heading_style.border_color = header_border_color
@@ -505,6 +534,7 @@ static func _new_row(row_height: float, header_color: Color,
 	heading_style.content_margin_bottom = 9
 	heading_panel.add_theme_stylebox_override("panel", heading_style)
 	var header := VBoxContainer.new()
+	header.mouse_filter = Control.MOUSE_FILTER_PASS
 	header.add_theme_constant_override("separation", 3)
 	header.alignment = BoxContainer.ALIGNMENT_CENTER
 	heading_panel.add_child(header)
@@ -523,7 +553,28 @@ static func _new_row(row_height: float, header_color: Color,
 	cards.add_theme_constant_override("separation", 8)
 	scroll.add_child(cards)
 	row.add_child(scroll)
-	return {"panel": panel, "heading_panel": heading_panel, "header": header, "cards": cards}
+	return {"panel": panel, "heading_panel": heading_panel, "header": header, "scroll": scroll, "cards": cards}
+
+
+static func _can_drop_on_row_scroll(at_position: Vector2, data: Variant, zone: String,
+		deck_drop_area: Control, card_drop_area: Control) -> bool:
+	if typeof(data) == TYPE_DICTIONARY and str(data.get("kind", "")) == "deck-case":
+		if is_instance_valid(deck_drop_area) and deck_drop_area.has_method("can_drop_deck_zone"):
+			return bool(deck_drop_area.call("can_drop_deck_zone", zone, data))
+		return false
+	if is_instance_valid(card_drop_area) and card_drop_area.has_method("_can_drop_data"):
+		return bool(card_drop_area.call("_can_drop_data", at_position, data))
+	return false
+
+
+static func _drop_on_row_scroll(at_position: Vector2, data: Variant, zone: String,
+		deck_drop_area: Control, card_drop_area: Control) -> void:
+	if typeof(data) == TYPE_DICTIONARY and str(data.get("kind", "")) == "deck-case":
+		if is_instance_valid(deck_drop_area) and deck_drop_area.has_method("drop_deck_zone"):
+			deck_drop_area.call("drop_deck_zone", zone, data)
+		return
+	if is_instance_valid(card_drop_area) and card_drop_area.has_method("_drop_data"):
+		card_drop_area.call("_drop_data", at_position, data)
 
 
 static func empty_slot(kind: String) -> Control:
@@ -573,9 +624,13 @@ static func _configure_deck_card_ticket_drop(host: Node, widget: Control, deck_i
 	widget.set("ticket_can_drop_callback", Callable(DeckStorageService, "can_drop_extract_ticket").bind(host))
 
 
-static func consumable_widget(host: Node, consumable: Dictionary, area: String, count: int = 1) -> Control:
+static func consumable_widget(host: Node, consumable: Dictionary, area: String, count: int = 1,
+		deck_drop_host: Control = null) -> Control:
 	var stack_root := Control.new()
 	var item_view := BattleCardDragSourceScript.new()
+	if deck_drop_host != null:
+		item_view.set("deck_drop_host", deck_drop_host)
+		item_view.set("deck_drop_zone", "full")
 	item_view.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var consumable_id := str(consumable.get("id", ""))
 	var is_selected: bool = host.extraction_ticket_mode and host.extraction_ticket_source == area \

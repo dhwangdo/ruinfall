@@ -5,17 +5,28 @@ var run_drop_callback: Callable
 var run_can_drop_callback: Callable
 var run_will_remove_callback: Callable
 var row_panel: Control
+var deck_drop_host: Control
+var deck_drop_zone := "transfer"
 var drag_hover_valid := false
 
 
 func _can_drop_data(_at_position: Vector2, data: Variant) -> bool:
+	if typeof(data) == TYPE_DICTIONARY and str(data.get("kind", "")) == "deck-case" \
+			and is_instance_valid(deck_drop_host) and deck_drop_host.has_method("can_drop_deck_zone"):
+		_set_drag_highlight(false)
+		return bool(deck_drop_host.call("can_drop_deck_zone", deck_drop_zone, data))
 	var can_accept := not run_drop_target.is_empty() and _can_drop_run_card(data)
 	_set_drag_highlight(can_accept)
 	return can_accept
 
 
-func _drop_data(_at_position: Vector2, data: Variant) -> void:
-	if _can_drop_data(_at_position, data) and run_drop_callback.is_valid():
+func _drop_data(at_position: Vector2, data: Variant) -> void:
+	if typeof(data) == TYPE_DICTIONARY and str(data.get("kind", "")) == "deck-case" \
+			and is_instance_valid(deck_drop_host) and deck_drop_host.has_method("drop_deck_zone"):
+		deck_drop_host.call("drop_deck_zone", deck_drop_zone, data)
+		_reset_drag_highlight()
+		return
+	if _can_drop_data(at_position, data) and run_drop_callback.is_valid():
 		run_drop_callback.call(run_drop_target.duplicate(true), data.duplicate(true))
 	_reset_drag_highlight()
 

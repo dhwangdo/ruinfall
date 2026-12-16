@@ -855,6 +855,7 @@ static func _begin_extra_turn(state: Dictionary, preferred_target_index: int, tu
 	_preserve_turn_end_block(next)
 	next["turn"] = int(next.get("turn", 1)) + 1
 	next["radiance_played_this_turn"] = 0
+	StatusRules.decay(next)
 	StatusRules.begin_turn(next)
 	_decay_enemy_statuses(next)
 	_apply_enemy_turn_start(next)
@@ -1724,6 +1725,7 @@ static func _apply_card_play_effect(next: Dictionary, card: Dictionary, card_id:
 			next["message"] += " · 모든 적에게 약화 %d 부여" % weakness
 		"shatter":
 			next["enemy_vulnerable"] = int(next.get("enemy_vulnerable", 0)) + 1
+			_save_enemy_aliases(next)
 			next["message"] += " · 취약 1 부여"
 		"knee_strike", "scale_armor":
 			next["enemy_weak"] = int(next.get("enemy_weak", 0)) + 2
@@ -1741,6 +1743,7 @@ static func _apply_card_play_effect(next: Dictionary, card: Dictionary, card_id:
 		"demolish":
 			next["enemy_vulnerable"] = int(next.get("enemy_vulnerable", 0)) + 2
 			next["enemy_weak"] = int(next.get("enemy_weak", 0)) + 2
+			_save_enemy_aliases(next)
 			next["message"] += " · 취약·약화 2 부여"
 		"adrenaline":
 			next["player_hp"] = maxi(0, int(next.get("player_hp", 0)) - 3)
@@ -1929,6 +1932,7 @@ static func _apply_card_play_effect(next: Dictionary, card: Dictionary, card_id:
 			if bool(punch_res.get("consumed", false)):
 				next["enemy_weak"] = int(next.get("enemy_weak", 0)) + 1
 				next["enemy_vulnerable"] = int(next.get("enemy_vulnerable", 0)) + 1
+				_save_enemy_aliases(next)
 				next["message"] += " · 주사위(%d) 소모 · 약화·취약 1 부여" % int(punch_res.get("effective", 0))
 		"dice_palm_reading":
 			var palm_res := DiceRules.consume_card_die(next, effect)
@@ -2712,13 +2716,14 @@ static func _add_encounter_start_cards(state: Dictionary) -> void:
 	var enemies: Array = state.get("enemies", [])
 	var piles: Array = state.get("piles", [])
 	var hand: Array = state.get("hand", [])
-	var generated_id := int(state.get("next_generated_card_id", -1))
+	var generated_id := int(state.get("next_generated_card_id", 2000000000))
 	var toxic_added := false
 	for enemy in enemies:
 		if int(enemy.get("hp", 0)) <= 0:
 			continue
 		if str(enemy.get("variant", "")) == "goblin" and not piles.is_empty():
-			var relic := CardCatalog.create_relic_card(-10000 - int(enemy.get("id", 0)))
+			var relic := CardCatalog.create_relic_card(generated_id)
+			generated_id -= 1
 			_place_at_first_file_bottom(piles, relic)
 			_reveal_file_top(piles[0])
 		var toxic_count := maxi(0, int(enemy.get("toxic_slime_count", 1 if bool(enemy.get("gives_toxic_slime", false)) else 0)))
@@ -3090,14 +3095,14 @@ static func effective_card_cost(state: Dictionary, card: Dictionary) -> int:
 		cost = maxi(0, cost - int(card["battle_cost_discount"]))
 	var effect := str(card.get("effect", ""))
 	if effect == "odin_spear":
-		cost -= int(state.get("forge_count", 0))
+		cost = maxi(0, cost - int(state.get("forge_count", 0)))
 	elif effect == "landslide":
 		cost = maxi(0, cost - int(state.get("discard_count", 0)))
 	if bool(card.get("rule", false)):
 		for rule_card in state.get("active_rule_cards", []):
 			if str(rule_card.get("effect", "")) == "law_research":
-				cost -= int(rule_card.get("value", 1))
-	return cost
+				cost = maxi(0, cost - int(rule_card.get("value", 1)))
+	return maxi(0, cost)
 
 
 static func sort_hand(state: Dictionary, hand: Array) -> Array[Dictionary]:

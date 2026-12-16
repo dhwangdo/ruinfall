@@ -106,6 +106,8 @@ func leave_time_room(host: Node) -> void:
 	run_state["position"] = return_pos
 	if host.has_method("_materialize_pending_floor_decks"):
 		host.call("_materialize_pending_floor_decks")
+	if host.has_method("_materialize_pending_floor_cards"):
+		host.call("_materialize_pending_floor_cards")
 
 
 func _ensure_unique_future_deck_name(run_state: Dictionary, base_name: String) -> String:

@@ -182,6 +182,8 @@ var map_encounter_generation := 0
 var map_settings_overlay
 var run_reset_hold := RunResetHoldScript.new()
 var active_restart_progress: MapHudStyle.HoldProgress
+var active_battle_give_up_button: Button
+var active_floating_give_up_button: Button
 var player_name_setup_overlay: Control
 var deck_editor_overlay: Control
 var gold_popup_pending := 0
@@ -385,7 +387,7 @@ func _input(event: InputEvent) -> void:
 	if title_transition_active:
 		get_viewport().set_input_as_handled()
 		return
-	if screen_name != "title" and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F5:
+	if not (screen_name in ["title", "defeat"]) and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F5:
 		get_viewport().set_input_as_handled()
 		_reload_last_save()
 		return
@@ -414,12 +416,14 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		var focus_owner := get_viewport().gui_get_focus_owner()
 		var text_focused := focus_owner is LineEdit or focus_owner is TextEdit or focus_owner is OptionButton
-		if event.keycode == KEY_R and screen_name != "title" and not text_focused and not is_instance_valid(player_name_setup_overlay):
+		if event.keycode == KEY_R and not (screen_name in ["title", "runLoading", "battleFlee"]) \
+				and not title_transition_active and not text_focused and not is_instance_valid(player_name_setup_overlay):
 			run_reset_hold.start("shortcut")
 			get_viewport().set_input_as_handled()
 			return
 		if not text_focused and not is_instance_valid(player_name_setup_overlay) \
 			and not is_instance_valid(map_settings_overlay) \
+			and not is_instance_valid(active_gate_modal) \
 			and not is_instance_valid(map_debug_controller.active_card_catalog):
 			if screen_name == "battleDeckCheck" and is_instance_valid(active_battle_deck_check_modal):
 				if event.keycode in [KEY_LEFT, KEY_UP]:
@@ -711,7 +715,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 
 func _sort_battle_hand() -> void:
-	if battle_turn_resolving or battle_draw_presentation.active:
+	if battle_turn_resolving or battle_draw_presentation.active \
+			or battle_play_queue.busy or not battle_play_queue.entries.is_empty() \
+			or not battle_card_ledger_open.is_empty():
 		return
 	selected_battle_hand_card_id = -1
 	var hand: Array = battle_state.get("hand", [])
@@ -732,13 +738,21 @@ func _process(delta: float) -> void:
 			return
 	map_debug_controller.sync_toolbar(self)
 	card_info_tooltip.refresh_position()
+	var reset_ratio := run_reset_hold.progress()
+	if screen_name != "title" and reset_ratio > 0.0 and (active_restart_progress == null or not is_instance_valid(active_restart_progress.button)):
+		_ensure_floating_give_up_button()
+	elif reset_ratio <= 0.0 and is_instance_valid(active_floating_give_up_button):
+		if active_restart_progress != null and active_restart_progress.button == active_floating_give_up_button:
+			active_restart_progress = null
+		active_floating_give_up_button.queue_free()
+		active_floating_give_up_button = null
 	if is_instance_valid(active_restart_progress):
-		active_restart_progress.ratio = run_reset_hold.progress()
+		active_restart_progress.ratio = reset_ratio
 	if run_reset_hold.tick():
 		if screen_name == "title":
 			_leave_title(_restart_run)
 		else:
-			_restart_run()
+			_abandon_run()
 		return
 	_update_map_wait_notice()
 	_update_map_deck_selector_host()
@@ -1104,6 +1118,78 @@ func _show_title() -> void:
 func _restart_run() -> void:
 	_clear_run_save()
 	_start_run()
+
+
+func _abandon_run() -> void:
+	if title_transition_active:
+		return
+	title_transition_active = true
+	run_reset_hold.cancel()
+	battle_flee_hold.cancel()
+	_clear_map_travel()
+	_stop_background_map_generation()
+	_reset_auto_explore_capture()
+	map_debug_controller.reset()
+	map_visual_motion_seed = -1
+	pending_map_camera_duration_ms = 0.0
+	map_encounter_generation += 1
+	battle_session_generation += 1
+	battle_turn_resolving = false
+	battle_play_queue.reset()
+	battle_card_presentation.invalidate()
+	battle_draw_presentation.invalidate()
+	battle_forge_presentation.on_view_cleared(self)
+	if get_viewport().gui_is_dragging():
+		get_viewport().gui_cancel_drag()
+	map_ping_position = Vector2i(-1, -1)
+	map_ping_label = ""
+	selected_battle_hand_card_id = -1
+	pending_battle_deck_id = ""
+	pending_battle_enemy_position = Vector2i(-1, -1)
+	deck_editor_session_active = false
+	deck_editor_selected_deck_id = ""
+	deck_editor_origins_by_card_id.clear()
+	deck_editor_high_rarity_return_area_by_card_id.clear()
+	deck_editor_pending_removals.clear()
+	_clear_run_save()
+	var curtain := ColorRect.new()
+	curtain.name = "TitleTransition"
+	curtain.color = Color("#050609")
+	curtain.modulate.a = 0.0
+	curtain.mouse_filter = Control.MOUSE_FILTER_STOP
+	curtain.z_index = 4095
+	add_child(curtain, false, Node.INTERNAL_MODE_BACK)
+	curtain.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var fade_out := create_tween().set_trans(Tween.TRANS_SINE)
+	fade_out.tween_property(curtain, "modulate:a", 1.0, 0.20)
+	game_audio.fade_music(fade_out, false, 0.20)
+	await fade_out.finished
+	run_state = {}
+	battle_state = {}
+	_show_title()
+	var fade_in := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	fade_in.tween_property(curtain, "modulate:a", 0.0, 0.36)
+	game_audio.fade_music(fade_in, true, 0.36)
+	await fade_in.finished
+	curtain.queue_free()
+	title_transition_active = false
+
+
+func _ensure_floating_give_up_button() -> void:
+	if is_instance_valid(active_floating_give_up_button):
+		return
+	var button := _map_restart_button()
+	button.name = "FloatingGiveUpButton"
+	button.focus_mode = Control.FOCUS_NONE
+	button.z_index = 400
+	add_child(button)
+	var button_size := button.get_combined_minimum_size()
+	button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	button.offset_top = 10.0
+	button.offset_right = -14.0
+	button.offset_left = button.offset_right - button_size.x
+	button.offset_bottom = button.offset_top + button_size.y
+	active_floating_give_up_button = button
 
 
 func _leave_title(enter: Callable) -> void:
@@ -1614,7 +1700,7 @@ func _highest_saved_card_id(saved: Dictionary) -> int:
 
 
 func _save_run() -> bool:
-	if run_state.is_empty() or screen_name in ["runLoading", "battle", "battleDeckCheck", "battleFlee", "reward", "encounter"] \
+	if run_state.is_empty() or screen_name in ["title", "defeat", "runLoading", "battle", "battleDeckCheck", "battleFlee", "reward", "encounter"] \
 			or deck_editor_session_active or is_instance_valid(player_name_setup_overlay):
 		return false
 	return _write_run_checkpoint()
@@ -3534,6 +3620,17 @@ func _show_battle(keep_draw_phase: bool = false) -> void:
 	active_battle_flee_button = flee_button
 	active_battle_flee_progress = _hold_button_progress(flee_button, battle_flee_hold)
 	_update_battle_flee_button()
+	var give_up_button := _map_restart_button()
+	give_up_button.name = "BattleGiveUpButton"
+	give_up_button.focus_mode = Control.FOCUS_NONE
+	battle_hud_overlay.add_child(give_up_button)
+	var give_up_size := give_up_button.get_combined_minimum_size()
+	give_up_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	give_up_button.offset_top = flee_button.offset_top
+	give_up_button.offset_right = flee_button.offset_left - 8.0
+	give_up_button.offset_left = give_up_button.offset_right - give_up_size.x
+	give_up_button.offset_bottom = give_up_button.offset_top + give_up_size.y
+	active_battle_give_up_button = give_up_button
 	if map_debug_controller.session.active:
 		var debug_kill_button := _button("적 즉시 처치", Callable(self, "_debug_kill_all_enemies"), Vector2(114, 34))
 		debug_kill_button.name = "DebugKillEnemiesButton"
@@ -4614,6 +4711,7 @@ func _discard_for_pending_play(card_id: int) -> void:
 	var origins := battle_draw_presentation.capture_origins(self)
 	var play_view: Dictionary = {}
 	var resolved := BattleRules.discard_hand_card_for_pending_play(battle_state, card_id, play_view)
+	RunSave.consume_permanent_cards(run_state, resolved.get("permanent_consumed", {}), battle_state.get("permanent_consumed", {}))
 	if BattleRules._hand_card_index(battle_state.hand, card_id) >= 0 and BattleRules._hand_card_index(resolved.hand, card_id) < 0:
 		game_audio.effect("discard")
 	var next_state := battle_card_presentation.prepare_action(self, battle_state, resolved, play_view)
@@ -4663,7 +4761,8 @@ func _is_plain_placement(before: Dictionary, after: Dictionary) -> bool:
 
 
 func _end_turn() -> void:
-	if screen_name != "battle" or not _battle_drop_available() or battle_play_queue.busy or not battle_play_queue.entries.is_empty():
+	if screen_name != "battle" or not _battle_drop_available() or battle_play_queue.busy \
+			or not battle_play_queue.entries.is_empty() or not battle_card_ledger_open.is_empty():
 		return
 	if get_viewport().gui_is_dragging():
 		get_viewport().gui_cancel_drag()
@@ -4718,6 +4817,8 @@ func _flee_battle() -> void:
 	_update_battle_flee_button()
 	if is_instance_valid(active_battle_end_button):
 		active_battle_end_button.disabled = true
+	if is_instance_valid(active_battle_give_up_button):
+		active_battle_give_up_button.disabled = true
 	run_reset_hold.cancel()
 	var return_tile: Vector2i = run_state["battle_retreat_position"]
 	var encounter: Vector2i = run_state["encounter_position"]
@@ -5133,7 +5234,11 @@ func _set_child_controls_mouse_ignored(parent: Control) -> void:
 func _show_defeat() -> void:
 	game_audio.music()
 	screen_name = "defeat"
+	_stop_background_map_generation()
+	_clear_map_travel()
 	_clear_run_save()
+	run_state = {}
+	battle_state = {}
 	_clear_screen()
 	var screen := TitleScreen.new()
 	screen.defeat = true
@@ -5539,7 +5644,7 @@ func _rebuild_map_top_hud() -> void:
 
 func _map_restart_button() -> Button:
 	var tid := MapHudStyle.normalize_theme(map_hud_theme)
-	var button := _button("다시하기", Callable(), MapHudStyle.button_size(tid, "restart"))
+	var button := _button("포기하기", Callable(), MapHudStyle.button_size(tid, "restart"))
 	MapHudStyle.style_action_button(button, tid, "restart", map_control_font)
 	button.focus_mode = Control.FOCUS_ALL
 	active_restart_progress = _hold_button_progress(button, run_reset_hold)
@@ -5700,7 +5805,10 @@ func _clear_screen() -> void:
 	active_battle_end_button = null
 	active_battle_flee_button = null
 	active_battle_flee_progress = null
-	battle_flee_hold.cancel()
+	active_battle_give_up_button = null
+	active_floating_give_up_button = null
+	if screen_name != "battle":
+		battle_flee_hold.cancel()
 	active_battle_player_hp = null
 	active_battle_player_hp_text = null
 	active_battle_energy_orb = null

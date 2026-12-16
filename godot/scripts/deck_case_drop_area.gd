@@ -1,27 +1,48 @@
 extends Control
 
-const TRANSFER_HOLD_MS := 600
 var deck_drop_target: Dictionary = {}
 var deck_drop_callback: Callable
+var swap_zone_control: Control
 var drag_hover_valid := false
-var _hover_source := ""
-var _hover_started := 0
-var _progress := 0.0
+var _hover_zone := ""
+var _zone_overlay: Control
 
 
 func _ready() -> void:
 	set_process(false)
+	set_process_input(false)
+	_ensure_zone_overlay()
 	queue_redraw()
 
 
+func _ensure_zone_overlay() -> void:
+	if is_instance_valid(_zone_overlay):
+		return
+	var overlay := Control.new()
+	overlay.name = "DeckDropZoneOverlay"
+	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.z_index = 40
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.draw.connect(_draw_zone_overlay)
+	add_child(overlay)
+	_zone_overlay = overlay
+
+
+func _split_x() -> float:
+	if is_instance_valid(swap_zone_control):
+		var local_right := swap_zone_control.get_global_rect().end.x - get_global_rect().position.x
+		if local_right > 1.0:
+			return clampf(local_right, 1.0, maxf(1.0, size.x))
+	return minf(192.0, size.x * 0.3)
+
+
+func _zone_for_local_position(at_position: Vector2) -> String:
+	if str(deck_drop_target.get("area", "")) != "owned":
+		return "full"
+	return "swap" if at_position.x <= _split_x() else "transfer"
+
+
 func _draw() -> void:
-	if _progress > 0:
-		var tint := Color("#8ddac5") if _progress >= 1.0 else Color("#ffe4a6")
-		var width := size.x * _progress
-		draw_rect(Rect2(0, 0, width, 2), tint)
-		draw_rect(Rect2(0, size.y - 2, width, 2), tint)
-		if _progress >= 1.0:
-			draw_rect(Rect2(Vector2.ZERO, size), tint, false, 4)
 	if str(deck_drop_target.get("area", "")) != "emptyOwned":
 		return
 	var rect := Rect2(Vector2.ZERO, size)
@@ -40,67 +61,113 @@ func _draw() -> void:
 	draw_arc(Vector2(radius, size.y - radius), radius, PI * 0.5, PI, 8, edge, 1.0, true)
 
 
-func _can_drop_data(_at_position: Vector2, data: Variant) -> bool:
-	if typeof(data) != TYPE_DICTIONARY or str(data.get("kind", "")) != "deck-case":
-		_set_drag_highlight(false)
-		return false
-	var source_area := str(data.get("source_area", ""))
-	var target_area := str(deck_drop_target.get("area", ""))
-	var valid := false
-	if target_area == "owned":
-		valid = source_area == "owned" and str(data.get("deck_id", "")) != str(deck_drop_target.get("deck_id", ""))
-	elif target_area == "emptyOwned":
-		valid = source_area == "floor"
-	elif target_area == "floor":
-		valid = source_area == "owned"
-	_set_drag_highlight(valid)
-	if valid and target_area == "owned" and _hover_source != str(data.deck_id):
-		_hover_source = str(data.deck_id)
-		_hover_started = Time.get_ticks_msec()
-		_progress = 0.0
-		set_process(true)
-	return valid
-
-
-func _process(_delta: float) -> void:
-	var hovered := get_viewport().gui_get_hovered_control()
-	if not get_viewport().gui_is_dragging() or not hovered or (hovered != self and not is_ancestor_of(hovered)):
-		_reset_drag_highlight()
+func _draw_zone_overlay() -> void:
+	if not is_instance_valid(_zone_overlay) or not drag_hover_valid or _hover_zone.is_empty():
 		return
-	if _progress < 1.0:
-		_progress = minf(1.0, float(Time.get_ticks_msec() - _hover_started) / TRANSFER_HOLD_MS)
-		queue_redraw()
+	var overlay_size := _zone_overlay.size
+	if overlay_size.x <= 2.0 or overlay_size.y <= 2.0:
+		return
+	var split := _split_x()
+	if is_instance_valid(swap_zone_control):
+		var overlay_split := swap_zone_control.get_global_rect().end.x - _zone_overlay.get_global_rect().position.x
+		if overlay_split > 1.0:
+			split = overlay_split
+	if _hover_zone == "swap":
+		var clamped_split := clampf(split, 2.0, overlay_size.x)
+		var rect := Rect2(1.0, 1.0, maxf(0.0, clamped_split - 1.0), maxf(0.0, overlay_size.y - 2.0))
+		_zone_overlay.draw_rect(rect, Color("#ffd27d", 0.14), true)
+		_zone_overlay.draw_rect(rect, Color("#ffd27d", 0.95), false, 3.0)
+	elif _hover_zone == "transfer":
+		var clamped_split := clampf(split, 1.0, overlay_size.x - 2.0)
+		var rect := Rect2(clamped_split, 1.0, maxf(0.0, overlay_size.x - clamped_split - 1.0), maxf(0.0, overlay_size.y - 2.0))
+		_zone_overlay.draw_rect(rect, Color("#8ddac5", 0.14), true)
+		_zone_overlay.draw_rect(rect, Color("#8ddac5", 0.95), false, 3.0)
+	else:
+		var rect := Rect2(1.0, 1.0, maxf(0.0, overlay_size.x - 2.0), maxf(0.0, overlay_size.y - 2.0))
+		_zone_overlay.draw_rect(rect, Color("#fff0c2", 0.10), true)
+		_zone_overlay.draw_rect(rect, Color("#fff0c2", 0.88), false, 2.5)
 
 
-func _drop_data(at_position: Vector2, data: Variant) -> void:
-	if not _can_drop_data(at_position, data) or not deck_drop_callback.is_valid():
+func can_drop_deck_zone(zone: String, data: Variant) -> bool:
+	if not _is_valid_deck_case(data):
+		_set_drag_highlight(false, "")
+		return false
+	var resolved := zone if (str(deck_drop_target.get("area", "")) == "owned" and zone in ["swap", "transfer"]) else "full"
+	_set_drag_highlight(true, resolved)
+	return true
+
+
+func drop_deck_zone(zone: String, data: Variant) -> void:
+	if not _is_valid_deck_case(data) or not deck_drop_callback.is_valid():
 		_reset_drag_highlight()
 		return
 	var target := deck_drop_target.duplicate(true)
-	if not _hover_source.is_empty() and Time.get_ticks_msec() - _hover_started >= TRANSFER_HOLD_MS:
+	if str(target.get("area", "")) == "owned" and zone == "transfer":
 		target["transfer_cards"] = true
 	_reset_drag_highlight()
 	deck_drop_callback.call(target, data.duplicate(true))
 
 
+func _is_valid_deck_case(data: Variant) -> bool:
+	if typeof(data) != TYPE_DICTIONARY or str(data.get("kind", "")) != "deck-case":
+		return false
+	var source_area := str(data.get("source_area", ""))
+	var target_area := str(deck_drop_target.get("area", ""))
+	if target_area == "owned":
+		return source_area == "owned" and str(data.get("deck_id", "")) != str(deck_drop_target.get("deck_id", ""))
+	if target_area == "emptyOwned":
+		return source_area == "floor"
+	if target_area == "floor":
+		return source_area == "owned"
+	return false
+
+
+func _can_drop_data(at_position: Vector2, data: Variant) -> bool:
+	return can_drop_deck_zone(_zone_for_local_position(at_position), data)
+
+
+func _input(event: InputEvent) -> void:
+	if not drag_hover_valid:
+		return
+	var motion := event as InputEventMouseMotion
+	if motion != null:
+		var local_motion := make_input_local(motion) as InputEventMouseMotion
+		if local_motion == null or not Rect2(Vector2.ZERO, size).has_point(local_motion.position):
+			_reset_drag_highlight()
+
+
+func _process(_delta: float) -> void:
+	var vp := get_viewport()
+	if vp == null or not vp.gui_is_dragging():
+		_reset_drag_highlight()
+
+
+func _drop_data(at_position: Vector2, data: Variant) -> void:
+	drop_deck_zone(_zone_for_local_position(at_position), data)
+
+
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_DRAG_END or what == NOTIFICATION_MOUSE_EXIT:
+	if what == NOTIFICATION_DRAG_END or what == NOTIFICATION_WM_MOUSE_EXIT:
 		_reset_drag_highlight()
 	elif what == NOTIFICATION_RESIZED:
 		queue_redraw()
+		if is_instance_valid(_zone_overlay):
+			_zone_overlay.queue_redraw()
 
 
-func _set_drag_highlight(enabled: bool) -> void:
-	if not enabled:
-		set_process(false)
-		_hover_source = ""
-		_progress = 0.0
-		queue_redraw()
-	if drag_hover_valid == enabled:
-		return
+func _set_drag_highlight(enabled: bool, zone: String = "") -> void:
+	_ensure_zone_overlay()
+	var next_zone := zone if enabled else ""
+	var changed := drag_hover_valid != enabled or _hover_zone != next_zone
 	drag_hover_valid = enabled
-	self_modulate = Color("#fff0c2") if enabled else Color.WHITE
+	_hover_zone = next_zone
+	set_process(enabled)
+	set_process_input(enabled)
+	if changed:
+		if is_instance_valid(_zone_overlay):
+			_zone_overlay.queue_redraw()
+		queue_redraw()
 
 
 func _reset_drag_highlight() -> void:
-	_set_drag_highlight(false)
+	_set_drag_highlight(false, "")
