@@ -15,6 +15,8 @@ var active_popup: Control
 var player_popup_kind := "damage"
 var enemy_popups: Dictionary = {}
 var popup_host: Control
+var hit_flash: TextureRect
+var flash_tween: Tween
 
 
 func present_flee(game, previous_hp: int, remaining_hp: int) -> void:
@@ -71,6 +73,11 @@ func present(game, before: Dictionary, final_state: Dictionary, draw_view: Dicti
 			return
 	for hit in turn_view.get("hits", []):
 		show_enemy_hit(game, hit, true)
+		if not await _wait(game, ticket, 0.16):
+			return
+	if turn_view.has("explosion"):
+		_render_vitals(game, turn_view.explosion)
+		_show_hit(game, turn_view.explosion.damage)
 		if not await _wait(game, ticket, 0.16):
 			return
 	if not await _present_toxic_slime(game, ticket, before, turn_view.get("toxic_slime", {})):
@@ -179,11 +186,12 @@ func _present_enemy_step(game, ticket: int, step: Dictionary) -> bool:
 		game.battle_state = step.get("effect_state", saved_state)
 		layer.play()
 		game.battle_state = saved_state
+	if attack:
+		game.game_audio.effect("enemy_attack")
 	if not await _wait(game, ticket, impact):
 		return false
 	_render_vitals(game, step)
 	if attack:
-		game.game_audio.effect("enemy_attack")
 		if step.get("self_destruct", false):
 			game.game_audio.effect("enemy_death")
 		_show_hit(game, int(step.get("damage", 0)))
@@ -283,7 +291,41 @@ func _render_vitals(game, values: Dictionary) -> void:
 
 
 func _show_hit(game, damage: int) -> void:
+	if damage > 0:
+		player_hurt(game)
+	else:
+		game.game_audio.effect("player_block")
 	_show_player_popup(game, "-%d" % damage if damage > 0 else "막음", "damage")
+
+
+func player_hurt(game) -> void:
+	game.game_audio.effect("player_hit")
+	if game.battle_draw_presentation._reduced_motion():
+		return
+	if not is_instance_valid(hit_flash):
+		var tint := Color("#ed3026")
+		var texture := GradientTexture2D.new()
+		texture.fill = GradientTexture2D.FILL_RADIAL
+		texture.fill_from = Vector2(0.5, 0.5)
+		texture.fill_to = Vector2.ONE
+		texture.gradient = Gradient.new()
+		texture.gradient.colors = PackedColorArray([Color(tint, 0.015), Color(tint, 0.22)])
+		texture.gradient.add_point(0.53, Color(tint, 0.045))
+		hit_flash = TextureRect.new()
+		hit_flash.name = "PlayerHitFlash"
+		hit_flash.texture = texture
+		hit_flash.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		hit_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_popup_parent(game).add_child(hit_flash)
+		hit_flash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# Reuse a single tint across consecutive strikes so they never stack.
+	if flash_tween and flash_tween.is_valid():
+		flash_tween.kill()
+	hit_flash.modulate.a = 1.0
+	hit_flash.show()
+	flash_tween = hit_flash.create_tween()
+	flash_tween.tween_property(hit_flash, "modulate:a", 0.0, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	flash_tween.tween_callback(hit_flash.hide)
 
 
 func _show_player_popup(game, text: String, kind: String) -> void:
@@ -395,6 +437,8 @@ func on_view_cleared(game) -> void:
 	enemy_popups.clear()
 	_retire_popup(popup_host)
 	popup_host = null
+	hit_flash = null
+	flash_tween = null
 
 
 func _retire_popup(popup) -> void:

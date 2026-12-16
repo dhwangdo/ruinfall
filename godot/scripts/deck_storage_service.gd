@@ -136,6 +136,9 @@ static func quick_pick_up_floor_items(host: Node) -> void:
 		host.game_audio.effect("pickup")
 		host._save_run()
 		host._show_map()
+	elif floor_card_count_at(run_state, position) + floor_consumable_drop_count_at(run_state, position) \
+			+ floor_deck_drop_count_at(run_state, position) > 0:
+		host.game_audio.effect("denied")
 
 
 static func collect_floor_cards(host: Node) -> void:
@@ -171,6 +174,8 @@ static func collect_floor_cards(host: Node) -> void:
 		remaining = filtered
 		_mark_choice_altars_consumed(host, consumed_choice_groups)
 	if collected == 0:
+		if space == 0 and floor_card_count_at(run_state, position) > 0:
+			host.game_audio.effect("denied")
 		return
 	run_state["inventory_cards"] = inventory
 	run_state["floor_cards"] = remaining
@@ -196,6 +201,8 @@ static func collect_floor_deck_drops(host: Node) -> void:
 		else:
 			remaining.append(drop)
 	if collected == 0:
+		if decks.size() >= deck_limit and floor_deck_drop_count_at(run_state, position) > 0:
+			host.game_audio.effect("denied")
 		return
 	run_state["owned_decks"] = decks
 	run_state["floor_deck_drops"] = remaining
@@ -223,6 +230,8 @@ static func collect_floor_consumable_drops(host: Node) -> void:
 		else:
 			remaining.append(drop)
 	if collected == 0:
+		if space == 0 and floor_consumable_drop_count_at(run_state, position) > 0:
+			host.game_audio.effect("denied")
 		return
 	run_state["inventory_consumables"] = inventory
 	run_state["floor_consumable_drops"] = remaining
@@ -506,6 +515,7 @@ static func move_inventory_card_to_floor(host: Node, card_id: int) -> void:
 static func move_floor_card_to_inventory(host: Node, card_id: int) -> void:
 	begin_session(host)
 	if inventory_space_available(host) <= 0:
+		host.game_audio.effect("denied")
 		return
 	var run_state: Dictionary = host.run_state
 	var position: Vector2i = run_state["position"]
@@ -627,6 +637,7 @@ static func move_inventory_consumable_to_floor(host: Node, consumable_id: String
 
 static func move_floor_consumable_to_inventory(host: Node, consumable_id: String) -> void:
 	if inventory_space_available(host) <= 0:
+		host.game_audio.effect("denied")
 		return
 	var run_state: Dictionary = host.run_state
 	var position: Vector2i = run_state["position"]
@@ -714,6 +725,7 @@ static func move_deck_card_to_inventory(host: Node, card_id: int, requested_deck
 				or (not is_rare_slot_card(card) and original_deck_id != "")):
 			return
 		if inventory_space_available(host) <= 0:
+			host.game_audio.effect("denied")
 			return
 		cards.remove_at(index)
 		set_owned_deck_cards(host, source_deck_id, cards)
@@ -845,6 +857,7 @@ static func pick_up_floor_deck(host: Node, deck_id: String) -> void:
 	var decks: Array = run_state.get("owned_decks", []).duplicate(true)
 	var limit := owned_deck_limit(host)
 	if decks.size() >= limit:
+		host.game_audio.effect("denied")
 		return
 	var position: Vector2i = run_state.get("position", Vector2i.ZERO)
 	var floor_drops: Array = run_state.get("floor_deck_drops", []).duplicate(true)

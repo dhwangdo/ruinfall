@@ -32,9 +32,20 @@ func _initialize() -> void:
 	var first := Travel.find_safe_path(map, game.run_state.position, [], game.auto_travel_progress)
 	assert(first == [Vector2i(102,1)])
 	game.run_state.position = first.back()
+	# Stationary enemies block only their own cell. Survey the other reachable
+	# frontier cells before testing that restarting O cannot repeat the A/B loop.
+	for _step in walkable.size():
+		var path := Travel.find_safe_path(map, game.run_state.position, [], game.auto_travel_progress)
+		if path.is_empty():
+			break
+		assert(not path.has(Vector2i(99,3)))
+		assert(not game.auto_explore_surveyed_rooms.has(path.back()))
+		game.run_state.position = path.back()
+	game.run_state.position = first.back()
 	assert(Travel.find_safe_path(map, game.run_state.position, [], game.auto_travel_progress).is_empty())
 	game._stop_auto_travel("blocked")
-	assert(game.auto_explore_surveyed_rooms.size() == 2)
+	var surveyed := game.auto_explore_surveyed_rooms.duplicate()
+	assert(surveyed.has(Vector2i(103,1)) and surveyed.has(Vector2i(102,1)))
 	for attempt in range(6):
 		game._start_auto_travel()
 		assert(Travel.find_safe_path(map, game.run_state.position, [], game.auto_travel_progress).is_empty(),
@@ -45,16 +56,17 @@ func _initialize() -> void:
 	game._start_auto_travel()
 	assert(game.auto_travel_progress.threat_history.is_empty())
 	assert(game.auto_travel_progress.target == Travel.INVALID_POSITION)
-	assert(game.auto_travel_progress.surveyed_rooms.size() == 2)
+	assert(game.auto_travel_progress.surveyed_rooms == surveyed)
 	# Retired gold on a surveyed tile does not create a new exploration goal.
 	map.gold_piles[Vector2i(103,1)] = 10
 	assert(Travel.find_safe_path(map, game.run_state.position, [], game.auto_travel_progress).is_empty())
 	map.gold_piles.clear()
 	game._stop_auto_travel("manual")
 	game.run_state.map_seed = 8
+	game.run_state.position = Vector2i(103,1)
 	game._start_auto_travel()
 	assert(game.auto_explore_surveyed_rooms.is_empty(), "New map must clear survey memory")
-	assert(Travel.find_safe_path(map, game.run_state.position, [], game.auto_travel_progress) == [Vector2i(103,1)])
+	assert(Travel.find_safe_path(map, game.run_state.position, [], game.auto_travel_progress) == first)
 	game._reset_auto_explore_capture()
 	assert(game.auto_explore_surveyed_rooms.is_empty())
 	game.free()

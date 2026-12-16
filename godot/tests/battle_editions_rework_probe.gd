@@ -75,10 +75,12 @@ func _check_refill_preparation() -> void:
 	assert(view.file_indexes == [0, 1, 2] and view.has("cleared"))
 	assert(prepared.refill_draw_files == [0, 1, 2] and prepared.turn == 2)
 	assert(prepared.hand.is_empty() and prepared.piles[0].back().id == first.id)
+	assert(prepared.piles[0].back().revealed and not prepared.piles[0][0].revealed)
 	assert(Rules.end_turn(prepared).turn == 2 and Rules.play_card(prepared, first.id).hand.is_empty())
 	assert(prepared.temporary_solitaire_actions == 2)
 	var moved := Rules.move_top_between_files(prepared, 0, 1)
 	assert(moved.temporary_solitaire_actions == 1 and moved.piles[1][0].id == first.id)
+	assert(moved.piles[0][0].revealed)
 	var refill_view: Dictionary = {}
 	var after := Rules.draw_refilled_hand(moved, refill_view)
 	assert(refill_view.file_indexes == [0, 1, 2])
@@ -90,6 +92,7 @@ func _check_refill_preparation() -> void:
 
 	var without_move := Rules.draw_refilled_hand(prepared)
 	assert(without_move.hand == [first] and without_move.piles[0][0].id == refill.id)
+	assert(without_move.piles[0][0].revealed)
 	before["piles"] = [[first]]
 	var reloaded := Rules.end_turn(before)
 	assert(reloaded.reshuffle_count == 1 and reloaded.refill_draw_files == [0])
@@ -101,9 +104,12 @@ func _check_refill_preparation() -> void:
 	var four := Rules.end_turn(before, view)
 	assert(four.hand.is_empty() and four.refill_draw_files == [0, 1, 2, 3])
 	assert(four.piles[1].back().id == first.id and four.piles[2].back().id == second.id)
+	for pile in four.piles:
+		assert(pile.back().revealed and pile.filter(func(item): return item.revealed).size() == 1)
 	var drawn := Rules.draw_refilled_hand(four)
 	assert(drawn.hand.size() == 4 and drawn.hand[1].id == first.id and drawn.hand[2].id == second.id)
 	assert(drawn.piles.map(func(pile): return pile.size()) == [4, 5, 5, 0])
+	assert(drawn.piles[1].back().revealed and drawn.piles[2].back().revealed)
 
 
 func _initialize() -> void:

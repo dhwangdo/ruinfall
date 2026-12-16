@@ -8,7 +8,7 @@ const MUSIC := {
 	"battle_night_cave": ["battle_night_cave.mp3", -9.0],
 	"battle_decisions": ["battle_decisions.mp3", -11.0],
 	"sanctuary": ["sanctuary.ogg", -14.0],
-	"region_1": ["region_1.mp3", -15.5],
+	"region_1": ["region_1.mp3", -6.5],
 	"region_2": ["region_2.mp3", -15.0],
 	"region_3": ["region_3.ogg", 4.0],
 	"region_4": ["region_4.mp3", -13.0],

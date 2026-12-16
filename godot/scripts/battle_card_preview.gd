@@ -71,10 +71,14 @@ static func _damage_per_hit_for_base(card: Dictionary, state: Dictionary, base_d
 
 static func _preview_defense_text(card: Dictionary, source: String, state: Dictionary) -> String:
 	var effect := str(card.get("effect", ""))
-	var base_value := int(card.get("block_value", FIXED_DEFENSE_VALUES.get(effect, card.get("value", 0))))
+	var base_value := int(card.get("block_value", FIXED_DEFENSE_VALUES.get(effect, BattleRules.base_card_block(state, card))))
 	var multiplier := float(state.get("defense_multiplier", 1.0))
 	var agility := int(state.get("agility", 0)) + BattleRules.hand_stat_bonus_delta(state)
 	var defense := maxi(0, int(floor(float(base_value + agility) * multiplier)))
+	if effect in ["last_card_guard", "hold_formation", "star_fortress", "dice_armor"]:
+		if not BattleRules.has_play_resources(state, card):
+			return source
+		return source + " (방어 %d)" % defense
 	if _defense_pattern == null:
 		_defense_pattern = RegEx.create_from_string("(방어를)\\s*\\d+")
 	var matches := _defense_pattern.search_all(source)

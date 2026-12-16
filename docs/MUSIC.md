@@ -10,7 +10,7 @@ Music by Kevin MacLeod ([incompetech.com](https://incompetech.com/music/royalty-
 
 | 재생 위치 | 원곡 | ISRC | 파일 |
 |---|---|---|---|
-| 1지역 | [Willow and the Light](https://incompetech.com/music/royalty-free/mp3-royaltyfree/Willow%20and%20the%20Light.mp3) | USUAN1100591 | region_1.mp3 |
+| 1지역 | [Truth in the Stones](https://incompetech.com/music/royalty-free/mp3-royaltyfree/Truth%20in%20the%20Stones.mp3) | USUAN1700059 | region_1.mp3 |
 | 2지역 | [Dama-May](https://incompetech.com/music/royalty-free/mp3-royaltyfree/Dama-May.mp3) | USUAN1200086 | region_2.mp3 |
 | 전투 | [Night Cave](https://incompetech.com/music/royalty-free/mp3-royaltyfree/Night%20Cave.mp3) | USUAN1100446 | battle_night_cave.mp3 |
 | 전투 | [Decisions](https://incompetech.com/music/royalty-free/mp3-royaltyfree/Decisions.mp3) | USUAN1100756 | battle_decisions.mp3 |

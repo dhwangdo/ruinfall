@@ -169,7 +169,16 @@ func _can_latch_lift(game: Control, point: Vector2) -> bool:
 	var destination := drop_destination(game, point, payload)
 	# An enemy release uses the card immediately; only empty space latches aim.
 	# A valid file still takes priority as a solitaire action.
-	return destination.is_empty() or str(destination["kind"]) not in ["file", "enemy"]
+	if destination.is_empty():
+		return not _over_enemy(game, point)
+	return str(destination["kind"]) not in ["file", "enemy"]
+
+
+func _over_enemy(game: Control, point: Vector2) -> bool:
+	for enemy in game._battle_enemy_drop_controls():
+		if game.BattleFreePlayDrop.contains_point(enemy, point):
+			return true
+	return false
 
 
 func _select(game: Control, chosen_id: int) -> void:
@@ -203,11 +212,12 @@ func _commit_or_cancel(game: Control, point: Vector2) -> void:
 	var viewport := game.get_viewport()
 	var payload: Dictionary = viewport.gui_get_drag_data().duplicate(true)
 	var destination := drop_destination(game, point, payload)
-	if not destination.is_empty() and str(destination["kind"]) != "file" \
-			and not game._can_begin_card_play(game._battle_hand_card(int(payload.get("card_id", -1)))):
-		var card: Dictionary = game._battle_hand_card(int(payload.get("card_id", -1)))
-		if CardUse.is_playable(card) and not game.BattleRules.can_pay_card_cost(game.battle_state, card):
-			game._flash_energy_shortage()
+	var card: Dictionary = game._battle_hand_card(int(payload.get("card_id", -1)))
+	var play_attempt := not destination.is_empty() and str(destination["kind"]) != "file"
+	if destination.is_empty() and game.BattleFreePlayDrop.in_play_band(game.active_battle_hand_area, point):
+		play_attempt = _over_enemy(game, point) or not CardUse.requires_target(card)
+	if play_attempt and (not game._can_begin_card_play(card) or (destination.is_empty() and card.get("effect") == "death_sentence")):
+		game._reject_card_play(card)
 		_cancel(game)
 		return
 	if not destination.is_empty():

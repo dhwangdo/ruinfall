@@ -54,11 +54,23 @@ func _run() -> void:
 		await process_frame
 	game._end_turn()
 	var flashed := false
+	var saw_block := false
+	var saw_hp_loss := false
+	var reduced: bool = game.battle_draw_presentation._reduced_motion()
 	var enemy_banner := false
 	var saw_lunge := false
 	var deadline := Time.get_ticks_msec() + 4500
 	while game.battle_turn_resolving and Time.get_ticks_msec() < deadline:
 		await process_frame
+		var flash: TextureRect = game.battle_turn_presentation.hit_flash
+		if "player_hit" in audio.played:
+			if not reduced and is_instance_valid(flash) and flash.visible:
+				assert(flash.mouse_filter == Control.MOUSE_FILTER_IGNORE)
+				assert(flash.size.is_equal_approx(game.size))
+				saw_hp_loss = true
+		elif "player_block" in audio.played:
+			assert(not is_instance_valid(flash))
+			saw_block = true
 		var widget: Control = game.battle_enemy_widgets[0]
 		var banner := game.get_node_or_null("BattleTurnBanner")
 		if banner and game.battle_turn_resolving:
@@ -74,8 +86,15 @@ func _run() -> void:
 			assert(widget.get_meta("enemy_hp_text").text == "90 / 100")
 			assert(layer.ghost.get_meta("enemy_hp_text").text == "90 / 100")
 	assert(flashed and enemy_banner and saw_lunge and not game.battle_turn_resolving)
-	assert(audio.played == ["enemy_hit", "turn_enemy", "enemy_attack", "enemy_attack", "turn_player"], str(audio.played))
+	assert(audio.played == ["enemy_hit", "turn_enemy", "enemy_attack", "player_block", "enemy_attack", "player_hit", "turn_player"], str(audio.played))
+	assert(saw_block and (saw_hp_loss or reduced))
 	assert(game.battle_state.enemies[0].hp == 90 and game.battle_state.player_hp == 68)
+	if not reduced:
+		var flash := game.battle_turn_presentation.hit_flash
+		game.battle_turn_presentation.player_hurt(game)
+		assert(game.battle_turn_presentation.hit_flash == flash)
+		await create_timer(0.3).timeout
+		assert(not flash.visible)
 	var stacked := Rules.start_battle([], 70, {"enemies": [enemy.duplicate(true), enemy.duplicate(true)]}, 70)
 	stacked.active_rule_cards = [storm, storm]
 	stacked.player_block = 60
@@ -86,6 +105,12 @@ func _run() -> void:
 	var blast := Rules.start_battle([], 70, {"enemies": [
 		{"hp": 3, "max_hp": 3, "powder": 6, "actions": [{}]}, enemy.duplicate(true)
 	]}, 70)
+	var storm_blast := blast.duplicate(true)
+	storm_blast.active_rule_cards = [storm]
+	storm_blast.player_block = 4
+	var turn_view := {}
+	Rules.end_turn(storm_blast, null, turn_view)
+	assert(turn_view.explosion == {"player_hp": 68, "player_block": 0, "damage": 2})
 	blast.hand = [slash]
 	result = Rules.play_card(blast, slash.id, trace)
 	assert(trace.hits.size() == 2 and trace.hits[0].attack and not trace.hits[1].attack)
@@ -105,5 +130,5 @@ func _run() -> void:
 	assert(audio.played == ["victory"])
 	game.queue_free()
 	await process_frame
-	print("PASS: blocked slash, impact count, red flash, Steel Storm, lunge HP and lethal multi-target hits")
+	print("PASS: blocked slash, player block and partial damage cues, non-stacking red flash, Steel Storm, lunge HP and lethal multi-target hits")
 	quit()

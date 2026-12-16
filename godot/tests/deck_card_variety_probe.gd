@@ -54,7 +54,9 @@ func _check_catalogue() -> void:
 	assert(Catalog.BASIC_CARDS.all(func(c): return c.cost == (2 if c.name == "별의 장막" else 1) and c.name != "잽"))
 	var all: Array = Catalog.BASIC_CARDS + Catalog.SPECIAL_CARDS + Catalog.RARE_CARDS + Catalog.LEGENDARY_CARDS
 	for card in all:
-		assert(card.name not in ["타격", "수비", "빈틈 메우기", "날 세우기"])
+		assert(card.name not in ["타격", "수비", "날 세우기"])
+		if card.name == "빈틈 메우기":
+			assert(card.rarity == "special" and card.effect == "last_card_guard")
 	var manual: Dictionary = Catalog.SPECIAL_CARDS.filter(func(c): return c.effect == "combat_manual")[0]
 	assert(manual.rarity == "special" and manual.value == 3)
 	assert(Formatter.format(manual).contains("힘과 강인함을 3"))
@@ -64,7 +66,7 @@ func _check_catalogue() -> void:
 	var rare_token := Catalog.create_random_rare_token(2, RandomNumberGenerator.new())
 	assert(not Compact.is_native_token(rare_token) and Compact.rarity_frame_color(rare_token) == Color("#d5a928"))
 	for card in DebugDecks.create_all_cards_deck(1).deck.cards:
-		assert(card.name not in ["타격", "수비", "빈틈 메우기", "날 세우기"])
+		assert(card.name not in ["타격", "수비", "날 세우기"])
 	# A hand-edited deck may contain more kinds than a generated one.
 	var edited: Array = []
 	for card in Catalog.BASIC_CARDS:
@@ -156,7 +158,8 @@ func _check_generated_decks(random: RandomNumberGenerator) -> void:
 			var royal: bool = deck.editions.has("royal")
 			var filler: Array = deck.cards.filter(func(c): return royal or not Editor.is_high_rarity(c))
 			var slots: int = deck.capacity if royal else deck.capacity - deck.rare_slot_capacity
-			if filler.size() == slots:
+			# Permanent cards can fill the remaining slots even on a normal roll.
+			if filler.size() == slots and not filler.any(func(c): return c.rarity == "permanent"):
 				single += 1
 				assert(not filler.is_empty())
 				var expected_names: Array = Catalog.ROYAL_SINGLE_CARD_DECK_NAMES if royal else Catalog.SINGLE_CARD_DECK_NAMES

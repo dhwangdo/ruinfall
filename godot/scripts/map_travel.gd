@@ -12,6 +12,44 @@ const DIRECTIONS := [
 ]
 
 
+# Snapshot once per trip. A wayfinder can reveal a deck's location before
+# its contents are visible, and a revealed floor need not reveal its enemy.
+static func discovery_targets(run: Dictionary) -> Dictionary:
+	var map: Dictionary = run["map"]
+	var seen: Dictionary = map.get("seen", {})
+	var targets := {}
+	for key in ["floor_cards", "floor_consumable_drops", "floor_deck_drops"]:
+		for drop in run.get(key, []):
+			var cell := Vector2i(drop.x, drop.y)
+			if key == "floor_deck_drops":
+				if not MapRules.has_direct_sight_history(map, cell):
+					targets[cell] = true
+			elif not seen.has(cell):
+				targets[cell] = true
+	var rooms: Dictionary = map.get("room_types", {})
+	for cell in rooms:
+		if not seen.has(cell) and rooms[cell] not in ["empty", "rock", "chasm", "void"]:
+			targets[cell] = true
+	for cell in map.get("gates", {}):
+		if not seen.has(cell) and MapRules.is_closed_gate_tile(map, cell):
+			targets[cell] = true
+	var enemies: Array = map.get("enemy_positions", [])
+	var memory: Dictionary = map.get("enemy_memory", {})
+	var defeated: Array = run.get("defeated_enemies", [])
+	for index in enemies.size():
+		var cell: Vector2i = enemies[index]
+		if not defeated.has(cell) and not memory.has(str(index)) and not MapRules.has_direct_sight_history(map, cell):
+			targets[cell] = true
+	return targets
+
+
+static func discovered(map: Dictionary, targets: Dictionary) -> bool:
+	for cell in map.get("visible_now", {}):
+		if targets.has(cell):
+			return true
+	return false
+
+
 static func find_enemy_avoiding_route(
 	map_data: Dictionary,
 	start: Vector2i,

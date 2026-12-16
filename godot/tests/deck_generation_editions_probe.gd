@@ -75,7 +75,7 @@ func _initialize() -> void:
 			var blueprint := Catalog._single_card_deck_blueprint(edition_list, random)
 			assert((blueprint.rarity == "rare") == edition_list.has("royal"))
 			single_choices[blueprint.name] = true
-	assert(single_choices.size() == 4)
+	assert(single_choices == {"돌격!!": true, "소원": true})
 	# First tier probability must be 1:2:3, independent of catalogue size in each tier.
 	var counts := {1: 0, 2: 0, 3: 0}
 	var names := {}

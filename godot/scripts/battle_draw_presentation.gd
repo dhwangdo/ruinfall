@@ -230,6 +230,9 @@ func apply_state(game, next_state: Dictionary, origins: Dictionary,
 		file_indexes: Array = [], keep_active := false) -> bool:
 	if not keep_active:
 		pending_final_state = {}
+	# Card costs, thorns and on-death damage can lower HP during the player's turn.
+	if int(next_state.get("player_hp", 0)) < int(game.battle_state.get("player_hp", 0)):
+		game.battle_turn_presentation.player_hurt(game)
 	var previous_ids: Dictionary = {}
 	for card in game.battle_state.get("hand", []):
 		previous_ids[int(card.get("id", -1))] = true

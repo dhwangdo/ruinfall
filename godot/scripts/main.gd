@@ -185,11 +185,8 @@ var active_restart_progress: MapHudStyle.HoldProgress
 var player_name_setup_overlay: Control
 var deck_editor_overlay: Control
 var gold_popup_pending := 0
-const AUTO_TRAVEL_MAX_STEPS_PER_FRAME := 1
-const AUTO_TRAVEL_FRAME_BUDGET_USEC := 10000
+const AUTO_TRAVEL_FRAME_BUDGET_USEC := 16000
 var auto_travel_active := false
-var auto_travel_elapsed := 0.0
-var auto_travel_step_interval := 0.0
 var auto_travel_path: Array[Vector2i] = []
 var auto_travel_route_needs_refresh := false
 var auto_travel_step_in_progress := false
@@ -204,8 +201,6 @@ var auto_explore_capture_steps := 0
 var auto_explore_capture_written := false
 var auto_explore_capture_path := "user://auto_explore_cross_session_capture.save"
 var map_travel_active := false
-var map_travel_elapsed := 0.0
-var map_travel_step_interval := 0.0
 var map_travel_path: Array[Vector2i] = []
 var map_travel_target := Vector2i(-1, -1)
 var map_travel_step_in_progress := false
@@ -692,6 +687,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		_try_move(run_state["position"] + movement[key_event.keycode], not key_event.echo)
 		get_viewport().set_input_as_handled()
 	elif key_event.keycode == KEY_O:
+		if key_event.echo:
+			return
 		if auto_travel_active:
 			_stop_auto_travel("자동 탐사를 멈췄습니다.")
 		else:
@@ -762,11 +759,8 @@ func _process(delta: float) -> void:
 
 func _process_auto_travel() -> void:
 	var start_usec := Time.get_ticks_usec()
-	var steps_this_frame := 0
-	var moved_this_frame := false
-	while auto_travel_active and steps_this_frame < AUTO_TRAVEL_MAX_STEPS_PER_FRAME:
-		if steps_this_frame > 0 and Time.get_ticks_usec() - start_usec >= AUTO_TRAVEL_FRAME_BUDGET_USEC:
-			break
+	var targets := MapTravel.discovery_targets(run_state)
+	while auto_travel_active:
 		if auto_travel_path.is_empty() or auto_travel_route_needs_refresh:
 			auto_travel_path = MapTravel.find_safe_path(
 				run_state["map"], run_state["position"], run_state.get("defeated_enemies", []), auto_travel_progress
@@ -786,21 +780,19 @@ func _process_auto_travel() -> void:
 		var next_position: Vector2i = auto_travel_path[0]
 		if not MapTravel.is_safe_known_tile(run_state["map"], next_position, current,
 			run_state.get("defeated_enemies", []), auto_travel_progress):
-			auto_travel_path.clear()
-			steps_this_frame += 1
-			continue
-		var unseen_special := _capture_unseen_special_terrain_nearby(run_state["map"], next_position)
+			_stop_auto_travel("blocked")
+			return
+		if _is_live_map_enemy(next_position):
+			_stop_auto_travel("blocked")
+			return
 		auto_travel_path.pop_front()
 		auto_travel_step_in_progress = true
 		auto_travel_defer_commit = true
 		_try_move(next_position)
 		auto_travel_defer_commit = false
 		auto_travel_step_in_progress = false
-		steps_this_frame += 1
-		if run_state.get("position") != current:
-			moved_this_frame = true
-			if not auto_explore_capture_session.is_empty():
-				auto_explore_capture_steps += 1
+		if run_state.get("position") != current and not auto_explore_capture_session.is_empty():
+			auto_explore_capture_steps += 1
 		# The browser refreshes progress at every step, even along a committed route.
 		# Keep that route in progress, but record the new position and retire stale goals.
 		auto_travel_route_needs_refresh = true
@@ -810,12 +802,15 @@ func _process_auto_travel() -> void:
 			auto_travel_dirty_save = false
 			auto_travel_path.clear()
 			return
-		if run_state.get("position") != current and _auto_travel_revealed_unseen_special(unseen_special):
-			_stop_auto_travel("새로운 특수 지형을 발견해 자동 탐사를 멈췄습니다.")
+		if run_state.get("position") == current:
+			_stop_auto_travel("blocked")
 			return
-	if moved_this_frame and screen_name == "map":
-		_refresh_map_after_turn()
-		call_deferred("_focus_map_on_player")
+		if MapTravel.discovered(run_state["map"], targets):
+			_stop_auto_travel("discovery")
+			return
+		# Yield on unusually long searches without animating intermediate steps.
+		if Time.get_ticks_usec() - start_usec >= AUTO_TRAVEL_FRAME_BUDGET_USEC:
+			return
 
 
 func _flush_auto_travel_save() -> void:
@@ -830,8 +825,6 @@ func _start_auto_travel() -> void:
 	_flush_auto_travel_save()
 	_clear_map_travel()
 	auto_travel_active = true
-	auto_travel_elapsed = 0.0
-	auto_travel_step_interval = 0.0
 	auto_travel_path.clear()
 	auto_travel_progress = MapTravel.create_auto_explore_progress()
 	# Keep surveys across O sessions and interruptions; routes and threats are fresh.
@@ -850,7 +843,6 @@ func _stop_auto_travel(message: String) -> void:
 	var stop_reason := str(auto_travel_progress.get("stop_reason", ""))
 	_finish_auto_explore_capture(stop_reason if not stop_reason.is_empty() else message)
 	auto_travel_active = false
-	auto_travel_elapsed = 0.0
 	auto_travel_path.clear()
 	auto_travel_progress.clear()
 	_clear_map_travel()
@@ -942,43 +934,6 @@ func _auto_explore_capture_has_stall_cycle() -> bool:
 	return false
 
 
-func _capture_unseen_special_terrain_nearby(map_data: Dictionary, center: Vector2i) -> Dictionary:
-	var seen: Dictionary = map_data.get("seen", {})
-	var unseen_special: Dictionary = {}
-	var radius := _player_vision_radius()
-	for y in range(center.y - radius, center.y + radius + 1):
-		for x in range(center.x - radius, center.x + radius + 1):
-			var position := Vector2i(x, y)
-			if seen.has(position):
-				continue
-			var room_type := MapRules.room_type_at(map_data, position)
-			if not ["empty", "rock", "chasm", "void"].has(room_type):
-				unseen_special[position] = true
-	return unseen_special
-
-
-func _auto_travel_revealed_unseen_special(unseen_special: Dictionary) -> bool:
-	if unseen_special.is_empty():
-		return false
-	var visible_now: Dictionary = run_state.get("map", {}).get("visible_now", {})
-	for position in unseen_special.keys():
-		if visible_now.has(position):
-			return true
-	return false
-
-
-func _auto_travel_revealed_special_terrain(seen_before: Dictionary) -> bool:
-	var map_data: Dictionary = run_state.get("map", {})
-	var visible_now: Dictionary = map_data.get("visible_now", {})
-	for position in visible_now.keys():
-		if seen_before.has(position):
-			continue
-		var room_type := MapRules.room_type_at(map_data, position)
-		if not ["empty", "rock", "chasm", "void"].has(room_type):
-			return true
-	return false
-
-
 func _map_travel_route_still_valid(current: Vector2i) -> bool:
 	if map_travel_path.size() < 2 or map_travel_path[0] != current or map_travel_path.back() != map_travel_target:
 		return false
@@ -999,10 +954,8 @@ func _map_travel_route_still_valid(current: Vector2i) -> bool:
 
 func _begin_map_travel(route: Array[Vector2i]) -> void:
 	map_travel_active = true
-	map_travel_elapsed = 0.0
 	map_travel_path = route
 	map_travel_target = route.back()
-	map_travel_step_interval = 0.0
 	_refresh_map_after_turn()
 
 
@@ -1031,17 +984,16 @@ func _finish_map_travel(arrived: bool, moved: bool) -> void:
 
 
 func _process_map_travel(_delta: float) -> void:
-	var start_usec := Time.get_ticks_usec()
-	var steps_this_frame := 0
+	if not map_travel_active:
+		return
+	var targets := MapTravel.discovery_targets(run_state)
 	var moved_this_frame := false
-	while map_travel_active and steps_this_frame < AUTO_TRAVEL_MAX_STEPS_PER_FRAME:
-		if steps_this_frame > 0 and Time.get_ticks_usec() - start_usec >= AUTO_TRAVEL_FRAME_BUDGET_USEC:
-			break
+	while map_travel_active:
 		var current: Vector2i = run_state["position"]
 		if current == map_travel_target:
 			_finish_map_travel(true, moved_this_frame)
 			return
-		if not _map_travel_route_still_valid(current):
+		if not moved_this_frame and not _map_travel_route_still_valid(current):
 			var defeated: Array = run_state.get("defeated_enemies", [])
 			if map_travel_gate_request.is_empty():
 				map_travel_path = MapTravel.find_enemy_avoiding_route(run_state["map"], current, map_travel_target, defeated)
@@ -1064,7 +1016,6 @@ func _process_map_travel(_delta: float) -> void:
 		_try_move(next_position)
 		auto_travel_defer_commit = false
 		map_travel_step_in_progress = false
-		steps_this_frame += 1
 		if run_state.get("position") != current:
 			moved_this_frame = true
 		if screen_name != "map":
@@ -1072,14 +1023,16 @@ func _process_map_travel(_delta: float) -> void:
 			auto_travel_dirty_save = false
 			_refresh_map_travel_controls()
 			return
+		if MapTravel.discovered(run_state["map"], targets):
+			map_travel_gate_request.clear()
+			_finish_map_travel(false, moved_this_frame)
+			return
 		if run_state["position"] == map_travel_target:
 			_finish_map_travel(true, moved_this_frame)
 			return
 		if run_state.get("position") == current:
-			break
-	if moved_this_frame and screen_name == "map":
-		_refresh_map_after_turn()
-		call_deferred("_focus_map_on_player")
+			_finish_map_travel(false, moved_this_frame)
+			return
 
 
 func _refresh_map_travel_controls() -> void:
@@ -1554,6 +1507,7 @@ func _open_player_name_setup() -> void:
 	reroll_button.add_theme_stylebox_override("hover", reroll_hover)
 	reroll_button.add_theme_stylebox_override("pressed", reroll_hover)
 	reroll_button.pressed.connect(func() -> void:
+		game_audio.effect("avatar_roll")
 		state["avatar"] = PlayerTileArt.random_avatar_id(str(state["avatar"]))
 		preview_rect.texture = PlayerTileArt.texture_for(str(state["avatar"]))
 	)
@@ -2252,6 +2206,7 @@ func _try_move(destination: Vector2i, confirm_gate: bool = false) -> void:
 		if auto_travel_step_in_progress or map_travel_step_in_progress:
 			return
 		run_state.player_hp = maxi(0, int(run_state.player_hp) - MapRules.MERCURY_DAMAGE)
+		game_audio.effect("player_hit")
 		if is_instance_valid(active_map_view):
 			active_map_view.flash_mercury_damage()
 		if run_state.player_hp == 0:
@@ -2263,12 +2218,7 @@ func _try_move(destination: Vector2i, confirm_gate: bool = false) -> void:
 	_update_safe_area_unlock_animation(map_data, origin, destination)
 	run_state["position"] = destination
 	map_camera_center = Vector2(destination) + Vector2(0.5, 0.5)
-	if auto_travel_step_in_progress:
-		pending_map_camera_duration_ms = auto_travel_step_interval * 1000.0
-	elif map_travel_step_in_progress:
-		pending_map_camera_duration_ms = map_travel_step_interval * 1000.0
-	else:
-		pending_map_camera_duration_ms = 0.0
+	pending_map_camera_duration_ms = 0.0
 	if destination == map_ping_position:
 		map_ping_position = Vector2i(-1, -1)
 		map_ping_label = ""
@@ -3964,7 +3914,7 @@ func _can_begin_card_play(card: Dictionary) -> bool:
 		and not battle_play_queue.contains(int(card.get("id", -1))) \
 		and BattleRules._hand_card_index(state.get("hand", []), int(card.get("id", -1))) >= 0 \
 		and not BattleRules.StatusRules.card_limit_reached(state) \
-		and BattleRules.DiceRules.has_required_dice(state, card) \
+		and BattleRules.has_play_resources(state, card) \
 		and BattleRules.can_pay_card_cost(state, card) \
 		and state.get("hand", []).size() - 1 >= int(card.get("discard_cost", 0))
 
@@ -4461,7 +4411,7 @@ func _execute_card_play(card_id: int, held_origin: Dictionary = {}) -> void:
 		return
 	var played_card := _battle_hand_card(card_id)
 	if CardUse.is_playable(played_card) and not BattleRules.can_pay_card_cost(battle_state, played_card):
-		_flash_energy_shortage()
+		_reject_card_play(played_card)
 		return
 	var source_rect := Rect2()
 	var source_widget: Control = battle_hand_card_widgets.get(card_id)
@@ -4588,7 +4538,7 @@ func _is_valid_battle_drop(payload: Dictionary, drop_kind: String, target_index:
 	var card := _battle_hand_card(int(payload.get("card_id", -1)))
 	if card.is_empty() or battle_play_queue.contains(int(card.get("id", -1))):
 		return false
-	if not CardUse.is_playable(card) or not BattleRules.DiceRules.has_required_dice(state, card):
+	if not CardUse.is_playable(card) or not BattleRules.has_play_resources(state, card):
 		return false
 	if drop_kind == "center":
 		return not _card_can_target_enemy(card)
@@ -5338,8 +5288,10 @@ func _bind_battle_player_effects(player_panel: Control) -> void:
 	TooltipBindings.bind_effects(avatar, effects)
 
 
-func _flash_energy_shortage() -> void:
-	if is_instance_valid(active_battle_energy_orb):
+func _reject_card_play(card: Dictionary) -> void:
+	game_audio.effect("denied")
+	if CardUse.is_playable(card) and not BattleRules.can_pay_card_cost(_battle_state_for_card_play(), card) \
+			and is_instance_valid(active_battle_energy_orb):
 		active_battle_energy_orb.flash_shortage()
 
 

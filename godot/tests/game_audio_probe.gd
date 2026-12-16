@@ -22,11 +22,11 @@ func run() -> void:
 	assert(await _has_audio(capture), "No output from card playback")
 	for sound in ["portal", "heal", "wayfinder", "leap", "transmute", "lightning", "pickup", "place", "forge",
 			"drop", "remove", "insert", "discard", "misfire", "enemy_hit", "enemy_attack", "enemy_death", "victory",
-			"turn_player", "turn_enemy", "title_enter", "encounter"]:
+			"turn_player", "turn_enemy", "title_enter", "encounter", "player_hit", "player_block", "denied", "avatar_roll"]:
 		audio.effect(sound)
 	for sound in audio._sounds.values():
 		assert(sound is AudioStreamOggVorbis and not sound.loop and sound.get_length() > 0.0)
-	assert(audio._sounds.size() == 26)
+	assert(audio._sounds.size() == 30)
 	assert(host.get_children(true).size() == 2)
 	assert(GameAudio.MUSIC.size() == 11)
 	for key in GameAudio.MUSIC:
@@ -59,7 +59,7 @@ func run() -> void:
 		audio.map_music({"map": map, "position": Vector2i(5, GameAudio.MapRules.REGION_STRIDE * region)})
 		assert(audio._track == "region_%d" % region and audio._music_player.playing)
 		assert(audio._music_player.stream is AudioStreamMP3 and audio._music_player.stream.loop)
-		var expected_seconds := 192.05 if region == 1 else 314.46
+		var expected_seconds := 373.43 if region == 1 else 314.46
 		assert(absf(audio._music_player.stream.get_length() - expected_seconds) < 1.0)
 	var previous := ""
 	var lengths := {"battle_night_cave": 110.21, "battle_decisions": 88.56}
@@ -78,7 +78,7 @@ func run() -> void:
 	await create_timer(1.7).timeout
 	AudioServer.remove_bus_effect(0, AudioServer.get_bus_effect_count(0) - 1)
 	host.free()
-	print("PASS: 11 looping tracks, battle alternation, sanctuary transitions, 26 effects, audio output and independent volume")
+	print("PASS: 11 looping tracks, battle alternation, sanctuary transitions, 30 effects, audio output and independent volume")
 	quit()
 
 

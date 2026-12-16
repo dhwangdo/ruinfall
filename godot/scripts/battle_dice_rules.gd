@@ -158,6 +158,8 @@ static func has_required_dice(state: Dictionary, card: Dictionary) -> bool:
 		return total > 0 and total <= MAX_FACE
 	if effect == "dice_polarize":
 		return state.get("dice", []).size() >= 2
+	if effect == "dice_armor":
+		return not state.get("dice", []).is_empty()
 	return true
 
 

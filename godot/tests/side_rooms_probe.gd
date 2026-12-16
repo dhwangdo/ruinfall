@@ -6,6 +6,13 @@ const MapView = preload("res://scripts/map_view.gd")
 const Travel = preload("res://scripts/map_travel.gd")
 const SEED := 101
 
+class AudioLog extends "res://scripts/game_audio.gd":
+	var hits := 0
+
+	func effect(sound: String) -> void:
+		if sound == "player_hit":
+			hits += 1
+
 class Game extends "res://scripts/main.gd":
 	func _ready() -> void:
 		set_process(false)
@@ -31,6 +38,8 @@ func _run() -> void:
 	var map := Rules.create_empty_map(SEED)
 	await Rules.generate_region(map, 3, SEED)
 	var game := Game.new()
+	var audio := AudioLog.new()
+	game.game_audio = audio
 	root.add_child(game)
 	game.screen_name = "map"
 	game.run_state = {"map_seed": SEED, "map": map, "position": Rules.START, "gold": 0,
@@ -93,6 +102,7 @@ func _run() -> void:
 	for i in [1, 2, 3, 4, 5]:
 		game._try_move(entry + step * i)
 	assert(state.position == center and state.player_hp == 66)
+	assert(audio.hits == 4)
 	assert(view._mercury_flash > 0.0)
 	Storage.collect_floor_cards(game)
 	assert(state.inventory_cards[0].rarity == "permanent" and state.inventory_cards[0].tier == 3)

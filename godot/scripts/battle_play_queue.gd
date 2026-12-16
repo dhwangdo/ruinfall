@@ -51,7 +51,12 @@ static func ready(state: Dictionary) -> bool:
 
 
 func submit(game, card_id: int, target: int, origin: Dictionary) -> void:
-	if contains(card_id) or not game._can_begin_card_play(game._battle_hand_card(card_id)):
+	var card: Dictionary = game._battle_hand_card(card_id)
+	if contains(card_id) or card.is_empty():
+		return
+	if not game._can_begin_card_play(card) or (card.get("effect") == "death_sentence" \
+			and not game.BattleRules.can_execute_enemy(game._battle_state_for_card_play(), target)):
+		game._reject_card_play(card)
 		return
 	if not busy and entries.is_empty():
 		session = game.battle_session_generation
@@ -102,16 +107,16 @@ func _run_next(game) -> void:
 	var entry: Dictionary = entries.pop_front()
 	var card_id := int(entry["card_id"])
 	var card: Dictionary = game._battle_hand_card(card_id)
-	var valid: bool = game.CardUse.is_playable(card) and game.BattleRules.DiceRules.has_required_dice(game.battle_state, card)
+	var valid: bool = game._can_begin_card_play(card)
 	if valid and game.CardUse.requires_target(card):
 		var enemies: Array = game.battle_state.get("enemies", [])
 		var target := int(entry["target"])
 		valid = target >= 0 and target < enemies.size() and int(enemies[target].get("hp", 0)) > 0
 		if valid and str(card.get("effect", "")) == "death_sentence":
 			valid = game.BattleRules.can_execute_enemy(game.battle_state, target)
-	if not valid or not game._can_begin_card_play(card):
-		if valid and not game.BattleRules.can_pay_card_cost(game.battle_state, card):
-			game._flash_energy_shortage()
+	if not valid:
+		if not card.is_empty():
+			game._reject_card_play(card)
 		_restore_widget(game, card_id)
 		_retire(card_id)
 		return
@@ -125,6 +130,9 @@ func _run_next(game) -> void:
 		return
 	executing_id = -1
 	busy = false
+	# A refused play may have rebuilt the hand while this ID was still executing.
+	if not game._battle_hand_card(card_id).is_empty() and int(game.battle_state.get("pending_play_card_id", -1)) != card_id:
+		_restore_widget(game, card_id)
 	_retire(card_id)
 	if is_instance_valid(game.active_battle_end_button):
 		game.active_battle_end_button.disabled = not game._battle_drop_available() or not entries.is_empty()
