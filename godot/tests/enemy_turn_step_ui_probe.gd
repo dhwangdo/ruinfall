@@ -93,6 +93,23 @@ func _run() -> void:
 		assert(row.get_child(0).consumed_hits == mini(index + 1, 2), "Each impact consumes exactly one hit")
 		assert(row.get_node("EnemyIntentDescription").visible == (index < 3))
 	assert(game.battle_state.player_vulnerable == 0, "Presentation must not mutate authoritative state")
+	var slime := Rules.EnemyCatalog.create_encounter(1)
+	slime.action_index = 2
+	game.battle_turn_resolving = false
+	game.battle_draw_presentation.active = false
+	game.battle_state = Rules.start_battle([], 70, slime, 70)
+	game._show_battle()
+	await process_frame
+	var target: Control = game.battle_enemy_widgets[0]
+	var line: HBoxContainer = target.get_meta("intent_effects").get_child(0)
+	assert(line.is_visible_in_tree() and line.get_child(0).texture == icons.slime)
+	assert(target.get_meta("remaining_intent_description") == "유독성 점액 1장 추가")
+	var slime_trace := {}
+	Rules._resolve_enemies_turn(game.battle_state.duplicate(true), slime_trace)
+	var slime_steps := presenter._completed_intent_steps(slime_trace.steps)
+	assert(slime_steps[0].damage == 9 and not slime_steps[0].effects_complete)
+	assert(slime_steps[1].message == line.get_meta("effect_text") and slime_steps[1].effects_complete)
+	assert(Rules.EnemyCatalog.intent_text(slime).contains(slime_steps[1].message))
 	game.queue_free()
 	await process_frame
 	print("PASS: step snapshots, immediate debuff counts, no effect popups, per-phase intent removal, multihit timing, authoritative state preserved")

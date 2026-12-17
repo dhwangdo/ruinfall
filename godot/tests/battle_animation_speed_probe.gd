@@ -4,6 +4,11 @@ const Flights = preload("res://scripts/battle_card_flights.gd")
 const Rules = preload("res://scripts/battle_rules.gd")
 const PlainCards = preload("res://tests/fixtures/plain_battle_cards.gd")
 const Keyboard = preload("res://scripts/battle_keyboard_drag.gd")
+class AudioLog extends "res://scripts/game_audio.gd":
+	var played := []
+	func effect(sound: String) -> void:
+		played.append(sound)
+
 class Game extends "res://scripts/main.gd":
 	var settings := ConfigFile.new()
 	var order := []
@@ -26,6 +31,7 @@ func run() -> void:
 	assert(Speed.preset == "normal" and Speed.multiplier() == 1.0)
 	assert(Keyboard.KEY_CLICK_GRACE_MS == 300 and Engine.time_scale == 1.0)
 	var options_game := Game.new()
+	options_game.screen_name = "map"
 	root.add_child(options_game)
 	options_game._open_map_settings()
 	var selector: OptionButton = options_game.map_settings_overlay.find_child("BattleAnimationSpeed", true, false)
@@ -161,6 +167,8 @@ func _check_opening_enemy_effects() -> void:
 
 func _check_refill_draw() -> void:
 	var game := Game.new()
+	var audio := AudioLog.new()
+	game.game_audio = audio
 	root.add_child(game)
 	game.size = Vector2(1280, 820)
 	game.run_state = {"max_hp": 50, "player_name": "probe"}
@@ -192,6 +200,7 @@ func _check_refill_draw() -> void:
 			assert(banner.get_child(0).get_child(1).text == "2턴")
 			saw_turn = true
 		if game.has_node("BattlePileClearNotice"):
+			assert(audio.played.count("pile_clear") == 1)
 			var flight := game.get_node("BattleClearFlights")
 			_assert_no_draw_lights(game)
 			assert(flight.get_child_count() == 1 and not flight.get_child(0).has_node("DrawOpportunityLight"))
@@ -201,6 +210,15 @@ func _check_refill_draw() -> void:
 		if not game.battle_turn_resolving and not game.battle_draw_presentation.active:
 			break
 	assert(saw_turn and saw_pause)
+	assert(audio.played.count("pile_snap") == 1)
+	assert(audio.played.find("pile_clear") < audio.played.find("pile_snap"))
+	if DisplayServer.accessibility_should_reduce_animation() == 1:
+		assert(not audio.played.has("pile_sweep"))
+	else:
+		assert(audio.played.count("pile_sweep") == 1)
+		assert(audio.played.find("pile_clear") < audio.played.find("pile_sweep"))
+		assert(audio.played.find("pile_sweep") < audio.played.find("pile_snap"))
+	assert(audio.played.count("pile_clear") == 1 and not audio.played.has("victory"))
 	assert(game.battle_state.refill_draw_files == [0, 1, 2] and game._battle_drop_available())
 	assert(game.battle_state.piles[0].back().id == first.id and game.battle_state.hand.is_empty())
 	_assert_no_draw_lights(game)

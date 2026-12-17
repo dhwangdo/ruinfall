@@ -6,6 +6,18 @@
 
 전투 진입음 `encounter.ogg`는 Robhog의 [Drawing Sword Sound 03](https://freesound.org/people/Robhog/sounds/684749/) ([CC0](https://creativecommons.org/publicdomain/zero/1.0/)) 고음질 MP3 미리듣기에서 앞 0.15초를 잘라냈다. 음량을 조절하고 양끝에 짧은 페이드를 적용해 약 0.44초의 Ogg Vorbis로 변환했다.
 
+아래 효과음은 Freesound의 [CC0](https://creativecommons.org/publicdomain/zero/1.0/) 고음질 MP3 미리듣기에서 필요한 구간을 골라 음량을 조절하고 모노 Ogg Vorbis로 변환했다.
+
+| 사용 장면 | 파일 | 원본과 제작자 | 길이 |
+|---|---|---|---|
+| 수비 카드 | `card_defense.ogg` | [Equip Item, Weapon or Armor](https://freesound.org/people/harrisonlace/sounds/829499/) · harrisonlace, 첫 번째 소리 | 0.435초 |
+| 완전 방어 | `player_block.ogg` | [Sword Clash](https://freesound.org/people/loudernoises/sounds/334169/) · loudernoises | 0.517초 |
+| 재련 | `forge.ogg` | [Forging very hot steel](https://freesound.org/people/ldezem/sounds/386120/) · ldezem | 0.75초 |
+| 적 처치 | `enemy_death.ogg` | [monster_sound_medium_death.wav](https://freesound.org/people/Leadstarson/sounds/559621/) · Leadstarson | 0.845초 |
+| 파일 재배치 CLEAR! | `pile_clear.ogg` | [Game Sound - Chime](https://freesound.org/people/gh0stfounder/sounds/853090/) · gh0stfounder | 0.52초 |
+
+파일 복귀음은 직접 합성했다. 카드가 날아갈 때 `pile_sweep.ogg`(0.17초), 첫 카드가 닿을 때 `pile_snap.ogg`(0.14초)를 한 번씩 재생한다. 동작 줄이기에서는 착지음만 재생한다.
+
 지도 발소리 `footstep_1.ogg`부터 `footstep_4.ogg`까지는 HaelDB의 [Footsteps Leather, Cloth, Armor](https://opengameart.org/content/footsteps-leather-cloth-armor) (CC0) 중 천 신발 소리 네 가지를 편집해 음색과 음량을 조절했다. 한 걸음마다 순서대로 재생한다.
 
 웹판의 제목 화면과 탐험, 전투 음악은 맵을 그리는 동안에도 브라우저가 직접 재생하도록 Web Audio 샘플을 사용한다. 18분 29초인 안전구역 곡은 메모리 사용량을 줄이기 위해 스트리밍한다. Windows와 Android는 모든 곡을 스트리밍한다.

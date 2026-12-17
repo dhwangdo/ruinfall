@@ -6,6 +6,8 @@ const CardFlights = preload("res://scripts/battle_card_flights.gd")
 const CardDepartures = preload("res://scripts/battle_card_departures.gd")
 const CardVisualScale = preload("res://scripts/card_visual_scale.gd")
 const TURN_BANNER_SECONDS := 0.56
+const CLEAR_FONT = preload("res://assets/fonts/SourceHanSerifKR-Heavy.otf")
+const CLEAR_HOLD := 0.52
 const HIDDEN_MODULATE_META := &"draw_original_modulate"
 
 var active := false
@@ -174,7 +176,8 @@ func _present_clear(game, draw_view: Dictionary, prepared: Dictionary, origins: 
 	if not _is_current(game, ticket):
 		return
 	_show_clear_notice(game)
-	await game.get_tree().create_timer(BattleSpeed.seconds(0.52)).timeout
+	game.game_audio.effect("pile_clear")
+	await game.get_tree().create_timer(BattleSpeed.seconds(CLEAR_HOLD)).timeout
 	if not _is_current(game, ticket):
 		return
 	# Keep the lifted cards in place while rebuilding the reshuffled piles underneath.
@@ -193,13 +196,49 @@ func _present_clear(game, draw_view: Dictionary, prepared: Dictionary, origins: 
 	if not _is_current(game, ticket):
 		return
 	var destinations := capture_origins(game)
+	var reduced := _reduced_motion()
+	var delay := 0.0
+	var impact := 0.04 if reduced else 0.22
+	if not reduced and not ghosts.is_empty():
+		game.game_audio.effect("pile_sweep")
 	for index in ghosts:
 		var ghost: Control = ghosts[index]
 		var target: Rect2 = destinations.get(returning[index].id, origins[returning[index].id])
-		ghost.create_tween().tween_property(ghost, "global_position", target.position, BattleSpeed.seconds(duration)).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
-	await game.get_tree().create_timer(BattleSpeed.seconds(duration)).timeout
+		if reduced:
+			ghost.create_tween().tween_property(ghost, "global_position", target.position, BattleSpeed.seconds(impact))
+			continue
+		var start := ghost.get_global_rect()
+		ghost.pivot_offset = ghost.size * 0.5
+		ghost.global_position = start.get_center() - ghost.pivot_offset
+		ghost.create_tween().tween_method(_return_card.bind(ghost, start, target), 0.0, 1.0,
+			BattleSpeed.seconds(0.30)).set_delay(BattleSpeed.seconds(delay))
+		delay += 0.06 / maxi(1, ghosts.size() - 1)
+	await game.get_tree().create_timer(BattleSpeed.seconds(impact)).timeout
+	if not _is_current(game, ticket):
+		return
+	if not ghosts.is_empty():
+		game.game_audio.effect("pile_snap")
+	if not reduced:
+		await game.get_tree().create_timer(BattleSpeed.seconds(0.14 if ghosts.size() > 1 else 0.08)).timeout
 	if _is_current(game, ticket):
 		game._show_battle()
+
+
+func _return_card(progress: float, ghost: Control, start: Rect2, target: Rect2) -> void:
+	var time := progress * 0.30
+	var pull := smoothstep(0.0, 0.06, time)
+	var flight := clampf((time - 0.06) / 0.16, 0.0, 1.0)
+	var settle := smoothstep(0.22, 0.30, time)
+	var from := start.get_center()
+	var to := target.get_center()
+	var direction := (to - from).normalized()
+	var lift := start.size.y * 0.08
+	var center := (from - direction * lift * pull).lerp(to + direction * lift * 0.48, flight * flight)
+	center -= direction * lift * 0.48 * settle
+	ghost.global_position = center - ghost.pivot_offset
+	ghost.rotation = signf(to.x - from.x) * 0.12 * sin(PI * flight)
+	var width := lerpf(start.size.x, target.size.x, flight)
+	ghost.scale = Vector2.ONE * width / ghost.size.x * (1.0 + 0.08 * pull - 0.12 * flight + 0.04 * settle)
 
 
 func capture_origins(game) -> Dictionary:
@@ -311,17 +350,21 @@ func _show_clear_notice(game) -> void:
 	var label := Label.new()
 	label.text = "CLEAR!"
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	label.focus_mode = Control.FOCUS_NONE
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	label.add_theme_font_size_override("font_size", 34)
-	label.add_theme_color_override("font_color", Color("#f2c94c"))
-	label.add_theme_color_override("font_outline_color", Color("#17120b"))
+	label.add_theme_font_override("font", CLEAR_FONT)
+	label.add_theme_font_size_override("font_size", 44)
+	label.add_theme_color_override("font_color", Color("#e6ce95"))
+	label.add_theme_color_override("font_outline_color", Color("#211c19"))
 	label.add_theme_constant_override("outline_size", 4)
-	label.size = Vector2(220, 64)
-	label.set_anchors_preset(Control.PRESET_CENTER)
-	label.position = Vector2(-110.0, -32.0)
 	overlay.add_child(label)
+	label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if not _reduced_motion():
+		label.modulate.a = 0.0
+		var tween := label.create_tween()
+		tween.tween_property(label, "modulate:a", 1.0, BattleSpeed.seconds(0.06))
+		tween.tween_interval(BattleSpeed.seconds(CLEAR_HOLD - 0.16))
+		tween.tween_property(label, "modulate:a", 0.0, BattleSpeed.seconds(0.10))
 	active_clear_notice = overlay
 
 

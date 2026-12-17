@@ -106,6 +106,9 @@ static func _effects(action: Dictionary, enemy: Dictionary) -> Array[Effect]:
 		if amount > 0:
 			var label: String = preload("res://scripts/battle_status_rules.gd").LABELS[kind]
 			parts.append(Effect.new(label, str(amount), Icons[kind], HARM, "부여"))
+	var slime_count := int(action.get("toxic_slime_count", 0))
+	if slime_count > 0:
+		parts.append(Effect.new("유독성 점액", "%d장" % slime_count, Icons.slime, HARM, "추가"))
 	if action.has("team_strength_gain"):
 		parts.append(Effect.new("적 전체 힘", "+%d" % action.team_strength_gain, Icons.strength, BUFF))
 	if action.get("summon") == "mirage":

@@ -44,12 +44,12 @@ func run() -> void:
 	capture.clear_buffer()
 	assert(await _has_audio(capture), "The gong should still be ringing")
 	for sound in ["portal", "heal", "wayfinder", "leap", "transmute", "lightning", "pickup", "place", "forge",
-			"drop", "remove", "insert", "discard", "misfire", "enemy_hit", "enemy_attack", "enemy_death", "victory",
-			"turn_player", "turn_enemy", "title_enter", "encounter", "player_hit", "player_block", "denied", "avatar_roll", "wall_bump"]:
+			"drop", "remove", "insert", "discard", "misfire", "enemy_hit", "enemy_attack", "enemy_death", "victory", "pile_clear",
+			"pile_sweep", "pile_snap", "turn_player", "turn_enemy", "title_enter", "encounter", "player_hit", "player_block", "denied", "avatar_roll", "wall_bump"]:
 		audio.effect(sound)
 	for sound in audio._sounds.values():
 		assert(sound is AudioStreamOggVorbis and not sound.loop and sound.get_length() > 0.0)
-	assert(audio._sounds.size() == 37)
+	assert(audio._sounds.size() == 40)
 	_check_crossfade(audio)
 	await process_frame
 	assert(host.get_children(true).size() == 2)
@@ -111,7 +111,7 @@ func run() -> void:
 	audio._effects = null
 	host.free()
 	await create_timer(0.2).timeout
-	print("PASS: 11 looping tracks, battle alternation, sanctuary transitions, 37 effects, region gong, portal charge cancellation and independent volume")
+	print("PASS: 11 looping tracks, battle alternation, sanctuary transitions, 40 effects, region gong, portal charge cancellation and independent volume")
 	quit()
 
 
