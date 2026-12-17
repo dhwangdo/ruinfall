@@ -214,7 +214,7 @@ static func draw_refilled_hand(state: Dictionary, draw_view: Variant = null) -> 
 	var file_indexes: Array[int] = next["refill_draw_files"]
 	next.erase("refill_draw_files")
 	_draw_from_file_indexes(next, file_indexes, draw_view)
-	_complete_turn_draw(next, int(next.get("target_enemy_index", 0)))
+	_complete_turn_draw(next, int(next.get("target_enemy_index", 0)), draw_view)
 	return next
 
 
@@ -225,7 +225,7 @@ static func _resolve_opening_draw(state: Dictionary, draw_view: Variant) -> void
 	if editions.has("gambit"):
 		_draw_random_cards(state, 4)
 	if editions.has("openingRoll"):
-		DiceRules.gain_dice(state, 3)
+		DiceRules.gain_dice(state, 3, draw_view)
 		DiceRules.discard_lowest(state)
 	_prepare_enemy_discard_targets(state)
 	_add_enemy_intent_tokens_to_files(state)
@@ -392,6 +392,7 @@ static func play_source_card(state: Dictionary, card_id: int) -> Dictionary:
 static func play_card(state: Dictionary, card_id: int, play_view: Variant = null) -> Dictionary:
 	if play_view is Dictionary:
 		play_view["hits"] = []
+		play_view.erase("dice_rolls")
 		play_view.erase("resolved_message")
 	var next: Dictionary = state.duplicate(true)
 	sync_hand_stats(next)
@@ -436,6 +437,7 @@ static func discard_hand_card_for_pending_play(state: Dictionary, discarded_card
 		play_view: Variant = null) -> Dictionary:
 	if play_view is Dictionary:
 		play_view["hits"] = []
+		play_view.erase("dice_rolls")
 		play_view.erase("resolved_message")
 	var next := _discard_hand_card_for_pending_play_once(state, discarded_card_id, play_view)
 	return _auto_discard_if_forced(next, play_view)
@@ -976,11 +978,11 @@ static func _begin_turn_draw(state: Dictionary, preferred_target_index: int, dra
 		_restore_enemy_target(state, preferred_target_index)
 		_refresh_enemy_intent(state)
 		return
-	_complete_turn_draw(state, preferred_target_index)
+	_complete_turn_draw(state, preferred_target_index, draw_view)
 
 
-static func _complete_turn_draw(state: Dictionary, preferred_target_index: int) -> void:
-	_apply_turn_start_effects(state)
+static func _complete_turn_draw(state: Dictionary, preferred_target_index: int, draw_view: Variant) -> void:
+	_apply_turn_start_effects(state, draw_view)
 	_prepare_enemy_discard_targets(state)
 	_add_enemy_intent_tokens_to_files(state)
 	_restore_enemy_target(state, preferred_target_index)
@@ -1538,7 +1540,7 @@ static func _resolve_card_play(state: Dictionary, card_id: int, play_view: Varia
 		if effect == "radiance":
 			next["radiance_played_this_turn"] = int(next.get("radiance_played_this_turn", 0)) + 1
 		_apply_card_defense_and_resistance(next, card, effect, total_damage, enemy_hp_before_attack)
-		_apply_card_play_effect(next, card, card_id, effect)
+		_apply_card_play_effect(next, card, card_id, effect, play_view)
 		if effect == "breakthrough_finish" and enemy_hp_before_attack > 0 and int(next["enemy_hp"]) <= 0:
 			next["energy"] = int(next["energy"]) + 3
 			next["message"] += " · 에너지 3 획득"
@@ -1564,12 +1566,12 @@ static func _resolve_card_play(state: Dictionary, card_id: int, play_view: Varia
 			break
 	if giant_triggered:
 		next["message"] += " · 거인: 에너지 2 반환"
-	_apply_play_stickers(next, card)
+	_apply_play_stickers(next, card, play_view)
 	var parachute_pending := _finalize_card_destination_and_draws(next, card, effect)
 	return _resolve_post_play_outcomes(next, card, card_id, effect, thorn_damage_total, parachute_pending, was_confused, play_view)
 
 
-static func _apply_play_stickers(state: Dictionary, card: Dictionary) -> void:
+static func _apply_play_stickers(state: Dictionary, card: Dictionary, play_view: Variant = null) -> void:
 	for sticker_id in CardStickers.card_sticker_ids(card):
 		match sticker_id:
 			"bulb":
@@ -1577,7 +1579,7 @@ static func _apply_play_stickers(state: Dictionary, card: Dictionary) -> void:
 				sync_hand_stats(state)
 				state["message"] += " · 전구: 광채 1장 생성"
 			"die":
-				var result := DiceRules.gain_die(state, 15)
+				var result := DiceRules.gain_die(state, 15, play_view)
 				if bool(result["gained"]):
 					state["message"] += " · 주사위 스티커: 15 획득"
 			"sapphire":
@@ -1885,7 +1887,7 @@ static func _apply_card_defense_and_resistance(next: Dictionary, card: Dictionar
 	next["pending_magic_resistance_loss"] = int(next.get("pending_magic_resistance_loss", 0)) + temporary_resistance
 
 
-static func _apply_card_play_effect(next: Dictionary, card: Dictionary, card_id: int, effect: String) -> void:
+static func _apply_card_play_effect(next: Dictionary, card: Dictionary, card_id: int, effect: String, play_view: Variant = null) -> void:
 	var temporary_strength := int(card.get("temporary_strength", 0))
 	if temporary_strength > 0:
 		next["strength"] = int(next.get("strength", 0)) + temporary_strength
@@ -2117,26 +2119,37 @@ static func _apply_card_play_effect(next: Dictionary, card: Dictionary, card_id:
 			next["message"] += " · 광채 %d장 복사" % copied_count
 		"diy":
 			next["message"] += " · 효과 없음"
+		"dice_shooting_star":
+			next["stars"] = int(next.get("stars", 0)) + 1
+			DiceRules.gain_die(next, -1, play_view)
+			next["message"] += " · ★ 1 획득"
+		"dice_lucky_coin":
+			var coin := DiceRules.gain_die(next, -1, play_view)
+			if coin.gained and coin.effective >= 11:
+				next["energy"] += 1
+				next["message"] += " · 에너지 +1"
+		"dice_shield":
+			DiceRules.gain_die(next, -1, play_view)
 		"dice_throw":
-			DiceRules.gain_die(next, 10)
+			DiceRules.gain_die(next, 10, play_view)
 			next["message"] += " · 10 주사위 획득"
 		"dice_treasure_pouch":
-			DiceRules.gain_die(next, 5)
-			DiceRules.gain_die(next, 15)
+			DiceRules.gain_die(next, 5, play_view)
+			DiceRules.gain_die(next, 15, play_view)
 			next["message"] += " · 5와 15 주사위 획득"
 		"dice_brass_die":
-			DiceRules.gain_die(next, 12)
+			DiceRules.gain_die(next, 12, play_view)
 			next["message"] += " · 12 주사위 획득"
-		"dice_luck_test", "dice_daring_toss":
-			DiceRules.gain_dice(next, 2)
+		"dice_luck_test", "dice_daring_toss", "dice_twin_fangs":
+			DiceRules.gain_dice(next, 2, play_view)
 			next["message"] += " · 주사위 2개 획득"
 		"dice_bold_strike":
-			DiceRules.gain_die(next, 8)
-			DiceRules.gain_die(next, 10)
-			DiceRules.gain_die(next, 15)
+			DiceRules.gain_die(next, 8, play_view)
+			DiceRules.gain_die(next, 10, play_view)
+			DiceRules.gain_die(next, 15, play_view)
 			next["message"] += " · 8, 10, 15 주사위 획득"
 		"dice_cascade":
-			DiceRules.gain_dice(next, 3)
+			DiceRules.gain_dice(next, 3, play_view)
 			var dropped := DiceRules.discard_lowest(next)
 			if bool(dropped.get("discarded", false)):
 				next["message"] += " · 주사위 3개 획득 · 최저 주사위(%d) 버림" % int(dropped.get("effective", 0))
@@ -2145,7 +2158,7 @@ static func _apply_card_play_effect(next: Dictionary, card: Dictionary, card_id:
 		"dice_counter_roll":
 			var counter_res := DiceRules.consume_qualifying(next, 5)
 			if bool(counter_res.get("consumed", false)):
-				DiceRules.gain_dice(next, 1)
+				DiceRules.gain_dice(next, 1, play_view)
 				next["message"] += " · 주사위(%d) 소모 · 주사위 1개 획득" % int(counter_res.get("effective", 0))
 		"dice_lucky_punch":
 			if int(next.get("enemy_hp", 0)) > 0:
@@ -2201,6 +2214,7 @@ static func _apply_card_play_effect(next: Dictionary, card: Dictionary, card_id:
 		"dice_fusion":
 			var fuse_res := DiceRules.fuse_if_at_most_20(next)
 			if bool(fuse_res.get("fused", false)):
+				DiceRules.record_roll(play_view, int(fuse_res["value"]))
 				next["message"] += " · 주사위 %d개 융합 -> %d" % [int(fuse_res.get("count", 0)), int(fuse_res.get("value", 0))]
 		"dice_polarize":
 			var pol_res := DiceRules.polarize(next)
@@ -2210,12 +2224,20 @@ static func _apply_card_play_effect(next: Dictionary, card: Dictionary, card_id:
 					int(pol_res.get("high_before", 0)), int(pol_res.get("high_after", 0)),
 				]
 		"dice_golden_die":
-			var boost_amount := int(card.get("upgraded_value", card.get("value", 2))) if bool(card.get("forged", card.get("upgraded", false))) else int(card.get("value", 2))
+			var gold_forged := bool(card.get("forged", card.get("upgraded", false)))
+			var boost_amount := int(card.get("upgraded_value", 4)) if gold_forged else int(card.get("value", 2))
 			var gold_res := DiceRules.boost_highest(next, boost_amount)
 			if bool(gold_res.get("applied", false)):
 				next["message"] += " · 최고 주사위 %d→%d" % [int(gold_res.get("before", 0)), int(gold_res.get("after", 0))]
+			elif next.get("dice", []).is_empty():
+				var face := 16 if gold_forged else 12
+				DiceRules.gain_die(next, face, play_view)
+				next["message"] += " · %d 주사위 획득" % face
 		"dice_gambling":
+			var extra_die := DiceRules.gain_die(next)
 			var rerolled := DiceRules.reroll_all(next)
+			if extra_die.gained and extra_die.discarded_lowest == -1:
+				DiceRules.record_roll(play_view, rerolled.back())
 			if not rerolled.is_empty():
 				next["message"] += " · 주사위 %d개 재굴림" % rerolled.size()
 		"dice_flip_fate":
@@ -2223,11 +2245,11 @@ static func _apply_card_play_effect(next: Dictionary, card: Dictionary, card_id:
 			if bool(flip_res.get("applied", false)):
 				next["message"] += " · 최저 주사위 뒤집기 %d→%d" % [int(flip_res.get("before", 0)), int(flip_res.get("after", 0))]
 		"dice_gold_and_silver":
-			DiceRules.gain_die(next, 1)
-			DiceRules.gain_die(next, 20)
+			DiceRules.gain_die(next, 1, play_view)
+			DiceRules.gain_die(next, 20, play_view)
 			next["message"] += " · 1과 20 주사위 획득"
 		"dice_twenty_leaf_clover":
-			var clover := DiceRules.gain_die(next, int(card["value"]))
+			var clover := DiceRules.gain_die(next, int(card["value"]), play_view)
 			if bool(clover["gained"]):
 				next["message"] += " · 주사위 %d 획득" % int(clover["value"])
 		"dice_serendipity":
@@ -2803,7 +2825,7 @@ static func _move_card_to_empty_file(state: Dictionary, card: Dictionary) -> boo
 	return true
 
 
-static func _apply_turn_start_effects(state: Dictionary) -> void:
+static func _apply_turn_start_effects(state: Dictionary, draw_view: Variant = null) -> void:
 	state["file_plays"] = 0
 	var pending_battery := int(state.get("pending_battery_energy", 0))
 	if pending_battery > 0:
@@ -2850,6 +2872,9 @@ static func _apply_turn_start_effects(state: Dictionary) -> void:
 			var boost := int(rule_card.get("value", 3))
 			if DiceRules.boost_random(state, boost):
 				state["message"] = "수레바퀴: 무작위 주사위 눈 +%d" % boost
+			else:
+				DiceRules.gain_die(state, -1, draw_view)
+				state["message"] = "수레바퀴: 주사위 1개 획득"
 	if turn_start_stars > 0:
 		state["stars"] = int(state.get("stars", 0)) + turn_start_stars
 		if star_spring_bonus > 0:

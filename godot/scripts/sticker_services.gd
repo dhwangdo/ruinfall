@@ -2,7 +2,6 @@ extends RefCounted
 class_name PortStickerServices
 
 const CardCatalog = preload("res://scripts/card_catalog.gd")
-const CardSampling = preload("res://scripts/deck_card_sampling.gd")
 const CardStickers = preload("res://scripts/stickers.gd")
 const MapGenerationRules = preload("res://scripts/map_generation_rules.gd")
 const RunEconomy = preload("res://scripts/run_economy.gd")
@@ -83,7 +82,7 @@ static func create_transmuter_preview(card: Dictionary, random: RandomNumberGene
 				alternate_candidates.append(candidate)
 	if alternate_candidates.is_empty():
 		alternate_candidates = candidates
-	var blueprint: Dictionary = alternate_candidates[CardSampling.weighted_card_index(alternate_candidates, random)]
+	var blueprint: Dictionary = alternate_candidates[random.randi_range(0, alternate_candidates.size() - 1)]
 	var card_id := int(card.get("id", -1))
 	var after := CardCatalog._make_permanent_card(blueprint, card_id) if card.get("rarity") == "permanent" \
 		else CardCatalog._make_card(blueprint, card_id)

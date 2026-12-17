@@ -106,6 +106,30 @@ func _initialize() -> void:
 	s = play_effect(s, "dice_gamble_strike")
 	assert(s["enemies"][0]["hp"] == 470 and s["dice"] == [5, 7])
 
+	s = make_state()
+	var initial_stars := int(s.stars)
+	s = play_effect(s, "dice_shooting_star")
+	assert(s.stars == initial_stars + 1 and s.dice.size() == 1 and s.energy == 99)
+
+	s = play_effect(make_state(), "dice_shield")
+	assert(s.player_block == 9 and s.dice.size() == 1 and s.energy == 98)
+	s = make_state()
+	s.strength = 1
+	s = play_effect(s, "dice_twin_fangs")
+	assert(s.enemies[0].hp == 488 and s.dice.size() == 2 and s.energy == 98)
+
+	var coin_faces := {}
+	for coin_seed in range(1, 201):
+		s = make_state([], [], coin_seed)
+		s.piles = [[make_card("strike")]]
+		s = play_effect(s, "dice_lucky_coin")
+		assert(s.dice.size() == 1 and s.pending_draws == 1 and s.exhausted.size() == 1)
+		assert(s.energy == (100 if s.dice[0] >= 11 else 99))
+		coin_faces[s.dice[0]] = true
+		if coin_faces.has(10) and coin_faces.has(11):
+			break
+	assert(coin_faces.has(10) and coin_faces.has(11))
+
 	# 8. 던지기, 보물 주머니, 황동 주사위, 운 시험, 삼중투척, 대담한 일격, 과감한 투척
 	s = make_state()
 	s = play_effect(s, "dice_throw")
@@ -251,10 +275,18 @@ func _initialize() -> void:
 	s = play_effect(s, "dice_golden_die", true)
 	assert(s["dice"] == [20], "Boost must clamp at 20")
 
+	var forged_gold := Formatter.format(make_card("dice_golden_die", true))
+	assert(forged_gold.contains("대신 16") and not forged_gold.contains("12[16]"))
+	assert(play_effect(make_state(), "dice_golden_die").dice == [12])
+	assert(play_effect(make_state(), "dice_golden_die", true).dice == [16])
+	assert(play_effect(make_state(), "dice_gambling").dice.size() == 1)
 	s = make_state()
 	s["dice"] = [1, 1, 1]
+	var expected := s.duplicate(true)
+	DiceRules.gain_die(expected)
+	DiceRules.reroll_all(expected)
 	s = play_effect(s, "dice_gambling")
-	assert(s["dice"].size() == 3)
+	assert(s.dice.size() == 4 and s.dice == expected.dice)
 
 	s = make_state()
 	s["dice"] = [2, 15]
@@ -264,8 +296,9 @@ func _initialize() -> void:
 	s = make_state()
 	s = play_effect(s, "dice_wheel")
 	assert(s["active_rule_cards"].size() == 1)
-	s = Rules.end_turn(s)
-	assert(s["dice"].is_empty(), "Wheel does not create dice")
+	var wheel_view := {}
+	s = Rules.end_turn(s, wheel_view)
+	assert(s.dice.size() == 1 and wheel_view.dice_rolls == s.dice)
 	s["dice"] = [6, 9]
 	s = Rules.end_turn(s)
 	assert(s["dice"] in [[9, 9], [6, 12]], "Wheel boosts one die by three")
@@ -330,7 +363,7 @@ func _initialize() -> void:
 	assert(badge.get_child_count() == 2)
 	badge.free()
 
-	print("PASS: All 29 dice cards, 4 editions, rules, tooltips, and badges verified!")
+	print("PASS: Dice cards, editions, rules, tooltips, and badges verified!")
 	quit()
 
 

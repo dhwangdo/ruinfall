@@ -165,6 +165,8 @@ static func create(indicator: Dictionary, _font_size := 13) -> Control:
 	# Let the flow measure the complete icon and count together.
 	var badge: Control = VBoxContainer.new() if below else Control.new()
 	badge.custom_minimum_size = Vector2(36, 36)
+	if icon_id == "dice":
+		badge.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	var icon_size := 36 if category == "edition" or icon_id == "dice" else 32
 	var icon := create_icon(ICONS[icon_id], icon_size)
 	if below:
@@ -179,10 +181,9 @@ static func create(indicator: Dictionary, _font_size := 13) -> Control:
 		count_label.text = number
 		count_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		if icon_id == "dice":
-			count_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-			count_label.offset_left = -4
-			count_label.offset_right = 4
-			count_label.offset_top = 1
+			# A neighboring buff with a count can make the entire flow row taller.
+			count_label.size = icon.size + Vector2(8, 0)
+			count_label.position = (icon.size - count_label.size) * 0.5
 			count_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			count_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			count_label.add_theme_font_override("font", preload("res://assets/fonts/PretendardVariable700.tres"))
@@ -206,6 +207,9 @@ static func create(indicator: Dictionary, _font_size := 13) -> Control:
 		badge.add_child(count_label)
 	badge.mouse_filter = Control.MOUSE_FILTER_PASS
 	var tooltip_kind := str(indicator.get("tooltip_kind", ""))
+	if tooltip_kind == "none":
+		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		return badge
 	if tooltip_kind == "edition":
 		TooltipBindings.bind_edition(badge, str(indicator.get("edition_id", "")))
 	elif tooltip_kind == "card":

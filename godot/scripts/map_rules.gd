@@ -183,15 +183,13 @@ static func generate_region(map_data: Dictionary, region_index: int, map_seed: i
 	var safe_center_local := MapGenerationRules.safe_area_center(map_seed, content_region, WIDTH, REGION_HEIGHT)
 	var location_counts := MapGenerationRules.roll_region_location_counts(map_seed, content_region)
 	var reserved_cells := MapGenerationRules.make_blocked_safe_area(WIDTH, REGION_HEIGHT, safe_center_local)
-	var exits: Array[Rect2i] = []
-	for center_x in [START.x, WIDTH / 6, WIDTH - 1 - WIDTH / 6]:
-		var room := exit_room_at(Vector2i(center_x, REGION_HEIGHT - 2 - REGION_EXIT_ROOM_SIDE / 2))
-		exits.append(room)
+	var layout_seed := MapGenerationRules.region_layout_seed(map_seed, content_region + 1)
+	var exits := _region_exit_rooms(layout_seed, reserved_cells)
+	for room in exits:
 		var bounds := room.grow(1)
 		for y in range(bounds.position.y, bounds.end.y):
 			for x in range(bounds.position.x, bounds.end.x):
 				reserved_cells[y * WIDTH + x] = 1
-	var layout_seed := MapGenerationRules.region_layout_seed(map_seed, content_region + 1)
 	# Use the 4 band anchor points to ensure the organic dungeon spans all 4 horizontal bands.
 	var floor_anchors := MapGenerationRules.place_region_floor_anchors(
 		map_seed, content_region, WIDTH, REGION_HEIGHT, reserved_cells
@@ -402,6 +400,34 @@ static func _add_gateway_chamber(map_data: Dictionary, region: int, center: Vect
 		var portal := center + Vector2i.RIGHT * radius
 		room_types[portal] = "safePortal"
 		map_data["safe_portals"][region] = portal
+
+
+static func _region_exit_rooms(layout_seed: int, reserved: PackedByteArray) -> Array[Rect2i]:
+	var rng := MapGenerationRules.create_rng(layout_seed ^ 0x504f5254)
+	# Keep the bottom room first as the primary exit in region_exit_rooms.
+	var margin := WIDTH / 3
+	var bottom_x := margin + floori(MapGenerationRules.next_random(rng) * (WIDTH - 2 * margin))
+	var rooms: Array[Rect2i] = [exit_room_at(Vector2i(bottom_x, REGION_HEIGHT - 2 - REGION_EXIT_ROOM_SIDE / 2))]
+	var min_y := ceili((REGION_HEIGHT - 1) * 0.35)
+	var max_y := floori((REGION_HEIGHT - 1) * 0.75)
+	for right_side in [false, true]:
+		var y := min_y + floori(MapGenerationRules.next_random(rng) * (max_y - min_y + 1))
+		var candidates: Array[int] = []
+		for offset in range(8, floori(WIDTH * 0.30)):
+			var x := WIDTH - 1 - offset if right_side else offset
+			# Leave the walls and the approach outside the gateway reservation.
+			var bounds := exit_room_at(Vector2i(x, y)).grow(1).grow_side(SIDE_TOP, 1)
+			var clear := true
+			for row in range(bounds.position.y, bounds.end.y):
+				var start := row * WIDTH + bounds.position.x
+				if reserved.slice(start, start + bounds.size.x).has(1):
+					clear = false
+					break
+			if clear:
+				candidates.append(x)
+		var index := floori(MapGenerationRules.next_random(rng) * candidates.size())
+		rooms.append(exit_room_at(Vector2i(candidates[index], y)))
+	return rooms
 
 
 static func region_exit_room_entrance(room: Rect2i) -> Vector2i:

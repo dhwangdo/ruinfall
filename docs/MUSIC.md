@@ -15,6 +15,9 @@
 | 재련 | `forge.ogg` | [Forging very hot steel](https://freesound.org/people/ldezem/sounds/386120/) · ldezem | 0.75초 |
 | 적 처치 | `enemy_death.ogg` | [monster_sound_medium_death.wav](https://freesound.org/people/Leadstarson/sounds/559621/) · Leadstarson | 0.845초 |
 | 파일 재배치 CLEAR! | `pile_clear.ogg` | [Game Sound - Chime](https://freesound.org/people/gh0stfounder/sounds/853090/) · gh0stfounder | 0.52초 |
+| 전투 주사위 굴림 | `dice_roll_1.ogg` ~ `dice_roll_3.ogg` | [20-Sided Die Rolled on Wood Table](https://freesound.org/people/aunrea/sounds/485944/) · aunrea | 각 0.32초 |
+
+주사위 효과음은 나무 탁자에서 20면체를 굴린 세 구간의 타격 간격을 줄여 기본 회전 시간에 맞췄다. 주사위 하나가 굴러가기 시작할 때마다 세 소리를 순서대로 번갈아 재생한다.
 
 파일 복귀음은 직접 합성했다. 카드가 날아갈 때 `pile_sweep.ogg`(0.17초), 첫 카드가 닿을 때 `pile_snap.ogg`(0.14초)를 한 번씩 재생한다. 동작 줄이기에서는 착지음만 재생한다.
 

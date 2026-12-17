@@ -55,43 +55,37 @@ static func roll_die_value(state: Dictionary) -> int:
 	return chosen
 
 
-static func gain_die(state: Dictionary, fixed_value: int = -1) -> Dictionary:
+static func record_roll(view: Variant, face: int) -> void:
+	if view is Dictionary:
+		if not view.has("dice_rolls"):
+			view["dice_rolls"] = []
+		view["dice_rolls"].append(face)
+
+
+static func gain_die(state: Dictionary, fixed_value: int = -1, view: Variant = null) -> Dictionary:
 	var raw_val := clampi(fixed_value, MIN_FACE, MAX_FACE) if fixed_value >= MIN_FACE else roll_die_value(state)
 	var dice: Array = state.get("dice", [])
 	var cap := capacity(state)
-	if dice.size() < cap:
+	var gained := dice.size() < cap or has_arcana(state)
+	var dropped := -1
+	if gained:
 		dice.append(raw_val)
 		state["dice"] = dice
-		return {
-			"gained": true,
-			"value": raw_val,
-			"effective": effective_value(state, raw_val),
-			"discarded_lowest": -1,
-		}
-	if has_arcana(state):
-		dice.append(raw_val)
-		state["dice"] = dice
-		var drop_idx := find_lowest_index(state)
-		var dropped := int(dice.pop_at(drop_idx))
-		state["dice"] = dice
-		return {
-			"gained": true,
-			"value": raw_val,
-			"effective": effective_value(state, raw_val),
-			"discarded_lowest": dropped,
-		}
+		record_roll(view, effective_value(state, raw_val))
+		if dice.size() > cap:
+			dropped = int(dice.pop_at(find_lowest_index(state)))
 	return {
-		"gained": false,
+		"gained": gained,
 		"value": raw_val,
 		"effective": effective_value(state, raw_val),
-		"discarded_lowest": -1,
+		"discarded_lowest": dropped,
 	}
 
 
-static func gain_dice(state: Dictionary, count: int) -> Array[Dictionary]:
+static func gain_dice(state: Dictionary, count: int, view: Variant = null) -> Array[Dictionary]:
 	var results: Array[Dictionary] = []
 	for _i in range(maxi(0, count)):
-		results.append(gain_die(state))
+		results.append(gain_die(state, -1, view))
 	return results
 
 

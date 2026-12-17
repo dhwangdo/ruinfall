@@ -92,31 +92,17 @@ static func _pick_special_kinds(pool: Array, count: int, random: RandomNumberGen
 	for i in count:
 		var role := random.rand_weighted(weights)
 		var candidates: Array = by_role[role]
-		selected.append(candidates.pop_at(weighted_card_index(candidates, random)))
+		selected.append(candidates.pop_at(random.randi_range(0, candidates.size() - 1)))
 		if candidates.is_empty():
 			weights[role] = 0.0
 	return selected
-
-
-static func weighted_card_index(pool: Array, random: RandomNumberGenerator) -> int:
-	var weights := PackedFloat32Array()
-	var uniform := true
-	weights.resize(pool.size())
-	for index in range(pool.size()):
-		var weight := float(pool[index].get("spawn_weight", 1.0))
-		assert(weight > 0.0, "Card spawn weights must be positive")
-		weights[index] = weight
-		uniform = uniform and weights[index] == weights[0]
-	if uniform:
-		return random.randi_range(0, pool.size() - 1)
-	return random.rand_weighted(weights)
 
 
 static func _pick_kinds(pool: Array, count: int, random: RandomNumberGenerator) -> Array[Dictionary]:
 	var remaining := pool.duplicate()
 	var result: Array[Dictionary] = []
 	for _index in range(count):
-		result.append(remaining.pop_at(weighted_card_index(remaining, random)))
+		result.append(remaining.pop_at(random.randi_range(0, remaining.size() - 1)))
 	return result
 
 

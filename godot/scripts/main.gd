@@ -60,6 +60,7 @@ const CardBackTexture = preload("res://assets/card-back-basic.png")
 const BattleFileDiscardWarning = preload("res://scripts/battle_file_discard_warning.gd")
 const BattleHandFanScript = preload("res://scripts/battle_hand_fan.gd")
 const BattleDrawPresentationScript = preload("res://scripts/battle_draw_presentation.gd")
+const BattleDicePresentation = preload("res://scripts/battle_dice_presentation.gd")
 const BattleCardPresentationScript = preload("res://scripts/battle_card_presentation.gd")
 const BattleForgePresentationScript = preload("res://scripts/battle_forge_presentation.gd")
 const CardTooltipControllerScript = preload("res://scripts/card_tooltip_controller.gd")
@@ -125,6 +126,7 @@ var battle_hand_card_widgets: Dictionary = {}
 var battle_keyboard_drag := BattleKeyboardDrag.new()
 var battle_play_queue := preload("res://scripts/battle_play_queue.gd").new()
 var battle_draw_presentation := BattleDrawPresentationScript.new()
+var battle_dice_presentation: BattleDicePresentation
 var battle_card_presentation := BattleCardPresentationScript.new()
 var battle_forge_presentation := BattleForgePresentationScript.new()
 var card_info_tooltip := CardTooltipControllerScript.new()
@@ -3641,7 +3643,24 @@ func _refresh_battle_enemy_presentation(enemy_index: int) -> void:
 			not battle_draw_presentation._reduced_motion())
 
 
-func _populate_battle_player_indicators(player_indicator_flow: HFlowContainer) -> void:
+func _present_dice(view: Dictionary, final_state: Dictionary, refresh_now := false) -> void:
+	if not view.has("dice_rolls") or final_state.get("status") != "playing":
+		return
+	if not is_instance_valid(battle_dice_presentation):
+		battle_dice_presentation = BattleDicePresentation.new()
+		add_child(battle_dice_presentation)
+	battle_dice_presentation.enqueue(view["dice_rolls"])
+	# Card departures can outlast the roll if another card is being dragged.
+	if refresh_now:
+		var flow := find_child("BattlePlayerIndicators", true, false) as HFlowContainer
+		if is_instance_valid(flow):
+			_populate_battle_player_indicators(flow, final_state)
+
+
+func _populate_battle_player_indicators(player_indicator_flow: HFlowContainer, dice_state := {}) -> void:
+	for child in player_indicator_flow.get_children():
+		player_indicator_flow.remove_child(child)
+		child.queue_free()
 	BattleRules.sync_hand_stats(battle_state)
 	var player_statuses: Array[String] = []
 	if int(battle_state.get("player_weak", 0)) > 0:
@@ -3671,19 +3690,19 @@ func _populate_battle_player_indicators(player_indicator_flow: HFlowContainer) -
 		for status_text in player_statuses:
 			player_indicator_flow.add_child(BattleIndicatorBadge.create(
 				BattleIndicatorBadge.status(status_text, _battle_status_tooltip(status_text))))
-	var dice_entries := BattleRules.DiceRules.sorted_display_entries(battle_state)
-	if not dice_entries.is_empty():
-		for die_entry in dice_entries:
-			var eff_val := int(die_entry.get("effective", 0))
-			player_indicator_flow.add_child(BattleIndicatorBadge.create({
-				"id": "dice",
-				"category": "buff",
-				"text": "주사위 %d" % eff_val,
-				"title": "주사위 %d" % eff_val,
-				"number": str(eff_val),
-				"tooltip": "",
-				"tooltip_kind": "status",
-			}))
+	var dice_slots := {}
+	for entry in BattleRules.DiceRules.sorted_display_entries(battle_state if dice_state.is_empty() else dice_state):
+		var face := int(entry["effective"])
+		var badge := BattleIndicatorBadge.create({
+			"id": "dice", "category": "buff", "text": "주사위 %d" % face,
+			"title": "주사위 %d" % face, "number": str(face), "tooltip_kind": "status",
+		})
+		player_indicator_flow.add_child(badge)
+		if not dice_slots.has(face):
+			dice_slots[face] = []
+		dice_slots[face].append(badge)
+	if is_instance_valid(battle_dice_presentation) and not battle_dice_presentation.pending.is_empty():
+		battle_dice_presentation.bind_slots(dice_slots)
 	var expiring_bonuses := PackedStringArray()
 	var pending_strength_loss := int(battle_state.get("pending_strength_loss", 0))
 	if pending_strength_loss > 0:
@@ -3725,9 +3744,6 @@ func _refresh_battle_step_effects(snapshot: Dictionary) -> void:
 	battle_state = snapshot
 	var flow := find_child("BattlePlayerIndicators", true, false) as HFlowContainer
 	if is_instance_valid(flow):
-		for child in flow.get_children():
-			flow.remove_child(child)
-			child.queue_free()
 		_populate_battle_player_indicators(flow)
 		_bind_battle_player_effects(flow.get_parent())
 	var enemies: Array = snapshot.get("enemies", [])
@@ -4141,6 +4157,7 @@ func _execute_card_play(card_id: int, held_origin: Dictionary = {}) -> void:
 	var origins := battle_draw_presentation.capture_origins(self)
 	var play_view: Dictionary = {}
 	var resolved := BattleRules.play_card(battle_state, card_id, play_view)
+	_present_dice(play_view, resolved, true)
 	RunSave.consume_permanent_cards(run_state, resolved.get("permanent_consumed", {}), battle_state.get("permanent_consumed", {}))
 	var next_state := battle_card_presentation.prepare_action(self, battle_state, resolved, play_view)
 	selected_source = {}
@@ -4342,6 +4359,7 @@ func _discard_for_pending_play(card_id: int) -> void:
 	var origins := battle_draw_presentation.capture_origins(self)
 	var play_view: Dictionary = {}
 	var resolved := BattleRules.discard_hand_card_for_pending_play(battle_state, card_id, play_view)
+	_present_dice(play_view, resolved)
 	RunSave.consume_permanent_cards(run_state, resolved.get("permanent_consumed", {}), battle_state.get("permanent_consumed", {}))
 	if BattleRules._hand_card_index(battle_state.hand, card_id) >= 0 and BattleRules._hand_card_index(resolved.hand, card_id) < 0:
 		game_audio.effect("discard")
@@ -4406,6 +4424,8 @@ func _end_turn() -> void:
 		selected_battle_hand_card_id = -1
 		battle_draw_presentation.begin_hand_draw(self, hand_draw_view, drawn_state)
 		return
+	if is_instance_valid(battle_dice_presentation):
+		battle_dice_presentation.skip()
 	battle_turn_resolving = true
 	var draw_view: Dictionary = {}
 	var turn_view: Dictionary = {}
@@ -5322,6 +5342,8 @@ func _clear_screen(keep_location_title := false) -> void:
 	battle_card_presentation.on_view_cleared(self)
 	battle_forge_presentation.on_view_cleared(self)
 	battle_turn_presentation.on_view_cleared(self)
+	if screen_name != "battle":
+		battle_dice_presentation = null
 	map_debug_controller.on_view_cleared()
 	battle_free_play_drop.finish()
 	active_battle_hand_area = null
@@ -5354,7 +5376,7 @@ func _clear_screen(keep_location_title := false) -> void:
 			continue
 		if keep_location_title and child is LocationTitle and child.location == LocationTitle.location_at(run_state):
 			continue
-		if screen_name == "battle" and (child == battle_turn_presentation.popup_host \
+		if screen_name == "battle" and (child == battle_turn_presentation.popup_host or child == battle_dice_presentation \
 				or child == battle_forge_presentation._host or child == battle_play_queue.view):
 			continue
 		remove_child(child)

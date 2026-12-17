@@ -21,14 +21,16 @@ static func format_markup(card: Dictionary, battle_state: Dictionary = {}, use_b
 	var description := str(card.get("description", ""))
 	# Saved cards can retain old copy, so current catalog descriptions are normalized below.
 	var effect := str(card.get("effect", ""))
-	if effect in ["strategy_book", "obsidian_dagger", "combat_manual", "exchange"]:
+	if effect in ["strategy_book", "obsidian_dagger", "combat_manual", "exchange", "dice_golden_die", "dice_gambling", "dice_wheel"]:
 		var source_cards: Array = CardCatalog.RARE_CARDS
-		if effect in ["exchange", "combat_manual"]:
+		if effect in ["exchange", "combat_manual", "dice_golden_die", "dice_gambling", "dice_wheel"]:
 			source_cards = CardCatalog.SPECIAL_CARDS
 		for blueprint in source_cards:
 			if str(blueprint.get("effect", "")) == effect:
 				description = str(blueprint.get("description", description))
 				break
+	if effect == "dice_golden_die" and bool(card.get("forged", card.get("upgraded", false))):
+		description = description.replace("12[16]", "16")
 	if effect == "iron_song" and bool(card.get("forged", card.get("upgraded", false))):
 		description = description.replace("다음 턴[과 다다음 턴]", "다음 턴과 다다음 턴")
 	if card.has("upgraded_draw") and bool(card.get("forged", card.get("upgraded", false))):

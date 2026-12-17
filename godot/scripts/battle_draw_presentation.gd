@@ -141,6 +141,8 @@ func begin_prepared(game, draw_view: Dictionary, final_state: Dictionary,
 	if final_state.has("refill_draw_files"):
 		await _present_clear(game, draw_view, final_state, origins)
 		return
+	if draw_view.has("dice_rolls"):
+		game._present_dice(draw_view, final_state)
 	await apply_state(game, final_state, origins)
 
 
@@ -210,35 +212,32 @@ func _present_clear(game, draw_view: Dictionary, prepared: Dictionary, origins: 
 		var start := ghost.get_global_rect()
 		ghost.pivot_offset = ghost.size * 0.5
 		ghost.global_position = start.get_center() - ghost.pivot_offset
-		ghost.create_tween().tween_method(_return_card.bind(ghost, start, target), 0.0, 1.0,
-			BattleSpeed.seconds(0.30)).set_delay(BattleSpeed.seconds(delay))
+		ghost.create_tween().tween_method(_return_card.bind(ghost, start, target), 0.0, impact,
+			BattleSpeed.seconds(impact)).set_delay(BattleSpeed.seconds(delay))
 		delay += 0.06 / maxi(1, ghosts.size() - 1)
 	await game.get_tree().create_timer(BattleSpeed.seconds(impact)).timeout
 	if not _is_current(game, ticket):
 		return
 	if not ghosts.is_empty():
 		game.game_audio.effect("pile_snap")
-	if not reduced:
-		await game.get_tree().create_timer(BattleSpeed.seconds(0.14 if ghosts.size() > 1 else 0.08)).timeout
+	if not reduced and ghosts.size() > 1:
+		await game.get_tree().create_timer(BattleSpeed.seconds(0.06)).timeout
 	if _is_current(game, ticket):
 		game._show_battle()
 
 
-func _return_card(progress: float, ghost: Control, start: Rect2, target: Rect2) -> void:
-	var time := progress * 0.30
+func _return_card(time: float, ghost: Control, start: Rect2, target: Rect2) -> void:
 	var pull := smoothstep(0.0, 0.06, time)
 	var flight := clampf((time - 0.06) / 0.16, 0.0, 1.0)
-	var settle := smoothstep(0.22, 0.30, time)
 	var from := start.get_center()
 	var to := target.get_center()
 	var direction := (to - from).normalized()
 	var lift := start.size.y * 0.08
-	var center := (from - direction * lift * pull).lerp(to + direction * lift * 0.48, flight * flight)
-	center -= direction * lift * 0.48 * settle
+	var center := (from - direction * lift * pull).lerp(to, flight * flight)
 	ghost.global_position = center - ghost.pivot_offset
 	ghost.rotation = signf(to.x - from.x) * 0.12 * sin(PI * flight)
 	var width := lerpf(start.size.x, target.size.x, flight)
-	ghost.scale = Vector2.ONE * width / ghost.size.x * (1.0 + 0.08 * pull - 0.12 * flight + 0.04 * settle)
+	ghost.scale = Vector2.ONE * width / ghost.size.x * (1.0 + 0.08 * pull * (1.0 - flight))
 
 
 func capture_origins(game) -> Dictionary:
