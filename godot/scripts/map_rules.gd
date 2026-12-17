@@ -46,6 +46,13 @@ const MOVE_EIGHT_DIRECTIONS: Array[Vector2i] = [
 	Vector2i(-1, -1), Vector2i(0, -1), Vector2i(1, -1), Vector2i(-1, 0),
 	Vector2i(1, 0), Vector2i(-1, 1), Vector2i(0, 1), Vector2i(1, 1),
 ]
+const REGION_GRID_STRIDE := WIDTH + 2
+const REGION_GRID_SIZE := REGION_GRID_STRIDE * (REGION_HEIGHT + 2)
+const REGION_EIGHT_OFFSETS: Array[int] = [
+	-REGION_GRID_STRIDE - 1, -REGION_GRID_STRIDE, -REGION_GRID_STRIDE + 1,
+	-1, 1,
+	REGION_GRID_STRIDE - 1, REGION_GRID_STRIDE, REGION_GRID_STRIDE + 1,
+]
 const EnemyCatalog = preload("res://scripts/enemy_catalog.gd")
 const MapGenerationRules = preload("res://scripts/map_generation_rules.gd")
 const MapGateRules = preload("res://scripts/map_gate_rules.gd")
@@ -763,6 +770,17 @@ static func _compute_corridor_chains(region_cells: Dictionary, budget: RefCounte
 	return chain_of
 
 
+static func _region_grid_index(pos: Vector2i, start_y: int) -> int:
+	return (pos.y - start_y + 1) * REGION_GRID_STRIDE + (pos.x + 1)
+
+
+static func _region_grid_vec(g: int, start_y: int) -> Vector2i:
+	@warning_ignore("integer_division")
+	var gy := g / REGION_GRID_STRIDE
+	var gx := g - gy * REGION_GRID_STRIDE
+	return Vector2i(gx - 1, start_y + gy - 1)
+
+
 static func _place_region_enemy_positions(
 	map_data: Dictionary,
 	map_seed: int,
@@ -771,40 +789,70 @@ static func _place_region_enemy_positions(
 	var room_types: Dictionary = map_data["room_types"]
 	var walkable: Dictionary = map_data["walkable"]
 	var safe_start := Vector2i(START.x, start_y)
+	var safe_start_g := _region_grid_index(safe_start, start_y)
 	var region_cells: Dictionary = {}
+	var region_mask := PackedByteArray()
+	region_mask.resize(REGION_GRID_SIZE)
+	region_mask.fill(0)
+	var ordered_grid_cells := PackedInt32Array()
 	var detached_floor := {}
 	var eligible_chokepoints: Dictionary = {}
+	var eligible_mask := PackedByteArray()
+	eligible_mask.resize(REGION_GRID_SIZE)
+	eligible_mask.fill(0)
 	var chokepoint_patterns: Dictionary = {}
 	for local_y in range(REGION_HEIGHT):
 		if budget != null and budget.should_yield():
 			await budget.next_frame()
 			if budget.cancelled:
 				return []
+		var row_grid := (local_y + 1) * REGION_GRID_STRIDE + 1
+		var row_floor := local_y * WIDTH
 		for x in range(WIDTH):
 			var position := Vector2i(x, start_y + local_y)
 			if not walkable.has(position) or is_gateway_tile(map_data, position):
 				continue
-			var index := local_y * WIDTH + x
+			var index := row_floor + x
 			if index >= main_floor.size() or not main_floor[index]:
 				detached_floor[position] = true
 				continue
+			var g := row_grid + x
 			region_cells[position] = true
+			region_mask[g] = 1
+			ordered_grid_cells.append(g)
 			if room_types.has(position):
 				continue
 			if maxi(absi(position.x - safe_start.x), absi(position.y - safe_start.y)) <= ENEMY_START_SAFE_RADIUS:
 				continue
 			if _is_local_enemy_chokepoint(map_data, position, chokepoint_patterns):
 				eligible_chokepoints[position] = true
-	if region_cells.is_empty() or eligible_chokepoints.is_empty():
+				eligible_mask[g] = 1
+	if ordered_grid_cells.is_empty() or eligible_chokepoints.is_empty():
 		return []
 
 	var corridor_chains := (await _compute_corridor_chains(region_cells, budget))
 	if budget != null and budget.cancelled:
 		return []
+	var corridor_chain_grid := PackedInt32Array()
+	corridor_chain_grid.resize(REGION_GRID_SIZE)
+	corridor_chain_grid.fill(-1)
+	for raw_pos in corridor_chains.keys():
+		corridor_chain_grid[_region_grid_index(raw_pos as Vector2i, start_y)] = int(corridor_chains[raw_pos])
+
 	var used_chains: Dictionary = {}
-	var placed: Dictionary = {}
+	var placed_mask := PackedByteArray()
+	placed_mask.resize(REGION_GRID_SIZE)
+	placed_mask.fill(0)
+	var visited_stamp := PackedInt32Array()
+	visited_stamp.resize(REGION_GRID_SIZE)
+	visited_stamp.fill(0)
+	var visit_token := [0]
+	var cell_to_node := PackedInt32Array()
+	cell_to_node.resize(REGION_GRID_SIZE)
+	cell_to_node.fill(-1)
 	var selected: Array[Vector2i] = []
-	var components := (await _enemy_partition_components(region_cells.keys(), region_cells, placed, budget))
+	var components := (await _enemy_partition_components_grid(
+		ordered_grid_cells, region_mask, placed_mask, visited_stamp, visit_token, budget))
 	if budget != null and budget.cancelled:
 		return []
 	var max_iterations := mini(220, eligible_chokepoints.size())
@@ -820,14 +868,15 @@ static func _place_region_enemy_positions(
 		var best_priority := 0
 		var first_order := 0
 		for index in range(components.size()):
-			var comp: Array[Vector2i] = components[index]
-			if comp.size() <= START_COMPONENT_MAX_TILES:
+			var comp: PackedInt32Array = components[index]
+			var comp_size := comp.size()
+			if comp_size <= START_COMPONENT_MAX_TILES:
 				continue
-			var has_start := comp.has(safe_start)
-			if not has_start and comp.size() <= REGION_COMPONENT_MAX_TILES:
+			var has_start := comp.has(safe_start_g)
+			if not has_start and comp_size <= REGION_COMPONENT_MAX_TILES:
 				continue
-			var priority := 500000 + comp.size() if has_start else comp.size()
-			var order := comp[0].y * WIDTH + comp[0].x
+			var priority := 500000 + comp_size if has_start else comp_size
+			var order := comp[0]
 			if priority > best_priority or (priority == best_priority and order < first_order):
 				best_priority = priority
 				first_order = order
@@ -836,53 +885,64 @@ static func _place_region_enemy_positions(
 		if target_index < 0:
 			break
 
-		var target_comp: Array[Vector2i] = components.pop_at(target_index)
-		var cut := (await _pick_component_split_chokepoint(
-			target_comp, safe_start, target_is_start,
-			eligible_chokepoints, selected, corridor_chains, used_chains,
-			map_seed, ENEMY_MIN_MANHATTAN_DIST, budget))
+		var target_comp: PackedInt32Array = components.pop_at(target_index)
+		var cut := (await _pick_component_split_chokepoint_grid(
+			target_comp, safe_start, safe_start_g, start_y, target_is_start,
+			eligible_mask, selected, corridor_chain_grid, used_chains,
+			map_seed, ENEMY_MIN_MANHATTAN_DIST, cell_to_node, budget))
 		if budget != null and budget.cancelled:
 			return []
 		if cut.x < 0 and target_comp.size() > 160:
-			cut = (await _pick_component_split_chokepoint(
-				target_comp, safe_start, target_is_start,
-				eligible_chokepoints, selected, corridor_chains, used_chains,
-				map_seed, 3, budget))
+			cut = (await _pick_component_split_chokepoint_grid(
+				target_comp, safe_start, safe_start_g, start_y, target_is_start,
+				eligible_mask, selected, corridor_chain_grid, used_chains,
+				map_seed, 3, cell_to_node, budget))
 			if budget != null and budget.cancelled:
 				return []
 		if cut.x < 0 and target_is_start and target_comp.size() > REGION_COMPONENT_MAX_TILES:
-			cut = (await _pick_component_split_chokepoint(
-				target_comp, safe_start, false,
-				eligible_chokepoints, selected, corridor_chains, used_chains,
-				map_seed, 3, budget))
+			cut = (await _pick_component_split_chokepoint_grid(
+				target_comp, safe_start, safe_start_g, start_y, false,
+				eligible_mask, selected, corridor_chain_grid, used_chains,
+				map_seed, 3, cell_to_node, budget))
 			if budget != null and budget.cancelled:
 				return []
 		if cut.x < 0:
 			continue
-		placed[cut] = true
+		var cut_g := _region_grid_index(cut, start_y)
+		placed_mask[cut_g] = 1
 		selected.append(cut)
-		if corridor_chains.has(cut):
-			used_chains[corridor_chains[cut]] = true
+		var cut_chain := corridor_chain_grid[cut_g]
+		if cut_chain >= 0:
+			used_chains[cut_chain] = true
 		# Removing a tile can only split its own component. Restore row-major
 		# starting order to keep the same breadth-first walks and seeded choices.
-		target_comp.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
-			return a.y * WIDTH + a.x < b.y * WIDTH + b.x)
-		components.append_array(await _enemy_partition_components(target_comp, region_cells, placed, budget))
+		target_comp.sort()
+		components.append_array(await _enemy_partition_components_grid(
+			target_comp, region_mask, placed_mask, visited_stamp, visit_token, budget))
 		if budget != null and budget.cancelled:
 			return []
-	return (await _prune_redundant_enemies(region_cells, selected, safe_start, eligible_chokepoints, corridor_chains, used_chains, target, budget))
+	return (await _prune_redundant_enemies_grid(
+		ordered_grid_cells, region_mask, selected, safe_start, safe_start_g, start_y,
+		eligible_mask, corridor_chain_grid, used_chains, target, budget))
 
 
-static func _enemy_partition_components(
-	ordered_cells: Array, region_cells: Dictionary, placed: Dictionary, budget: RefCounted
-) -> Array[Array]:
-	var components: Array[Array] = []
-	var visited: Dictionary = {}
-	for cell: Vector2i in ordered_cells:
-		if visited.has(cell) or placed.has(cell):
+static func _enemy_partition_components_grid(
+	ordered_cells: PackedInt32Array,
+	region_mask: PackedByteArray,
+	placed_mask: PackedByteArray,
+	visited_stamp: PackedInt32Array,
+	visit_token: Array,
+	budget: RefCounted
+) -> Array[PackedInt32Array]:
+	visit_token[0] = int(visit_token[0]) + 1
+	var stamp: int = int(visit_token[0])
+	var components: Array[PackedInt32Array] = []
+	for cell in ordered_cells:
+		if visited_stamp[cell] == stamp or placed_mask[cell] != 0:
 			continue
-		var component: Array[Vector2i] = [cell]
-		visited[cell] = true
+		var component := PackedInt32Array()
+		component.append(cell)
+		visited_stamp[cell] = stamp
 		var index := 0
 		while index < component.size():
 			if budget != null and budget.should_yield():
@@ -891,44 +951,58 @@ static func _enemy_partition_components(
 					return []
 			var current := component[index]
 			index += 1
-			for direction in MOVE_EIGHT_DIRECTIONS:
-				var neighbor: Vector2i = current + direction
-				if not visited.has(neighbor) and not placed.has(neighbor) and region_cells.has(neighbor):
-					visited[neighbor] = true
+			for off in REGION_EIGHT_OFFSETS:
+				var neighbor := current + off
+				if visited_stamp[neighbor] != stamp and placed_mask[neighbor] == 0 and region_mask[neighbor] != 0:
+					visited_stamp[neighbor] = stamp
 					component.append(neighbor)
 		components.append(component)
 	return components
 
 
-static func _prune_redundant_enemies(
-	region_cells: Dictionary,
+static func _prune_redundant_enemies_grid(
+	ordered_grid_cells: PackedInt32Array,
+	region_mask: PackedByteArray,
 	enemies_in: Array[Vector2i],
 	safe_start: Vector2i,
-	eligible_chokepoints: Dictionary,
-	corridor_chains: Dictionary,
-	used_chains: Dictionary, target: int, budget: RefCounted = null) -> Array[Vector2i]:
-	var enemies := enemies_in.duplicate()
+	safe_start_g: int,
+	start_y: int,
+	eligible_mask: PackedByteArray,
+	corridor_chain_grid: PackedInt32Array,
+	used_chains: Dictionary,
+	target: int,
+	budget: RefCounted = null
+) -> Array[Vector2i]:
+	var enemies: Array[Vector2i] = []
+	enemies.assign(enemies_in)
 	var split_attempted_pairs: Dictionary = {}
+	var enemy_mask := PackedByteArray()
+	enemy_mask.resize(REGION_GRID_SIZE)
+	enemy_mask.fill(0)
+	var comp_of_grid := PackedInt32Array()
+	comp_of_grid.resize(REGION_GRID_SIZE)
+	var enemy_grids := PackedInt32Array()
 	for _pass in range(60):
 		if budget != null and budget.should_yield():
 			await budget.next_frame()
 			if budget.cancelled:
 				return []
-		var enemy_set: Dictionary = {}
-		for ep in enemies:
-			enemy_set[ep] = true
-		# Recompute components excluding current enemies.
-		var comp_of: Dictionary = {}
-		var comp_tiles: Array = []
+		enemy_grids.resize(enemies.size())
+		for ei in range(enemies.size()):
+			var eg := _region_grid_index(enemies[ei], start_y)
+			enemy_grids[ei] = eg
+			enemy_mask[eg] = 1
+		comp_of_grid.fill(-1)
+		var comp_tiles: Array[PackedInt32Array] = []
 		var comp_sizes: Array[int] = []
 		var start_comp := -1
-		for raw_cell in region_cells.keys():
-			var cell: Vector2i = raw_cell
-			if comp_of.has(cell) or enemy_set.has(cell):
+		for cell in ordered_grid_cells:
+			if comp_of_grid[cell] != -1 or enemy_mask[cell] != 0:
 				continue
 			var cid := comp_sizes.size()
-			var q: Array[Vector2i] = [cell]
-			comp_of[cell] = cid
+			var q := PackedInt32Array()
+			q.append(cell)
+			comp_of_grid[cell] = cid
 			var qi := 0
 			while qi < q.size():
 				if budget != null and budget.should_yield():
@@ -937,12 +1011,12 @@ static func _prune_redundant_enemies(
 						return []
 				var cur := q[qi]
 				qi += 1
-				if cur == safe_start:
+				if cur == safe_start_g:
 					start_comp = cid
-				for dir in MOVE_EIGHT_DIRECTIONS:
-					var nxt: Vector2i = cur + dir
-					if region_cells.has(nxt) and not comp_of.has(nxt) and not enemy_set.has(nxt):
-						comp_of[nxt] = cid
+				for off in REGION_EIGHT_OFFSETS:
+					var nxt := cur + off
+					if region_mask[nxt] != 0 and comp_of_grid[nxt] == -1 and enemy_mask[nxt] == 0:
+						comp_of_grid[nxt] = cid
 						q.append(nxt)
 			comp_tiles.append(q)
 			comp_sizes.append(q.size())
@@ -951,14 +1025,14 @@ static func _prune_redundant_enemies(
 		# 1. Always remove every self-loop enemy (all neighbors in <= 1 component).
 		var kept: Array[Vector2i] = []
 		var pair_enemies: Dictionary = {} # pair_key -> Array[Vector2i]
-		for ep in enemies:
+		for ei in range(enemies.size()):
+			var ep := enemies[ei]
+			var eg := enemy_grids[ei]
 			var touched: Array[int] = []
-			for dir in MOVE_EIGHT_DIRECTIONS:
-				var nxt: Vector2i = ep + dir
-				if comp_of.has(nxt):
-					var cid := int(comp_of[nxt])
-					if not touched.has(cid):
-						touched.append(cid)
+			for off in REGION_EIGHT_OFFSETS:
+				var cid := comp_of_grid[eg + off]
+				if cid >= 0 and not touched.has(cid):
+					touched.append(cid)
 			if touched.size() <= 1:
 				changed = true
 				continue
@@ -970,6 +1044,8 @@ static func _prune_redundant_enemies(
 				if not pair_enemies.has(pk):
 					pair_enemies[pk] = []
 				(pair_enemies[pk] as Array).append(ep)
+		for eg in enemy_grids:
+			enemy_mask[eg] = 0
 		if changed:
 			enemies = kept
 			continue
@@ -1021,9 +1097,11 @@ static func _prune_redundant_enemies(
 			for side_cid in sides:
 				if side_cid == start_comp and comp_sizes[side_cid] < START_COMPONENT_MIN_TILES + 20:
 					continue
-				var cut := (await _find_parallel_breaker_cut(
-					comp_tiles[side_cid], comp_of, side_cid, e1, e2, safe_start, side_cid == start_comp,
-					eligible_chokepoints, enemies, corridor_chains, used_chains, budget))
+				var cut := (await _find_parallel_breaker_cut_grid(
+					comp_tiles[side_cid], comp_of_grid, side_cid,
+					_region_grid_index(e1, start_y), _region_grid_index(e2, start_y),
+					safe_start_g, start_y, side_cid == start_comp,
+					eligible_mask, enemies, corridor_chain_grid, used_chains, budget))
 				if budget != null and budget.cancelled:
 					return []
 				if cut.x >= 0:
@@ -1033,21 +1111,22 @@ static func _prune_redundant_enemies(
 				break
 		if added_split.x >= 0:
 			enemies.append(added_split)
-			if corridor_chains.has(added_split):
-				used_chains[corridor_chains[added_split]] = true
+			var split_chain := corridor_chain_grid[_region_grid_index(added_split, start_y)]
+			if split_chain >= 0:
+				used_chains[split_chain] = true
 			continue
 
 		# Merge the smallest neighboring zones first, then absorb any tiny fragments.
 		var best_tiny_enemy := Vector2i(-1, -1)
 		var best_tiny_merged := 999999
-		for ep in enemies:
+		for ei in range(enemies.size()):
+			var ep := enemies[ei]
+			var eg := enemy_grids[ei]
 			var touched: Array[int] = []
-			for dir in MOVE_EIGHT_DIRECTIONS:
-				var nxt: Vector2i = ep + dir
-				if comp_of.has(nxt):
-					var cid := int(comp_of[nxt])
-					if not touched.has(cid):
-						touched.append(cid)
+			for off in REGION_EIGHT_OFFSETS:
+				var cid := comp_of_grid[eg + off]
+				if cid >= 0 and not touched.has(cid):
+					touched.append(cid)
 			if touched.size() != 2:
 				continue
 			var a := touched[0]
@@ -1070,43 +1149,42 @@ static func _prune_redundant_enemies(
 	return enemies
 
 
-static func _find_parallel_breaker_cut(
-	tiles: Array,
-	comp_of: Dictionary,
+static func _find_parallel_breaker_cut_grid(
+	tiles: PackedInt32Array,
+	comp_of_grid: PackedInt32Array,
 	side_cid: int,
-	e1: Vector2i,
-	e2: Vector2i,
-	safe_start: Vector2i,
+	e1_g: int,
+	e2_g: int,
+	safe_start_g: int,
+	start_y: int,
 	is_start: bool,
-	eligible_chokepoints: Dictionary,
+	eligible_mask: PackedByteArray,
 	enemies: Array[Vector2i],
-	corridor_chains: Dictionary,
-	used_chains: Dictionary, budget: RefCounted = null) -> Vector2i:
-	var u1 := Vector2i(-1, -1)
-	var u2 := Vector2i(-1, -1)
-	for dir in MOVE_EIGHT_DIRECTIONS:
+	corridor_chain_grid: PackedInt32Array,
+	used_chains: Dictionary,
+	budget: RefCounted = null
+) -> Vector2i:
+	var u1 := -1
+	var u2 := -1
+	for off in REGION_EIGHT_OFFSETS:
 		if budget != null and budget.should_yield():
 			await budget.next_frame()
 			if budget.cancelled:
 				return Vector2i(-1, -1)
-		if int(comp_of.get(e1 + dir, -1)) == side_cid:
-			u1 = e1 + dir
-		if int(comp_of.get(e2 + dir, -1)) == side_cid:
-			u2 = e2 + dir
-	if u1.x < 0 or u2.x < 0 or u1 == u2:
+		if comp_of_grid[e1_g + off] == side_cid:
+			u1 = e1_g + off
+		if comp_of_grid[e2_g + off] == side_cid:
+			u2 = e2_g + off
+	if u1 < 0 or u2 < 0 or u1 == u2:
 		return Vector2i(-1, -1)
 
-	var tile_set: Dictionary = {}
-	for t_raw in tiles:
-		if budget != null and budget.should_yield():
-			await budget.next_frame()
-			if budget.cancelled:
-				return Vector2i(-1, -1)
-		tile_set[t_raw] = true
-
 	# Find shortest path between u1 and u2 inside this component; any separating cut MUST lie on this path!
-	var parent: Dictionary = {u1: Vector2i(-1, -1)}
-	var q: Array[Vector2i] = [u1]
+	var parent := PackedInt32Array()
+	parent.resize(REGION_GRID_SIZE)
+	parent.fill(-2)
+	parent[u1] = -1
+	var q := PackedInt32Array()
+	q.append(u1)
 	var qi := 0
 	var found := false
 	while qi < q.size():
@@ -1119,17 +1197,17 @@ static func _find_parallel_breaker_cut(
 		if cur == u2:
 			found = true
 			break
-		for dir in MOVE_EIGHT_DIRECTIONS:
-			var nxt: Vector2i = cur + dir
-			if tile_set.has(nxt) and not parent.has(nxt):
+		for off in REGION_EIGHT_OFFSETS:
+			var nxt := cur + off
+			if comp_of_grid[nxt] == side_cid and parent[nxt] == -2:
 				parent[nxt] = cur
 				q.append(nxt)
 	if not found:
 		return Vector2i(-1, -1)
 
-	var path: Array[Vector2i] = []
+	var path := PackedInt32Array()
 	var trace := u2
-	while trace.x >= 0:
+	while trace >= 0:
 		if budget != null and budget.should_yield():
 			await budget.next_frame()
 			if budget.cancelled:
@@ -1138,17 +1216,23 @@ static func _find_parallel_breaker_cut(
 			path.append(trace)
 		trace = parent[trace]
 
+	var vis_stamp := PackedInt32Array()
+	vis_stamp.resize(REGION_GRID_SIZE)
+	vis_stamp.fill(0)
+	var stamp := 0
 	var best_cut := Vector2i(-1, -1)
 	var best_balance := -1
-	for cand in path:
+	for cand_g in path:
 		if budget != null and budget.should_yield():
 			await budget.next_frame()
 			if budget.cancelled:
 				return Vector2i(-1, -1)
-		if not eligible_chokepoints.has(cand):
+		if eligible_mask[cand_g] == 0:
 			continue
-		if corridor_chains.has(cand) and used_chains.has(corridor_chains[cand]):
+		var cand_chain := corridor_chain_grid[cand_g]
+		if cand_chain >= 0 and used_chains.has(cand_chain):
 			continue
+		var cand := _region_grid_vec(cand_g, start_y)
 		var too_close := false
 		for ep in enemies:
 			if absi(cand.x - ep.x) + absi(cand.y - ep.y) < 3:
@@ -1157,11 +1241,13 @@ static func _find_parallel_breaker_cut(
 		if too_close:
 			continue
 		# Check if removing cand truly separates u1 from u2 inside this component!
-		var vis: Dictionary = {u1: true}
-		var bq: Array[Vector2i] = [u1]
+		stamp += 1
+		vis_stamp[u1] = stamp
+		var bq := PackedInt32Array()
+		bq.append(u1)
 		var bqi := 0
 		var reaches_u2 := false
-		var start_in_u1 := (u1 == safe_start)
+		var start_in_u1 := (u1 == safe_start_g)
 		while bqi < bq.size():
 			if budget != null and budget.should_yield():
 				await budget.next_frame()
@@ -1172,16 +1258,16 @@ static func _find_parallel_breaker_cut(
 			if cur == u2:
 				reaches_u2 = true
 				break
-			if cur == safe_start:
+			if cur == safe_start_g:
 				start_in_u1 = true
-			for dir in MOVE_EIGHT_DIRECTIONS:
-				var nxt: Vector2i = cur + dir
-				if nxt != cand and tile_set.has(nxt) and not vis.has(nxt):
-					vis[nxt] = true
+			for off in REGION_EIGHT_OFFSETS:
+				var nxt := cur + off
+				if nxt != cand_g and comp_of_grid[nxt] == side_cid and vis_stamp[nxt] != stamp:
+					vis_stamp[nxt] = stamp
 					bq.append(nxt)
 		if reaches_u2:
 			continue
-		var sz1 := vis.size()
+		var sz1 := bq.size()
 		var sz2 := tiles.size() - 1 - sz1
 		if mini(sz1, sz2) < MIN_SPLIT_FRAGMENT_TILES:
 			continue
@@ -1196,26 +1282,35 @@ static func _find_parallel_breaker_cut(
 	return best_cut
 
 
-static func _pick_component_split_chokepoint(
-	comp: Array[Vector2i],
+static func _pick_component_split_chokepoint_grid(
+	comp: PackedInt32Array,
 	safe_start: Vector2i,
+	safe_start_g: int,
+	start_y: int,
 	is_start: bool,
-	eligible_chokepoints: Dictionary,
+	eligible_mask: PackedByteArray,
 	selected_enemies: Array[Vector2i],
-	corridor_chains: Dictionary,
+	corridor_chain_grid: PackedInt32Array,
 	used_chains: Dictionary,
 	map_seed: int,
-	min_enemy_dist: int, budget: RefCounted = null) -> Vector2i:
+	min_enemy_dist: int,
+	cell_to_node: PackedInt32Array,
+	budget: RefCounted = null
+) -> Vector2i:
 	var n := comp.size()
-	var idx_of: Dictionary = {}
+	var root_idx := 0
 	for i in range(n):
 		if budget != null and budget.should_yield():
 			await budget.next_frame()
 			if budget.cancelled:
+				for j in range(i):
+					cell_to_node[comp[j]] = -1
 				return Vector2i(-1, -1)
-		idx_of[comp[i]] = i
+		var g := comp[i]
+		cell_to_node[g] = i
+		if is_start and g == safe_start_g:
+			root_idx = i
 
-	var root_idx := int(idx_of.get(safe_start, 0)) if is_start else 0
 	# Iterative Tarjan DFS for articulation points, subtree sizes, and true cycle membership.
 	var disc := PackedInt32Array()
 	disc.resize(n)
@@ -1235,14 +1330,18 @@ static func _pick_component_split_chokepoint(
 		if budget != null and budget.should_yield():
 			await budget.next_frame()
 			if budget.cancelled:
+				for g in comp:
+					cell_to_node[g] = -1
 				return Vector2i(-1, -1)
 		var nbrs: Array[int] = []
-		var pos := comp[i]
-		for dir in MOVE_EIGHT_DIRECTIONS:
-			var nxt: Vector2i = pos + dir
-			if idx_of.has(nxt):
-				nbrs.append(int(idx_of[nxt]))
+		var g := comp[i]
+		for off in REGION_EIGHT_OFFSETS:
+			var nb := cell_to_node[g + off]
+			if nb >= 0:
+				nbrs.append(nb)
 		adj[i] = nbrs
+	for g in comp:
+		cell_to_node[g] = -1
 
 	var next_edge := PackedInt32Array()
 	next_edge.resize(n)
@@ -1308,12 +1407,14 @@ static func _pick_component_split_chokepoint(
 				return Vector2i(-1, -1)
 		if i == root_idx:
 			continue
-		var pos := comp[i]
-		if not eligible_chokepoints.has(pos):
+		var g := comp[i]
+		if eligible_mask[g] == 0:
 			continue
 		# Never place a second enemy in the same 1-wide corridor chain.
-		if corridor_chains.has(pos) and used_chains.has(corridor_chains[pos]):
+		var c_chain := corridor_chain_grid[g]
+		if c_chain >= 0 and used_chains.has(c_chain):
 			continue
+		var pos := _region_grid_vec(g, start_y)
 		# Hard minimum Manhattan spacing from all already-placed enemies.
 		var too_close := false
 		for ep in selected_enemies:
@@ -2956,6 +3057,8 @@ static func _reveal_visible(map_data: Dictionary, position: Vector2i, vision_rad
 
 	# 4-Quadrant Inclusive Shadowcasting (intuitive straight-line FOV; walkable & chasm transparent, rock opaque).
 	# Step 1: Collect straight-line-visible transparent cells (exact cell-midpoint slopes, zero wall-punching).
+	var walkable: Dictionary = map_data.get("walkable", {})
+	var chasms: Dictionary = map_data.get("chasms", {})
 	var r := maxi(1, vision_radius)
 	var max_dist_sq := r * r + r + (3 if r >= 4 else 1) # 45 for r=6, 13 for r=3, 3 for r=1
 	var raw_open: Dictionary = {position: true}
@@ -2973,15 +3076,19 @@ static func _reveal_visible(map_data: Dictionary, position: Vector2i, vision_rad
 			var prev_state := 0 # 0 = none, 1 = opaque, 2 = transparent
 			for col in range(min_col, max_col + 1):
 				var tile := _fov_quadrant_cell(position, quadrant, depth, col)
-				var in_bounds := is_in_map_bounds(tile)
+				var in_bounds := tile.x >= 0 and tile.x < WIDTH and tile.y >= -ROCK_BARRIER_HEIGHT and tile.y < HEIGHT
 				var in_radius := depth * depth + col * col <= max_dist_sq
-				var transparent := in_bounds and _is_sight_transparent(map_data, tile)
+				var transparent := in_bounds and (walkable.has(tile) or chasms.has(tile))
 				# Prevent diagonal sight leaks through a 0-width pinhole between two orthogonal walls at origin.
 				var pinched_diag := false
 				if depth == 1 and absi(col) == 1 and transparent:
 					var orth_a := Vector2i(tile.x, position.y)
 					var orth_b := Vector2i(position.x, tile.y)
-					if not _is_sight_transparent(map_data, orth_a) and not _is_sight_transparent(map_data, orth_b):
+					var a_open := orth_a.x >= 0 and orth_a.x < WIDTH and orth_a.y >= -ROCK_BARRIER_HEIGHT and orth_a.y < HEIGHT \
+						and (walkable.has(orth_a) or chasms.has(orth_a))
+					var b_open := orth_b.x >= 0 and orth_b.x < WIDTH and orth_b.y >= -ROCK_BARRIER_HEIGHT and orth_b.y < HEIGHT \
+						and (walkable.has(orth_b) or chasms.has(orth_b))
+					if not a_open and not b_open:
 						transparent = false
 						pinched_diag = true
 				var is_wall := not transparent
@@ -3001,14 +3108,14 @@ static func _reveal_visible(map_data: Dictionary, position: Vector2i, vision_rad
 
 	# Step 2: Keep only the 4-connected open component containing the player so detached rooms or
 	# diagonal corner-grazing islands can NEVER appear floating behind walls.
-	var card_offsets: Array[Vector2i] = [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
+	const CARD_OFFSETS: Array[Vector2i] = [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
 	var open_visible: Array[Vector2i] = [position]
 	visible_now[position] = true
 	var bfs_idx := 0
 	while bfs_idx < open_visible.size():
 		var cur := open_visible[bfs_idx]
 		bfs_idx += 1
-		for card_off in card_offsets:
+		for card_off in CARD_OFFSETS:
 			var nxt: Vector2i = cur + card_off
 			if raw_open.has(nxt) and not visible_now.has(nxt):
 				visible_now[nxt] = true
@@ -3018,26 +3125,27 @@ static func _reveal_visible(map_data: Dictionary, position: Vector2i, vision_rad
 	# is revealed (walls render subjectively from seen cells only, so nothing behind the wall leaks),
 	# ensuring blurry unexplored fog ONLY appears where open dungeon space truly continues!
 	for cell in open_visible:
-		for card_off in card_offsets:
+		for card_off in CARD_OFFSETS:
 			var adj: Vector2i = cell + card_off
-			if is_in_map_bounds(adj) and not visible_now.has(adj) and not _is_sight_transparent(map_data, adj):
+			if adj.x >= 0 and adj.x < WIDTH and adj.y >= -ROCK_BARRIER_HEIGHT and adj.y < HEIGHT \
+					and not visible_now.has(adj) and not walkable.has(adj) and not chasms.has(adj):
 				visible_now[adj] = true
 
 	# Step 4: Inner-corner rock polish — reveal any solid corner brick flanked by two visible orthogonal walls
 	# so 90-degree room corners never show a missing notch.
 	var corner_rocks: Array[Vector2i] = []
-	var diag_offsets: Array[Vector2i] = [Vector2i(-1, -1), Vector2i(1, -1), Vector2i(-1, 1), Vector2i(1, 1)]
+	const DIAG_OFFSETS: Array[Vector2i] = [Vector2i(-1, -1), Vector2i(1, -1), Vector2i(-1, 1), Vector2i(1, 1)]
 	for cell in open_visible:
-		for diag_off in diag_offsets:
+		for diag_off in DIAG_OFFSETS:
+			var diag: Vector2i = cell + diag_off
+			if diag.x < 0 or diag.x >= WIDTH or diag.y < -ROCK_BARRIER_HEIGHT or diag.y >= HEIGHT \
+					or visible_now.has(diag) or walkable.has(diag) or chasms.has(diag):
+				continue
 			var c1 := Vector2i(cell.x + diag_off.x, cell.y)
 			var c2 := Vector2i(cell.x, cell.y + diag_off.y)
-			var diag: Vector2i = cell + diag_off
-			if not is_in_map_bounds(diag) or visible_now.has(diag):
-				continue
 			if visible_now.has(c1) and visible_now.has(c2) \
-				and not _is_sight_transparent(map_data, c1) \
-				and not _is_sight_transparent(map_data, c2) \
-				and not _is_sight_transparent(map_data, diag):
+					and not walkable.has(c1) and not chasms.has(c1) \
+					and not walkable.has(c2) and not chasms.has(c2):
 				corner_rocks.append(diag)
 	for cr in corner_rocks:
 		visible_now[cr] = true

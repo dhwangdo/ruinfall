@@ -8,16 +8,16 @@ makhleb_flame1.png is an unmodified PNG from the official CC0-cleared export.
 - License: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
 - [Artists](../../enemies/dcss/ARTISTS.md) and [source license notes](../../enemies/dcss/SOURCE_LICENSE.md).
 
-`makhleb_flame1.png` is used for the sticker altar on the map. Current terrain textures are defined in [`map_tile_appearance.gd`](../../../scripts/map_tile_appearance.gd).
+`makhleb_flame1.png` is used for the demolition site (`demolitionSite`) on the map. Current terrain textures are defined in [`map_tile_appearance.gd`](../../../scripts/map_tile_appearance.gd).
 
 ru.png (card transmuter): releases/Nov-2015/dngn/altars/ru.png
 zig_portal.png (portal, safe portal and time room return portal): releases/Nov-2015/dngn/gateways/zig_portal.png
 Both are unmodified CC0 PNGs from the same pinned repository revision above.
 
-blue_fountain.png (30% healing): releases/Nov-2015/dngn/blue_fountain.png
+blue_fountain.png (retained unused fountain artwork; partial healing retired): releases/Nov-2015/dngn/blue_fountain.png
 sparkling_fountain2.png (100% healing): releases/Nov-2015/dngn/sparkling_fountain2.png
-elyvilon.png (retained healing sanctuary artwork): releases/Nov-2015/dngn/altars/elyvilon.png
-kikubaaqudgha.png (demolition site): releases/Nov-2015/dngn/altars/kikubaaqudgha.png
+elyvilon.png (25-choice room entrance / choiceRoomEntrance): releases/Nov-2015/dngn/altars/elyvilon.png
+kikubaaqudgha.png (sticker altar / stickerAltar): releases/Nov-2015/dngn/altars/kikubaaqudgha.png
 cheibriados.png (time room gate): releases/Nov-2015/dngn/altars/cheibriados.png
 hepliaklqana.png (wayfinder): crawl-ref/source/rltiles/dngn/altars/hep0.png
 runed_door.png (retained alternate gate artwork): crawl-ref/source/rltiles/dngn/doors/runed_door.png

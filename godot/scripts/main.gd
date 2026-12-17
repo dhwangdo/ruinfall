@@ -9,7 +9,6 @@ const CardTypefaces = preload("res://scripts/card_typefaces.gd")
 const BattleEnemyLayout = preload("res://scripts/battle_enemy_layout.gd")
 const RunSave = preload("res://scripts/run_save.gd")
 const RunEconomy = preload("res://scripts/run_economy.gd")
-const StickerServiceControllerScript = preload("res://scripts/sticker_service_controller.gd")
 const SpecialTerrainControllerScript = preload("res://scripts/special_terrain_controller.gd")
 const DeckStorageService = preload("res://scripts/deck_storage_service.gd")
 const MirrorRoom = preload("res://scripts/mirror_room.gd")
@@ -209,7 +208,6 @@ var map_travel_step_in_progress := false
 var map_travel_gate_request: Dictionary = {}
 var map_ping_position := Vector2i(-1, -1)
 var map_ping_label := ""
-var sticker_service_controller := StickerServiceControllerScript.new()
 var special_terrain_controller := SpecialTerrainControllerScript.new()
 var pending_portal_type := ""
 var map_deck_selector_position_ratio := Vector2(-1.0, -1.0)
@@ -649,7 +647,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			return
 		elif screen_name == "portalWarning":
 			_cancel_map_warning_modal()
-		elif screen_name in ["deck", "inventory", "stickerService", "stickerServiceResult", "specialTerrain"]:
+		elif screen_name == "deck":
 			_show_map()
 		else:
 			return
@@ -757,7 +755,6 @@ func _process(delta: float) -> void:
 	_update_map_wait_notice()
 	_update_map_deck_selector_host()
 	_tick_map_deck_preview_hover(delta)
-	sticker_service_controller.tick(self, delta)
 	if screen_name != "map" or run_state.is_empty() or is_instance_valid(player_name_setup_overlay):
 		_finish_auto_explore_capture("map_unavailable")
 		auto_travel_dirty_save = false
@@ -1996,71 +1993,6 @@ func _on_map_deck_selector_position_changed(new_position: Vector2) -> void:
 		new_position.x / maxf(1.0, bounds.x), new_position.y / maxf(1.0, bounds.y)
 	).clamp(Vector2.ZERO, Vector2.ONE)
 	_save_settings()
-
-
-func _show_inventory() -> void:
-	screen_name = "inventory"
-	_clear_screen()
-	var page := _new_page("인벤토리", "%d / %d 사용 중" % [_inventory_item_count(), INVENTORY_CAPACITY])
-	var inv_items: Array[String] = [
-		"체력 %d / %d" % [run_state.get("player_hp", 0), run_state.get("max_hp", 0)],
-	]
-	if RunEconomy.GOLD_ENABLED:
-		inv_items.append("GOLD:%d" % int(run_state.get("gold", 0)))
-	var status := _status_row(inv_items)
-	page.add_child(status)
-	var content := ScrollContainer.new()
-	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	page.add_child(content)
-	var sections := VBoxContainer.new()
-	sections.add_theme_constant_override("separation", 18)
-	content.add_child(sections)
-
-	var cards: Array = run_state.get("inventory_cards", [])
-	sections.add_child(_section_label("카드 · %d장" % cards.size(), COLOR_TEXT))
-	if cards.is_empty():
-		sections.add_child(_label("보유한 카드가 없습니다.", 14, COLOR_MUTED))
-	else:
-		var card_grid := GridContainer.new()
-		card_grid.columns = clampi(floori((get_viewport_rect().size.x - 96.0) / 270.0), 1, 3)
-		card_grid.add_theme_constant_override("h_separation", 12)
-		card_grid.add_theme_constant_override("v_separation", 12)
-		sections.add_child(card_grid)
-		for card in cards:
-			var entry := HBoxContainer.new()
-			var card_slot := Control.new()
-			card_slot.custom_minimum_size = Vector2(82, 82)
-			card_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			card_slot.add_child(CompactCardView.create(card, 1, Callable(), Callable(), Callable(),
-				blue_tooltip_theme, false))
-			entry.add_child(card_slot)
-			card_grid.add_child(entry)
-
-	var consumables: Array = run_state.get("inventory_consumables", [])
-	sections.add_child(_section_label("아이템 · %d개" % consumables.size(), COLOR_TEXT))
-	if consumables.is_empty():
-		sections.add_child(_label("보유한 아이템이 없습니다.", 14, COLOR_MUTED))
-	else:
-		var item_grid := GridContainer.new()
-		item_grid.columns = clampi(floori((get_viewport_rect().size.x - 96.0) / 232.0), 1, 4)
-		item_grid.add_theme_constant_override("h_separation", 12)
-		item_grid.add_theme_constant_override("v_separation", 12)
-		sections.add_child(item_grid)
-		for consumable in consumables:
-			var item_panel := _panel(Vector2(220, 128))
-			var item_body := VBoxContainer.new()
-			item_body.add_theme_constant_override("separation", 8)
-			item_body.add_child(_label(str(consumable.get("name", "아이템")), 18, COLOR_TEXT))
-			item_body.add_child(_label(str(consumable.get("description", "")), 14, COLOR_MUTED))
-			item_panel.add_child(item_body)
-			item_grid.add_child(item_panel)
-
-	var actions := HBoxContainer.new()
-	actions.alignment = BoxContainer.ALIGNMENT_CENTER
-	actions.add_theme_constant_override("separation", 12)
-	page.add_child(actions)
-	actions.add_child(_button("지도 복귀", Callable(self, "_show_map"), Vector2(180, 46)))
 
 
 func _clear_map_ping() -> void:
@@ -4063,12 +3995,14 @@ func _populate_battle_player_indicators(player_indicator_flow: HFlowContainer) -
 		player_statuses.append("강인함 %d" % displayed_agility)
 	if int(battle_state.get("player_invulnerability_turns", 0)) > 0:
 		player_statuses.append("무적 %d" % int(battle_state["player_invulnerability_turns"]))
-	if bool(battle_state.get("repeat_next_attack", false)):
-		player_statuses.append("다음 공격 ×2")
+	var rapid_stacks := BattleRules.rapid_fire_stacks(battle_state)
+	if rapid_stacks > 0:
+		player_statuses.append("다음 공격 ×%d" % (1 + rapid_stacks))
 	if bool(battle_state.get("double_next_attack_damage", false)):
 		player_statuses.append("다음 공격 피해 ×2")
-	if int(battle_state.get("next_card_echo_triggers", 0)) > 1:
-		player_statuses.append("다음 카드 ×3")
+	var echo_triggers := int(battle_state.get("next_card_echo_triggers", 0))
+	if echo_triggers > 1:
+		player_statuses.append("다음 카드 ×%d" % echo_triggers)
 	if not player_statuses.is_empty():
 		for status_text in player_statuses:
 			player_indicator_flow.add_child(BattleIndicatorBadge.create(
@@ -5829,8 +5763,6 @@ func _clear_screen() -> void:
 	map_settings_overlay = null
 	player_name_setup_overlay = null
 	deck_editor_overlay = null
-	sticker_service_controller.on_view_cleared()
-	special_terrain_controller.on_view_cleared()
 	for child in get_children():
 		if map_debug_controller.owns_persistent_control(child) or child == _ui_glyph_warm_box:
 			continue

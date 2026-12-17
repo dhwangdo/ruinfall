@@ -291,6 +291,8 @@ static func generate_floor(
 	protected_cells.fill(0)
 	var forbidden := blocked.duplicate()
 	var nodes: Array[Dictionary] = []
+	var node_xs := PackedInt32Array()
+	var node_ys := PackedInt32Array()
 	var room_candidates: Array[Dictionary] = []
 	var required: Array[int] = []
 	for boundary_index in range(anchors.size() + 1):
@@ -308,6 +310,8 @@ static func generate_floor(
 			nodes, room_candidates, floor_cells, forbidden, random, width, height,
 			center.x, center.y, 2.4 if is_anchor else 2.0, 1.5 if is_anchor else 1.4
 		)
+		node_xs.append(center.x)
+		node_ys.append(center.y)
 
 	var target := maxi(nodes.size(), floori(float(size) / 108.0))
 	for _attempt in range(target * 90):
@@ -320,25 +324,32 @@ static func generate_floor(
 		var x := 5 + floori(next_random(random) * (width - 10))
 		var y := 5 + floori(next_random(random) * (height - 10))
 		var near_node := false
-		for node in nodes:
-			var node_index: int = node["index"]
-			if _squared_distance(node_index, y * width + x, width) < 46:
+		for ni in range(node_xs.size()):
+			var dxn := node_xs[ni] - x
+			var dyn := node_ys[ni] - y
+			if dxn * dxn + dyn * dyn < 46:
 				near_node = true
 				break
 		if near_node:
 			continue
 		var area_blocked := false
 		for dy in range(-4, 5):
+			var yy := y + dy
+			if yy < 0 or yy >= height:
+				area_blocked = true
+				break
+			var row_off := yy * width
 			for dx in range(-5, 6):
 				var xx := x + dx
-				var yy := y + dy
-				if xx < 0 or xx >= width or yy < 0 or yy >= height or forbidden[yy * width + xx]:
+				if xx < 0 or xx >= width or forbidden[row_off + xx]:
 					area_blocked = true
 					break
 			if area_blocked:
 				break
 		if not area_blocked:
 			_add_layout_node(nodes, room_candidates, floor_cells, forbidden, random, width, height, x, y)
+			node_xs.append(x)
+			node_ys.append(y)
 
 	var edges := (await _layout_connection_edges(nodes, width, random, budget))
 	if budget != null and budget.cancelled:
@@ -351,26 +362,40 @@ static func generate_floor(
 			if budget.cancelled:
 				return {}
 		costs[index] = 1.0 + next_random(random) * 6.0
+	var astar_distance := PackedFloat64Array()
+	astar_distance.resize(size)
+	var astar_previous := PackedInt32Array()
+	astar_previous.resize(size)
+	var astar_stamp := PackedInt32Array()
+	astar_stamp.resize(size)
+	astar_stamp.fill(0)
+	var astar_heap_indices: Array[int] = []
+	var astar_heap_priorities: Array[float] = []
+	var stamp_id := 0
 	for edge in edges:
 		if budget != null and budget.should_yield():
 			await budget.next_frame()
 			if budget.cancelled:
 				return {}
-		var from_index := int(nodes[edge[0]]["exits"][0])
-		var to_index := int(nodes[edge[1]]["exits"][0])
-		var best_distance := INF
-		for left in nodes[edge[0]]["exits"]:
-			for right in nodes[edge[1]]["exits"]:
-				var candidate_distance := float(_squared_distance(int(left), int(right), width))
-				if candidate_distance < best_distance:
-					best_distance = candidate_distance
-					from_index = int(left)
-					to_index = int(right)
-		(await _carve_weighted_corridor(from_index, to_index, width, height, floor_cells, forbidden, costs, budget))
+		var left_exits: Array = nodes[edge[0]]["exits"]
+		var right_exits: Array = nodes[edge[1]]["exits"]
+		var from_index := int(left_exits[0])
+		var to_index := int(right_exits[0])
+		if left_exits.size() > 1 or right_exits.size() > 1:
+			var best_distance := INF
+			for left in left_exits:
+				for right in right_exits:
+					var candidate_distance := float(_squared_distance(int(left), int(right), width))
+					if candidate_distance < best_distance:
+						best_distance = candidate_distance
+						from_index = int(left)
+						to_index = int(right)
+		stamp_id += 1
+		(await _carve_weighted_corridor(from_index, to_index, width, height, floor_cells, forbidden, costs,
+			astar_distance, astar_previous, astar_stamp, stamp_id, astar_heap_indices, astar_heap_priorities, budget))
 		if budget != null and budget.cancelled:
 			return {}
-	var distance := PackedFloat64Array()
-	distance.resize(size)
+	var distance := astar_distance
 	distance.fill(INF)
 	var field_heap_indices: Array[int] = []
 	var field_heap_priorities: Array[float] = []
@@ -383,31 +408,37 @@ static func generate_floor(
 			continue
 		distance[source] = 0.0
 		_heap_push(field_heap_indices, field_heap_priorities, source, 0.0)
+	const SQRT2 := sqrt(2.0)
+	var w_limit := width - 1
+	var h_limit := height - 1
 	while not field_heap_indices.is_empty():
 		if budget != null and budget.should_yield():
 			await budget.next_frame()
 			if budget.cancelled:
 				return {}
-		var current_entry := _heap_pop(field_heap_indices, field_heap_priorities)
-		var current: int = current_entry[0]
-		var current_distance: float = current_entry[1]
+		var current: int = field_heap_indices[0]
+		var current_distance: float = field_heap_priorities[0]
+		_heap_pop_discard(field_heap_indices, field_heap_priorities)
 		if current_distance > distance[current]:
 			continue
 		var current_x := current % width
-		var current_y := floori(float(current) / width)
+		@warning_ignore("integer_division")
+		var current_y := current / width
 		for dy in range(-1, 2):
+			var y := current_y + dy
+			if y <= 0 or y >= h_limit:
+				continue
+			var row_off := y * width
 			for dx in range(-1, 2):
 				if dx == 0 and dy == 0:
 					continue
 				var x := current_x + dx
-				var y := current_y + dy
-				if not _inside_layout(x, y, width, height):
+				if x <= 0 or x >= w_limit:
 					continue
-				var index := y * width + x
+				var index := row_off + x
 				if forbidden[index]:
 					continue
-				var step_cost := sqrt(2.0) if dx != 0 and dy != 0 else 1.0
-				var next_distance := current_distance + step_cost
+				var next_distance := current_distance + (SQRT2 if dx != 0 and dy != 0 else 1.0)
 				if next_distance > 2.8 or next_distance >= distance[index]:
 					continue
 				distance[index] = next_distance
@@ -680,49 +711,92 @@ static func _shuffle_values(values: Array, random: Dictionary) -> void:
 		values[other] = value
 
 
-static func _carve_weighted_corridor(start: int, goal: int, width: int, height: int, floor_cells: PackedByteArray, forbidden: PackedByteArray, costs: PackedFloat32Array, budget: RefCounted = null) -> void:
-	var distance := PackedFloat64Array()
-	distance.resize(width * height)
-	distance.fill(INF)
-	var previous := PackedInt32Array()
-	previous.resize(width * height)
-	previous.fill(-1)
-	var heap_indices: Array[int] = []
-	var heap_priorities: Array[float] = []
+static func _carve_weighted_corridor(
+	start: int,
+	goal: int,
+	width: int,
+	height: int,
+	floor_cells: PackedByteArray,
+	forbidden: PackedByteArray,
+	costs: PackedFloat32Array,
+	distance: PackedFloat64Array,
+	previous: PackedInt32Array,
+	stamp: PackedInt32Array,
+	stamp_id: int,
+	heap_indices: Array[int],
+	heap_priorities: Array[float],
+	budget: RefCounted = null
+) -> void:
+	heap_indices.clear()
+	heap_priorities.clear()
+	stamp[start] = stamp_id
 	distance[start] = 0.0
+	previous[start] = -1
 	_heap_push(heap_indices, heap_priorities, start, 0.0)
-	var goal_point := Vector2i(goal % width, floori(float(goal) / width))
+	var goal_x := goal % width
+	@warning_ignore("integer_division")
+	var goal_y := goal / width
+	var w_limit := width - 1
+	var h_limit := height - 1
 	while not heap_indices.is_empty():
 		if budget != null and budget.should_yield():
 			await budget.next_frame()
 			if budget.cancelled:
 				return
-		var current_entry := _heap_pop(heap_indices, heap_priorities)
-		var current: int = current_entry[0]
-		var current_priority: float = current_entry[1]
+		var current: int = heap_indices[0]
+		var current_priority: float = heap_priorities[0]
+		_heap_pop_discard(heap_indices, heap_priorities)
 		# The heap key is A* priority; compare the stored path cost separately.
 		var current_cost := distance[current]
-		var current_point := Vector2i(current % width, floori(float(current) / width))
-		var current_heuristic := absi(current_point.x - goal_point.x) + absi(current_point.y - goal_point.y)
-		if current_priority > current_cost + float(current_heuristic):
+		var cx := current % width
+		@warning_ignore("integer_division")
+		var cy := current / width
+		if current_priority > current_cost + float(absi(cx - goal_x) + absi(cy - goal_y)):
 			continue
 		if current == goal:
 			break
-		for direction in CARDINAL_DIRECTIONS:
-			var next_point: Vector2i = current_point + direction
-			if not _inside_layout(next_point.x, next_point.y, width, height):
-				continue
-			var next := next_point.y * width + next_point.x
-			if forbidden[next]:
-				continue
-			var next_cost := current_cost + costs[next]
-			if next_cost >= distance[next]:
-				continue
-			distance[next] = next_cost
-			previous[next] = current
-			var heuristic := absi(next_point.x - goal_point.x) + absi(next_point.y - goal_point.y)
-			_heap_push(heap_indices, heap_priorities, next, next_cost + float(heuristic))
-	if is_inf(distance[goal]):
+		# Cardinal directions in exact CARDINAL_DIRECTIONS order: (1,0), (-1,0), (0,1), (0,-1).
+		if cx + 1 < w_limit and cx + 1 > 0 and cy > 0 and cy < h_limit:
+			var nx := cx + 1
+			var next := current + 1
+			if not forbidden[next]:
+				var next_cost := current_cost + costs[next]
+				if stamp[next] != stamp_id or next_cost < distance[next]:
+					stamp[next] = stamp_id
+					distance[next] = next_cost
+					previous[next] = current
+					_heap_push(heap_indices, heap_priorities, next, next_cost + float(absi(nx - goal_x) + absi(cy - goal_y)))
+		if cx - 1 > 0 and cx - 1 < w_limit and cy > 0 and cy < h_limit:
+			var nx := cx - 1
+			var next := current - 1
+			if not forbidden[next]:
+				var next_cost := current_cost + costs[next]
+				if stamp[next] != stamp_id or next_cost < distance[next]:
+					stamp[next] = stamp_id
+					distance[next] = next_cost
+					previous[next] = current
+					_heap_push(heap_indices, heap_priorities, next, next_cost + float(absi(nx - goal_x) + absi(cy - goal_y)))
+		if cy + 1 < h_limit and cy + 1 > 0 and cx > 0 and cx < w_limit:
+			var ny := cy + 1
+			var next := current + width
+			if not forbidden[next]:
+				var next_cost := current_cost + costs[next]
+				if stamp[next] != stamp_id or next_cost < distance[next]:
+					stamp[next] = stamp_id
+					distance[next] = next_cost
+					previous[next] = current
+					_heap_push(heap_indices, heap_priorities, next, next_cost + float(absi(cx - goal_x) + absi(ny - goal_y)))
+		if cy - 1 > 0 and cy - 1 < h_limit and cx > 0 and cx < w_limit:
+			var ny := cy - 1
+			var next := current - width
+			if not forbidden[next]:
+				var next_cost := current_cost + costs[next]
+				if stamp[next] != stamp_id or next_cost < distance[next]:
+					stamp[next] = stamp_id
+					distance[next] = next_cost
+					previous[next] = current
+					_heap_push(heap_indices, heap_priorities, next, next_cost + float(absi(cx - goal_x) + absi(ny - goal_y)))
+	if stamp[goal] != stamp_id:
 		return
 	var cursor := goal
 	while cursor >= 0:
@@ -741,37 +815,38 @@ static func _heap_push(indices: Array[int], priorities: Array[float], cell: int,
 	indices.append(cell)
 	priorities.append(priority)
 	while cursor > 0:
-		var parent := floori(float(cursor - 1) / 2.0)
-		if priorities[parent] < priority or (priorities[parent] == priority and indices[parent] <= cell):
+		var parent := (cursor - 1) >> 1
+		var p_prio := priorities[parent]
+		if p_prio < priority or (p_prio == priority and indices[parent] <= cell):
 			break
 		indices[cursor] = indices[parent]
-		priorities[cursor] = priorities[parent]
+		priorities[cursor] = p_prio
 		cursor = parent
 	indices[cursor] = cell
 	priorities[cursor] = priority
 
 
-static func _heap_pop(indices: Array[int], priorities: Array[float]) -> Array:
-	var first_index: int = indices[0]
-	var first_priority: float = priorities[0]
+static func _heap_pop_discard(indices: Array[int], priorities: Array[float]) -> void:
 	var last_index: int = indices.pop_back()
 	var last_priority: float = priorities.pop_back()
-	if indices.is_empty():
-		return [first_index, first_priority]
+	var count := indices.size()
+	if count == 0:
+		return
 	var cursor := 0
-	while cursor * 2 + 1 < indices.size():
-		var child := cursor * 2 + 1
-		if child + 1 < indices.size() and (priorities[child + 1] < priorities[child] \
+	var child := 1
+	while child < count:
+		if child + 1 < count and (priorities[child + 1] < priorities[child] \
 			or (priorities[child + 1] == priorities[child] and indices[child + 1] < indices[child])):
 			child += 1
-		if priorities[child] > last_priority or (priorities[child] == last_priority and indices[child] >= last_index):
+		var c_prio := priorities[child]
+		if c_prio > last_priority or (c_prio == last_priority and indices[child] >= last_index):
 			break
 		indices[cursor] = indices[child]
-		priorities[cursor] = priorities[child]
+		priorities[cursor] = c_prio
 		cursor = child
+		child = (cursor << 1) + 1
 	indices[cursor] = last_index
 	priorities[cursor] = last_priority
-	return [first_index, first_priority]
 
 
 static func _grid_noise(x: int, y: int, seed_value: int) -> float:

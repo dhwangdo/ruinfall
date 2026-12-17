@@ -35,10 +35,12 @@ static func discovery_targets(run: Dictionary) -> Dictionary:
 			targets[cell] = true
 	var enemies: Array = map.get("enemy_positions", [])
 	var memory: Dictionary = map.get("enemy_memory", {})
-	var defeated: Array = run.get("defeated_enemies", [])
+	var defeated_set := {}
+	for dp in run.get("defeated_enemies", []):
+		defeated_set[dp] = true
 	for index in enemies.size():
 		var cell: Vector2i = enemies[index]
-		if not defeated.has(cell) and not memory.has(str(index)) and not MapRules.has_direct_sight_history(map, cell):
+		if not defeated_set.has(cell) and not memory.has(str(index)) and not MapRules.has_direct_sight_history(map, cell):
 			targets[cell] = true
 	return targets
 
@@ -64,17 +66,22 @@ static func find_enemy_avoiding_route(
 	if not seen.has(target) or not MapRules.is_walkable(map_data, target):
 		return []
 
+	var map_walkable: Dictionary = map_data.get("walkable", {})
+	var room_types: Dictionary = map_data.get("room_types", {})
 	var walkable: Dictionary = {}
 	for seen_position in seen.keys():
-		if MapRules.is_walkable(map_data, seen_position) and map_data.get("room_types", {}).get(seen_position) != "mercury":
+		if map_walkable.has(seen_position) and room_types.get(seen_position) != "mercury":
 			walkable[seen_position] = true
 	walkable[start] = true
 
+	var defeated_set := {}
+	for dp in defeated_enemies:
+		defeated_set[dp] = true
 	var enemy_cells: Dictionary = {}
 	var enemies: Array = map_data.get("enemy_positions", []) if avoid_all_enemies \
-		else _known_travel_enemy_positions(map_data, defeated_enemies)
+		else _known_travel_enemy_positions(map_data, defeated_enemies, defeated_set)
 	for enemy_position in enemies:
-		if walkable.has(enemy_position) and not defeated_enemies.has(enemy_position):
+		if walkable.has(enemy_position) and not defeated_set.has(enemy_position):
 			enemy_cells[enemy_position] = true
 	var gates: Dictionary = map_data.get("gates", {})
 	for raw_gate_pos in gates.keys():
@@ -83,7 +90,7 @@ static func find_enemy_avoiding_route(
 
 	var first_node := {
 		"position": start,
-		"exposure": [0],
+		"exposure": 0,
 		"steps": 0,
 		"turns": 0,
 		"direction": -1,
@@ -99,22 +106,26 @@ static func find_enemy_avoiding_route(
 		var current := _route_heap_pop(heap)
 		var current_position: Vector2i = current["position"]
 		var current_best: Dictionary = best.get(current_position, {})
-		if current_best.is_empty() or int(current_best.get("order", -1)) != int(current["order"]):
+		if current_best.is_empty() or int(current_best["order"]) != int(current["order"]):
 			continue
 		if current_position == target:
 			return _rebuild_route(best, target)
+		var cur_exposure: int = int(current["exposure"])
+		var cur_steps: int = int(current["steps"])
+		var cur_turns: int = int(current["turns"])
+		var cur_dir: int = int(current["direction"])
 		for direction_index in range(DIRECTIONS.size()):
 			var route_neighbor: Vector2i = current_position + DIRECTIONS[direction_index]
 			if not walkable.has(route_neighbor):
 				continue
-			if enemy_cells.has(route_neighbor) and route_neighbor != target:
+			var is_enemy_cell := enemy_cells.has(route_neighbor)
+			if is_enemy_cell and route_neighbor != target:
 				continue
-			var exposure: Array = [int(current["exposure"][0]) + (1 if enemy_cells.has(route_neighbor) else 0)]
 			var next_node := {
 				"position": route_neighbor,
-				"exposure": exposure,
-				"steps": int(current["steps"]) + 1,
-				"turns": int(current["turns"]) + (1 if int(current["direction"]) >= 0 and int(current["direction"]) != direction_index else 0),
+				"exposure": cur_exposure + (1 if is_enemy_cell else 0),
+				"steps": cur_steps + 1,
+				"turns": cur_turns + (1 if cur_dir >= 0 and cur_dir != direction_index else 0),
 				"direction": direction_index,
 				"previous": current_position,
 				"has_previous": true,
@@ -139,8 +150,12 @@ static func find_gate_approach_route(map_data: Dictionary, start: Vector2i, gate
 	return route
 
 
-static func _known_travel_enemy_positions(map_data: Dictionary, defeated_enemies: Array) -> Array[Vector2i]:
+static func _known_travel_enemy_positions(map_data: Dictionary, defeated_enemies: Array, defeated_set: Dictionary = {}) -> Array[Vector2i]:
 	var known: Array[Vector2i] = []
+	var known_set := {}
+	if defeated_set.is_empty() and not defeated_enemies.is_empty():
+		for dp in defeated_enemies:
+			defeated_set[dp] = true
 	var visible_now: Dictionary = map_data.get("visible_now", {})
 	var positions: Array = map_data.get("enemy_positions", [])
 	var enemy_states := MapRules.ensure_enemy_states(map_data, defeated_enemies)
@@ -150,7 +165,8 @@ static func _known_travel_enemy_positions(map_data: Dictionary, defeated_enemies
 		if bool(enemy_states[enemy_index].get("defeated", false)) or not visible_now.has(visible_position):
 			continue
 		visible_enemy_ids[str(enemy_index)] = true
-		if not known.has(visible_position):
+		if not known_set.has(visible_position):
+			known_set[visible_position] = true
 			known.append(visible_position)
 	var memory: Dictionary = map_data.get("enemy_memory", {})
 	for enemy_id in memory.keys():
@@ -161,22 +177,26 @@ static func _known_travel_enemy_positions(map_data: Dictionary, defeated_enemies
 			and bool(enemy_states[memory_enemy_index].get("defeated", false)):
 			continue
 		var memory_position: Vector2i = memory[enemy_id]
-		if defeated_enemies.has(memory_position) or known.has(memory_position):
+		if defeated_set.has(memory_position) or known_set.has(memory_position):
 			continue
+		known_set[memory_position] = true
 		known.append(memory_position)
 	return known
 
 
 static func _route_node_less(left: Dictionary, right: Dictionary) -> bool:
-	var left_exposure: Array = left["exposure"]
-	var right_exposure: Array = right["exposure"]
-	for index in range(left_exposure.size()):
-		if int(left_exposure[index]) != int(right_exposure[index]):
-			return int(left_exposure[index]) < int(right_exposure[index])
-	if int(left["steps"]) != int(right["steps"]):
-		return int(left["steps"]) < int(right["steps"])
-	if int(left["turns"]) != int(right["turns"]):
-		return int(left["turns"]) < int(right["turns"])
+	var le: int = int(left["exposure"])
+	var re: int = int(right["exposure"])
+	if le != re:
+		return le < re
+	var ls: int = int(left["steps"])
+	var rs: int = int(right["steps"])
+	if ls != rs:
+		return ls < rs
+	var lt: int = int(left["turns"])
+	var rt: int = int(right["turns"])
+	if lt != rt:
+		return lt < rt
 	return int(left["order"]) < int(right["order"])
 
 
@@ -184,7 +204,7 @@ static func _route_heap_push(heap: Array[Dictionary], node: Dictionary) -> void:
 	heap.append(node)
 	var index := heap.size() - 1
 	while index > 0:
-		var parent := floori(float(index - 1) / 2.0)
+		var parent := (index - 1) >> 1
 		if not _route_node_less(node, heap[parent]):
 			break
 		heap[index] = heap[parent]
@@ -195,17 +215,19 @@ static func _route_heap_push(heap: Array[Dictionary], node: Dictionary) -> void:
 static func _route_heap_pop(heap: Array[Dictionary]) -> Dictionary:
 	var first: Dictionary = heap[0]
 	var last: Dictionary = heap.pop_back()
-	if heap.is_empty():
+	var count := heap.size()
+	if count == 0:
 		return first
 	var index := 0
-	while index * 2 + 1 < heap.size():
-		var child := index * 2 + 1
-		if child + 1 < heap.size() and _route_node_less(heap[child + 1], heap[child]):
+	var child := 1
+	while child < count:
+		if child + 1 < count and _route_node_less(heap[child + 1], heap[child]):
 			child += 1
 		if not _route_node_less(heap[child], last):
 			break
 		heap[index] = heap[child]
 		index = child
+		child = (index << 1) + 1
 	heap[index] = last
 	return first
 
@@ -214,11 +236,12 @@ static func _rebuild_route(best: Dictionary, target: Vector2i) -> Array[Vector2i
 	var path: Array[Vector2i] = []
 	var cursor := target
 	while true:
-		path.push_front(cursor)
+		path.append(cursor)
 		var node: Dictionary = best[cursor]
 		if not bool(node["has_previous"]):
 			break
 		cursor = node["previous"]
+	path.reverse()
 	return path
 
 
@@ -264,7 +287,7 @@ static func find_safe_path(map_data: Dictionary, start: Vector2i, defeated_enemi
 		target = INVALID_POSITION
 	if target != INVALID_POSITION:
 		var gold_piles := RunEconomy.gold_piles(map_data)
-		if not gold_piles.has(target) and _count_unseen_boundary(map_data, seen, target) == 0:
+		if not gold_piles.has(target) and _count_unseen_boundary(map_data.get("walkable", {}), seen, target) == 0:
 			progress["target"] = INVALID_POSITION
 			progress["route"] = []
 			target = INVALID_POSITION
@@ -286,6 +309,8 @@ static func find_safe_path(map_data: Dictionary, start: Vector2i, defeated_enemi
 			progress["target"] = INVALID_POSITION
 			progress["route"] = []
 
+	var map_walkable: Dictionary = map_data.get("walkable", {})
+	var room_types: Dictionary = map_data.get("room_types", {})
 	var parents: Dictionary = {start: INVALID_POSITION}
 	var distances: Dictionary = {start: 0}
 	var queue: Array[Vector2i] = [start]
@@ -303,7 +328,9 @@ static func find_safe_path(map_data: Dictionary, start: Vector2i, defeated_enemi
 			break
 		if distance > 0:
 			var has_gold := int(gold_piles.get(position, 0)) > 0
-			var gain := 0 if surveyed.has(position) else _count_unseen_boundary(map_data, seen, position)
+			var gain := 0
+			if not surveyed.has(position) and (has_gold or not best_is_gold):
+				gain = _count_unseen_boundary(map_walkable, seen, position)
 			if has_gold or gain > 0:
 				var is_better := best_goal == INVALID_POSITION or (has_gold and not best_is_gold) \
 					or (has_gold == best_is_gold and gain > best_gain)
@@ -315,7 +342,8 @@ static func find_safe_path(map_data: Dictionary, start: Vector2i, defeated_enemi
 				continue
 		for direction in DIRECTIONS:
 			var neighbor: Vector2i = position + direction
-			if parents.has(neighbor) or not _is_known_safe_tile(map_data, neighbor, avoided):
+			if parents.has(neighbor) or not seen.has(neighbor) or not map_walkable.has(neighbor) \
+					or avoided.has(neighbor) or room_types.get(neighbor) == "mercury":
 				continue
 			parents[neighbor] = position
 			distances[neighbor] = distance + 1
@@ -337,7 +365,8 @@ static func find_safe_path(map_data: Dictionary, start: Vector2i, defeated_enemi
 			progress["stop_reason"] = "blocked"
 			return []
 		cursor = parents[cursor]
-		path.push_front(cursor)
+		path.append(cursor)
+	path.reverse()
 	progress["target"] = best_goal
 	progress["route"] = path
 	return _route_steps(path)
@@ -415,29 +444,33 @@ static func _is_known_safe_tile(map_data: Dictionary, position: Vector2i, avoide
 		and not avoided.has(position) and map_data.get("room_types", {}).get(position) != "mercury"
 
 
-static func _count_unseen_boundary(map_data: Dictionary, seen: Dictionary, center: Vector2i) -> int:
+static func _count_unseen_boundary(map_walkable: Dictionary, seen: Dictionary, center: Vector2i) -> int:
 	var visited: Dictionary = {center: true}
-	var unseen: Dictionary = {}
+	var unseen_count := 0
 	var queue: Array[Vector2i] = [center]
 	var queue_index := 0
+	var min_x := maxi(0, center.x - VISION_RADIUS)
+	var max_x := mini(MapRules.WIDTH - 1, center.x + VISION_RADIUS)
+	var min_y := maxi(0, center.y - VISION_RADIUS)
+	var max_y := mini(MapRules.HEIGHT - 1, center.y + VISION_RADIUS)
 	while queue_index < queue.size():
 		var position: Vector2i = queue[queue_index]
 		queue_index += 1
 		for direction in DIRECTIONS:
 			var next: Vector2i = position + direction
-			if next.x < 0 or next.x >= MapRules.WIDTH or next.y < 0 or next.y >= MapRules.HEIGHT \
-				or maxi(absi(next.x - center.x), absi(next.y - center.y)) > VISION_RADIUS or visited.has(next):
+			if next.x < min_x or next.x > max_x or next.y < min_y or next.y > max_y or visited.has(next):
 				continue
 			visited[next] = true
 			if not seen.has(next):
-				unseen[next] = true
-			elif MapRules.is_walkable(map_data, next):
+				unseen_count += 1
+			elif map_walkable.has(next):
 				queue.append(next)
-	return unseen.size()
+	return unseen_count
 
 
 static func _has_blocked_frontier(map_data: Dictionary, start: Vector2i, safe_reachable: Dictionary) -> bool:
 	var seen: Dictionary = map_data.get("seen", {})
+	var map_walkable: Dictionary = map_data.get("walkable", {})
 	var gold_piles := RunEconomy.gold_piles(map_data)
 	var visited: Dictionary = {start: true}
 	var queue: Array[Vector2i] = [start]
@@ -446,11 +479,11 @@ static func _has_blocked_frontier(map_data: Dictionary, start: Vector2i, safe_re
 		var position: Vector2i = queue[queue_index]
 		queue_index += 1
 		if not safe_reachable.has(position) and (int(gold_piles.get(position, 0)) > 0 \
-			or _count_unseen_boundary(map_data, seen, position) > 0):
+			or _count_unseen_boundary(map_walkable, seen, position) > 0):
 			return true
 		for direction in DIRECTIONS:
 			var next: Vector2i = position + direction
-			if visited.has(next) or not seen.has(next) or not MapRules.is_walkable(map_data, next):
+			if visited.has(next) or not seen.has(next) or not map_walkable.has(next):
 				continue
 			visited[next] = true
 			queue.append(next)

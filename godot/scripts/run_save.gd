@@ -328,6 +328,8 @@ static func _update_saved_cards(saved: Dictionary) -> void:
 					card["cost"] = 0
 				"dice_wheel":
 					card["value"] = 3
+				"librarians_privilege":
+					card["value"] = 2
 				"law_research":
 					card["rarity"] = "special"
 					card["cost"] = 1

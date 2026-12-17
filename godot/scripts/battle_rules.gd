@@ -126,6 +126,7 @@ static func start_battle(deck: Array, player_hp: int, encounter: Dictionary = {}
 		"active_rule_cards": [],
 		"pending_draws": 0,
 		"pending_pile_draw_count": 0,
+		"pending_entire_file_draws": 0,
 		"pending_foresight_draws": 0,
 		"pending_battery_energy": 0,
 		"pending_extra_turns": 0,
@@ -140,12 +141,14 @@ static func start_battle(deck: Array, player_hp: int, encounter: Dictionary = {}
 		"toxic_slime_added": false,
 		"pending_summoners": [],
 		"repeat_next_attack": false,
+		"repeat_next_attack_count": 0,
 		"double_next_attack_damage": false,
 		"next_card_echo_triggers": 0,
 		"dice": [],
 		"pending_play_card_id": -1,
 		"pending_discard_count": 0,
 		"pending_pile_operation": "",
+		"pending_pile_operation_count": 0,
 		"status": "playing",
 		"message": "각 파일의 맨 위 카드를 손패로 가져왔습니다.",
 	}
@@ -321,6 +324,32 @@ static func _ensure_living_target(state: Dictionary) -> void:
 			return
 
 
+static func _retarget_random_living_enemy(state: Dictionary) -> void:
+	var enemies: Array = state.get("enemies", [])
+	var current := int(state.get("target_enemy_index", 0))
+	if current >= 0 and current < enemies.size() and int(enemies[current].get("hp", 0)) > 0:
+		_load_enemy_aliases(state, current)
+		return
+	var living: Array[int] = []
+	for index in range(enemies.size()):
+		if int(enemies[index].get("hp", 0)) > 0:
+			living.append(index)
+	if living.is_empty():
+		return
+	var random := RandomNumberGenerator.new()
+	random.seed = int(state.get("battle_seed", 0)) + int(state.get("turn", 1)) * 104729 + 31337
+	if state.has("retarget_random_state"):
+		random.state = int(state["retarget_random_state"])
+	var chosen := living[random.randi_range(0, living.size() - 1)]
+	state["retarget_random_state"] = random.state
+	state["target_enemy_index"] = chosen
+	_load_enemy_aliases(state, chosen)
+
+
+static func rapid_fire_stacks(state: Dictionary) -> int:
+	return maxi(int(state.get("repeat_next_attack_count", 0)), 1 if bool(state.get("repeat_next_attack", false)) else 0)
+
+
 static func _restore_enemy_target(state: Dictionary, preferred_index: int) -> void:
 	var enemies: Array = state.get("enemies", [])
 	if preferred_index >= 0 and preferred_index < enemies.size() and int(enemies[preferred_index].get("hp", 0)) > 0:
@@ -407,10 +436,6 @@ static func _discard_hand_card_for_pending_play_once(state: Dictionary, discarde
 		return next
 	if remaining_discards > 0:
 		return next
-	var pending_card_index := _hand_card_index(next["hand"], pending_id)
-	if pending_card_index >= 0:
-		var pending_card: Dictionary = next["hand"][pending_card_index]
-		next["energy"] = int(next.get("energy", 0)) + int(pending_card.get("discard_energy_gain", 0))
 	next["pending_play_card_id"] = -1
 	return _resolve_card_play(next, pending_id, play_view)
 
@@ -467,7 +492,22 @@ static func resolve_pile_operation(state: Dictionary, file_index: int) -> Dictio
 	_reveal_file_top(files[file_index])
 	next["pending_draws"] = mini(int(next.get("pending_draws", 0)), _available_draw_card_count(next))
 	next["pending_pile_draw_count"] = mini(int(next.get("pending_pile_draw_count", 0)), _available_draw_card_count(next))
+	var remaining_ops := maxi(0, int(next.get("pending_pile_operation_count", 1)) - 1)
+	var has_pile_cards := false
+	for pile in files:
+		if not pile.is_empty():
+			has_pile_cards = true
+			break
+	if remaining_ops > 0 and has_pile_cards:
+		next["pending_pile_operation_count"] = remaining_ops
+		next["message"] = "%d번 파일의 맨 위 카드를 %s했습니다. (남은 %d회)" % [
+			file_index + 1,
+			"버렸습니다" if operation == "discardTop" else "맨 밑으로 옮겼습니다",
+			remaining_ops,
+		]
+		return _auto_resolve_forced_pile_discard(next)
 	next["pending_pile_operation"] = ""
+	next["pending_pile_operation_count"] = 0
 	next["message"] = "%d번 파일의 맨 위 카드를 %s했습니다." % [
 		file_index + 1,
 		"버렸습니다" if operation == "discardTop" else "맨 밑으로 옮겼습니다",
@@ -509,14 +549,23 @@ static func draw_from_file(state: Dictionary, file_index: int) -> Dictionary:
 	files[file_index] = pile
 	next["piles"] = files
 	if fixed_file_draw:
-		next["pending_pile_draw_count"] = 0
+		var remaining_entire := maxi(0, int(next.get("pending_entire_file_draws", 0)) - 1)
+		if remaining_entire > 0 and _available_draw_card_count(next) > 0:
+			next["pending_entire_file_draws"] = remaining_entire
+			next["pending_pile_draw_count"] = SolitaireRules.MAX_FILE_HEIGHT
+		else:
+			next["pending_entire_file_draws"] = 0
+			next["pending_pile_draw_count"] = 0
 	else:
 		next["pending_draws"] = maxi(0, int(next.get("pending_draws", 0)) - 1)
 	next["pending_draws"] = mini(int(next.get("pending_draws", 0)), _available_draw_card_count(next))
 	if drawn_count == 0:
 		next["pending_draws"] = 0
 		next["pending_pile_draw_count"] = 0
+		next["pending_entire_file_draws"] = 0
 		next["message"] = "드로우할 카드가 없습니다."
+	elif int(next.get("pending_entire_file_draws", 0)) > 0:
+		next["message"] = "모두 뽑을 다음 파일을 선택하세요. (남은 %d회)" % int(next["pending_entire_file_draws"])
 	elif int(next.get("pending_pile_draw_count", 0)) > 0:
 		next["message"] = "선택한 파일에서 카드 %d장을 더 뽑으세요." % int(next["pending_pile_draw_count"])
 	elif int(next.get("pending_draws", 0)) > 0:
@@ -1320,7 +1369,6 @@ static func _resolve_card_play(state: Dictionary, card_id: int, play_view: Varia
 		return prep["state"]
 	var card_index: int = int(prep["card_index"])
 	var card: Dictionary = prep["card"]
-	var hand_before_play: Array = prep["hand_before_play"]
 	var cost: int = int(prep["cost"])
 	var effect: String = str(prep["effect"])
 	var was_confused := int(next.get("player_confusion", 0)) > 0
@@ -1334,27 +1382,46 @@ static func _resolve_card_play(state: Dictionary, card_id: int, play_view: Varia
 		next["giant_used"] = true
 		next["energy"] = int(next["energy"]) + 2
 	next["cards_played_this_turn"] = int(next.get("cards_played_this_turn", 0)) + 1
-	# Cleansing on Brave Strike must occur before damage is calculated.
-	StatusRules.cleanse(next, card.get("remove_player_debuffs", {}))
-	var echo_runs := maxi(1, int(next.get("next_card_echo_triggers", 0)))
+	var is_attack := _is_attack_card(card)
+	var extra_runs := maxi(0, int(next.get("next_card_echo_triggers", 0)) - 1)
 	next["next_card_echo_triggers"] = 0
-	if effect == "meteor":
-		next["stars"] = int(next.get("stars", 0)) + int(card.get("meteor_star_gain", 0))
-	var hit_count := _compute_card_hit_count(next, card, effect)
+	if is_attack:
+		var rapid_stacks := rapid_fire_stacks(next)
+		if rapid_stacks > 0:
+			extra_runs += rapid_stacks
+			next["repeat_next_attack_count"] = 0
+			next["repeat_next_attack"] = false
+		for rule_card in next.get("active_rule_cards", []):
+			if str(rule_card.get("effect", "")) == "leo":
+				extra_runs += 1
+	var total_runs := 1 + extra_runs
+	# Remove the played card from hand before resolving casts so each run sees the post-play hand.
+	var remove_index := _hand_card_index(next["hand"], int(card.get("id", -1)))
+	if remove_index < 0:
+		remove_index = card_index
+	if remove_index >= 0 and remove_index < next["hand"].size():
+		next["hand"].remove_at(remove_index)
+	sync_hand_stats(next)
 	var thorn_damage_total := 0
-	var completed_runs := 0
-	for echo_index in range(echo_runs):
-		if echo_index > 0 and (_all_enemies_defeated(next) or int(next.get("player_hp", 0)) <= 0):
+	for run_index in range(total_runs):
+		if run_index > 0 and (_all_enemies_defeated(next) or int(next.get("player_hp", 0)) <= 0):
 			break
-		if echo_index > 0:
-			StatusRules.cleanse(next, card.get("remove_player_debuffs", {}))
-			_ensure_living_target(next)
+		if run_index > 0:
+			_retarget_random_living_enemy(next)
+		# Cleansing on Brave Strike must occur before damage is calculated.
+		StatusRules.cleanse(next, card.get("remove_player_debuffs", {}))
+		if effect == "meteor":
+			next["stars"] = int(next.get("stars", 0)) + int(card.get("meteor_star_gain", 0))
+		var hit_count := _compute_card_hit_count(next, card, effect)
 		var enemy_hp_before_attack := int(next["enemy_hp"])
 		var attack_totals := _resolve_card_attack_phase(next, card, effect, hit_count, play_view)
 		var total_damage: int = int(attack_totals["total_damage"])
-		thorn_damage_total += int(attack_totals["thorn_damage_total"])
+		var run_thorns: int = int(attack_totals["thorn_damage_total"])
+		thorn_damage_total += run_thorns
+		if effect == "radiance":
+			next["radiance_played_this_turn"] = int(next.get("radiance_played_this_turn", 0)) + 1
 		_apply_card_defense_and_resistance(next, card, effect, total_damage, enemy_hp_before_attack)
-		_apply_card_play_effect(next, card, card_id, effect, hand_before_play)
+		_apply_card_play_effect(next, card, card_id, effect)
 		if effect == "breakthrough_finish" and enemy_hp_before_attack > 0 and int(next["enemy_hp"]) <= 0:
 			next["energy"] = int(next["energy"]) + 3
 			next["message"] += " · 에너지 3 획득"
@@ -1362,11 +1429,25 @@ static func _resolve_card_play(state: Dictionary, card_id: int, play_view: Varia
 				next["pending_draws"] = mini(int(next.get("pending_draws", 0)) + 2, _available_draw_card_count(next))
 		for kind in card.get("self_debuffs", {}):
 			StatusRules.apply_player_debuff(next, str(kind), int(card["self_debuffs"][kind]))
-		completed_runs += 1
+		if run_thorns > 0:
+			if int(next.get("player_invulnerability_turns", 0)) > 0:
+				next["message"] += " · 가시 피해 무적"
+			else:
+				var thorn_blocked := mini(run_thorns, int(next.get("player_block", 0)))
+				next["player_block"] = int(next.get("player_block", 0)) - thorn_blocked
+				var thorn_taken := run_thorns - thorn_blocked
+				next["player_hp"] = maxi(0, int(next.get("player_hp", 0)) - thorn_taken)
+				next["message"] += " · 가시 피해 %d (방어 %d)" % [thorn_taken, thorn_blocked]
+		_save_enemy_aliases(next)
+		_resolve_enemy_death_effects(next, play_view)
+		if not _all_enemies_defeated(next) and int(next.get("player_hp", 0)) > 0:
+			_apply_per_run_draws_and_pile_ops(next, card, effect)
+		if _all_enemies_defeated(next) or int(next.get("player_hp", 0)) <= 0:
+			break
 	if giant_triggered:
 		next["message"] += " · 거인: 에너지 2 반환"
 	_apply_play_stickers(next, card)
-	var parachute_pending := _finalize_card_destination_and_draws(next, card, card_index, effect, hit_count, maxi(1, completed_runs))
+	var parachute_pending := _finalize_card_destination_and_draws(next, card, effect)
 	return _resolve_post_play_outcomes(next, card, card_id, effect, thorn_damage_total, parachute_pending, was_confused, play_view)
 
 
@@ -1489,12 +1570,6 @@ static func _compute_card_hit_count(next: Dictionary, card: Dictionary, effect: 
 	elif effect == "obsidian_dagger":
 		var completed_forges: Array = card.get("forge_costs_completed", [])
 		hit_count = 1 + completed_forges.size()
-	if _is_attack_card(card):
-		for rule_card in next.get("active_rule_cards", []):
-			if str(rule_card.get("effect", "")) == "leo":
-				hit_count *= 2
-		if next.get("repeat_next_attack", false):
-			hit_count *= 2
 	return hit_count
 
 
@@ -1554,7 +1629,7 @@ static func _resolve_card_attack_phase(next: Dictionary, card: Dictionary, effec
 	elif effect == "dice_gamble_strike":
 		var gamble_res := DiceRules.consume_qualifying(next, 8)
 		if bool(gamble_res.get("consumed", false)):
-			base_damage += 15
+			base_damage += 10
 			dice_bonus_consumed = true
 	var randomized_targeting := effect == "meteor" or effect == "hydra"
 	var target_indexes: Array[int] = [selected_enemy_index]
@@ -1571,6 +1646,8 @@ static func _resolve_card_attack_phase(next: Dictionary, card: Dictionary, effec
 	if randomized_targeting:
 		var attack_random := RandomNumberGenerator.new()
 		attack_random.seed = int(next.get("battle_seed", 0)) + int(next.get("turn", 1)) * 104729 + int(card.get("id", 0)) * 7919
+		if next.has("attack_random_state"):
+			attack_random.state = int(next["attack_random_state"])
 		for _hit_index in range(hit_count):
 			var living_targets: Array[int] = []
 			for candidate_index in range(next.get("enemies", []).size()):
@@ -1582,6 +1659,7 @@ static func _resolve_card_attack_phase(next: Dictionary, card: Dictionary, effec
 			var hit_result := _execute_single_attack_hit(next, target_index, base_damage, play_view)
 			total_damage += int(hit_result.get("damage", 0))
 			thorn_damage_total += int(hit_result.get("thorns", 0))
+		next["attack_random_state"] = attack_random.state
 	else:
 		for target_index in target_indexes:
 			_load_enemy_aliases(next, target_index)
@@ -1679,12 +1757,16 @@ static func _apply_card_defense_and_resistance(next: Dictionary, card: Dictionar
 	next["pending_magic_resistance_loss"] = int(next.get("pending_magic_resistance_loss", 0)) + temporary_resistance
 
 
-static func _apply_card_play_effect(next: Dictionary, card: Dictionary, card_id: int, effect: String, hand_before_play: Array) -> void:
+static func _apply_card_play_effect(next: Dictionary, card: Dictionary, card_id: int, effect: String) -> void:
 	var temporary_strength := int(card.get("temporary_strength", 0))
 	if temporary_strength > 0:
 		next["strength"] = int(next.get("strength", 0)) + temporary_strength
 		next["pending_strength_loss"] = int(next.get("pending_strength_loss", 0)) + temporary_strength
 		next["message"] += " · 이번 턴 힘 %d 획득" % temporary_strength
+	var discard_energy_gain := int(card.get("discard_energy_gain", 0))
+	if discard_energy_gain > 0:
+		next["energy"] = int(next.get("energy", 0)) + discard_energy_gain
+		next["message"] += " · 에너지 +%d" % discard_energy_gain
 	match effect:
 		"last_hourglass":
 			next["pending_extra_turns"] = int(next.get("pending_extra_turns", 0)) + 1
@@ -1724,13 +1806,15 @@ static func _apply_card_play_effect(next: Dictionary, card: Dictionary, card_id:
 			_load_enemy_aliases(next)
 			next["message"] += " · 모든 적에게 약화 %d 부여" % weakness
 		"shatter":
-			next["enemy_vulnerable"] = int(next.get("enemy_vulnerable", 0)) + 1
-			_save_enemy_aliases(next)
-			next["message"] += " · 취약 1 부여"
+			if int(next.get("enemy_hp", 0)) > 0:
+				next["enemy_vulnerable"] = int(next.get("enemy_vulnerable", 0)) + 1
+				_save_enemy_aliases(next)
+				next["message"] += " · 취약 1 부여"
 		"knee_strike", "scale_armor":
-			next["enemy_weak"] = int(next.get("enemy_weak", 0)) + 2
-			_save_enemy_aliases(next)
-			next["message"] += " · 약화 2 부여"
+			if int(next.get("enemy_hp", 0)) > 0:
+				next["enemy_weak"] = int(next.get("enemy_weak", 0)) + 2
+				_save_enemy_aliases(next)
+				next["message"] += " · 약화 2 부여"
 		"odin_spear", "solar_fragment":
 			var stacks := int(card["value"])
 			_save_enemy_aliases(next)
@@ -1741,10 +1825,11 @@ static func _apply_card_play_effect(next: Dictionary, card: Dictionary, card_id:
 			_load_enemy_aliases(next)
 			next["message"] += " · 모든 적에게 약화·취약 %d 부여" % stacks
 		"demolish":
-			next["enemy_vulnerable"] = int(next.get("enemy_vulnerable", 0)) + 2
-			next["enemy_weak"] = int(next.get("enemy_weak", 0)) + 2
-			_save_enemy_aliases(next)
-			next["message"] += " · 취약·약화 2 부여"
+			if int(next.get("enemy_hp", 0)) > 0:
+				next["enemy_vulnerable"] = int(next.get("enemy_vulnerable", 0)) + 2
+				next["enemy_weak"] = int(next.get("enemy_weak", 0)) + 2
+				_save_enemy_aliases(next)
+				next["message"] += " · 취약·약화 2 부여"
 		"adrenaline":
 			next["player_hp"] = maxi(0, int(next.get("player_hp", 0)) - 3)
 			next["energy"] = int(next.get("energy", 0)) + int(card.get("value", 2))
@@ -1865,9 +1950,10 @@ static func _apply_card_play_effect(next: Dictionary, card: Dictionary, card_id:
 			next["pending_strength_loss"] = int(next.get("pending_strength_loss", 0)) + temporary_gain
 			next["message"] += " · 힘 %d 획득 · 턴 종료 시 힘 %d 감소" % [1 + temporary_gain, temporary_gain]
 		"supernova":
-			next["stars"] = int(next.get("stars", 0)) - 3
-			next["energy"] = int(next.get("energy", 0)) + 3
-			next["message"] += " · ★ 3 소모 · 에너지 3 획득"
+			if int(next.get("stars", 0)) >= 3:
+				next["stars"] = int(next.get("stars", 0)) - 3
+				next["energy"] = int(next.get("energy", 0)) + 3
+				next["message"] += " · ★ 3 소모 · 에너지 3 획득"
 		"wish":
 			var wish_random := RandomNumberGenerator.new()
 			wish_random.seed = int(next.get("battle_seed", 0))
@@ -1881,11 +1967,14 @@ static func _apply_card_play_effect(next: Dictionary, card: Dictionary, card_id:
 			next["wish_random_state"] = wish_random.state
 			next["message"] += " · 무작위 희귀 카드 %d장 생성" % int(card.get("value", 3))
 		"rapid_fire":
+			var stacks := rapid_fire_stacks(next) + 1
+			next["repeat_next_attack_count"] = stacks
 			next["repeat_next_attack"] = true
-			next["message"] += " · 다음 공격 2회 발동"
+			next["message"] += " · 다음 공격 %d회 발동" % (1 + stacks)
 		"parallel_mirror":
 			var copied_count := 0
-			for held_card in hand_before_play:
+			var current_hand: Array = next.get("hand", []).duplicate()
+			for held_card in current_hand:
 				if int(held_card.get("id", -1)) != card_id and str(held_card.get("effect", "")) == "radiance":
 					var copy: Dictionary = held_card.duplicate(true)
 					copy["id"] = int(next["next_generated_card_id"])
@@ -1928,12 +2017,13 @@ static func _apply_card_play_effect(next: Dictionary, card: Dictionary, card_id:
 				DiceRules.gain_dice(next, 1)
 				next["message"] += " · 주사위(%d) 소모 · 주사위 1개 획득" % int(counter_res.get("effective", 0))
 		"dice_lucky_punch":
-			var punch_res := DiceRules.consume_qualifying(next, 12)
-			if bool(punch_res.get("consumed", false)):
-				next["enemy_weak"] = int(next.get("enemy_weak", 0)) + 1
-				next["enemy_vulnerable"] = int(next.get("enemy_vulnerable", 0)) + 1
-				_save_enemy_aliases(next)
-				next["message"] += " · 주사위(%d) 소모 · 약화·취약 1 부여" % int(punch_res.get("effective", 0))
+			if int(next.get("enemy_hp", 0)) > 0:
+				var punch_res := DiceRules.consume_qualifying(next, 12)
+				if bool(punch_res.get("consumed", false)):
+					next["enemy_weak"] = int(next.get("enemy_weak", 0)) + 1
+					next["enemy_vulnerable"] = int(next.get("enemy_vulnerable", 0)) + 1
+					_save_enemy_aliases(next)
+					next["message"] += " · 주사위(%d) 소모 · 약화·취약 1 부여" % int(punch_res.get("effective", 0))
 		"dice_palm_reading":
 			var palm_res := DiceRules.consume_card_die(next, effect)
 			if bool(palm_res.get("consumed", false)):
@@ -2025,8 +2115,10 @@ static func _apply_card_play_effect(next: Dictionary, card: Dictionary, card_id:
 		"dice_echo":
 			var echo_res := DiceRules.consume_card_die(next, effect)
 			if bool(echo_res.get("consumed", false)):
-				next["next_card_echo_triggers"] = 3
-				next["message"] += " · 주사위(%d) 소모 · 다음 카드 3회 발동" % int(echo_res.get("effective", 0))
+				var prev_triggers := int(next.get("next_card_echo_triggers", 0))
+				next["next_card_echo_triggers"] = (prev_triggers + 2) if prev_triggers > 1 else 3
+				next["message"] += " · 주사위(%d) 소모 · 다음 카드 %d회 발동" % [
+					int(echo_res.get("effective", 0)), int(next["next_card_echo_triggers"])]
 
 
 static func _bring_random_rules(state: Dictionary, count: int) -> int:
@@ -2054,18 +2146,39 @@ static func _bring_random_rules(state: Dictionary, count: int) -> int:
 	return brought
 
 
-static func _finalize_card_destination_and_draws(next: Dictionary, card: Dictionary, card_index: int, effect: String, hit_count: int, echo_runs: int = 1) -> bool:
-	var remove_index := _hand_card_index(next["hand"], int(card.get("id", -1)))
-	if remove_index < 0:
-		remove_index = card_index
-	if remove_index >= 0 and remove_index < next["hand"].size():
-		next["hand"].remove_at(remove_index)
-	sync_hand_stats(next)
-	if effect == "radiance":
-		next["radiance_played_this_turn"] = int(next.get("radiance_played_this_turn", 0)) + echo_runs
+static func _apply_per_run_draws_and_pile_ops(next: Dictionary, card: Dictionary, effect: String) -> void:
+	var available_draws := _available_draw_card_count(next)
+	var draw_count := int(card.get("draw", 0))
+	if bool(card.get("forged", card.get("upgraded", false))):
+		draw_count = int(card.get("upgraded_draw", draw_count))
+	if effect == "draw_each_file" or (effect == "file_draw" and bool(card.get("forged", card.get("upgraded", false)))):
+		_draw_from_each_file(next)
+	elif effect == "file_draw":
+		next["pending_pile_draw_count"] = mini(int(next.get("pending_pile_draw_count", 0)) + int(card.get("draw", 0)), available_draws)
+	elif effect == "draw_entire_file" and available_draws > 0:
+		next["pending_entire_file_draws"] = int(next.get("pending_entire_file_draws", 0)) + 1
+		next["pending_pile_draw_count"] = SolitaireRules.MAX_FILE_HEIGHT
+	elif draw_count > 0 and effect != "foresight" and effect != "saeongjima":
+		if bool(card.get("draw_randomly", false)):
+			if available_draws > 0:
+				var drawn := _draw_random_cards(next, draw_count)
+				next["message"] += " · 카드를 무작위로 %d장 뽑음" % drawn
+		else:
+			next["pending_draws"] = mini(int(next.get("pending_draws", 0)) + draw_count, available_draws)
+	if bool(card.get("discard_pile_top", false)) or effect == "boomerang":
+		var has_cards := false
+		for pile in next["piles"]:
+			if not pile.is_empty():
+				has_cards = true
+				break
+		if has_cards:
+			var discard_top := bool(card.get("discard_pile_top", false))
+			next["pending_pile_operation"] = "discardTop" if discard_top else "moveTopToBottom"
+			next["pending_pile_operation_count"] = int(next.get("pending_pile_operation_count", 0)) + 1
+
+
+static func _finalize_card_destination_and_draws(next: Dictionary, card: Dictionary, effect: String) -> bool:
 	var parachute_pending := false
-	if bool(next.get("repeat_next_attack", false)) and _is_attack_card(card):
-		next["repeat_next_attack"] = false
 	if bool(next.get("double_next_attack_damage", false)) and _is_attack_card(card):
 		next["double_next_attack_damage"] = false
 	next["pending_play_card_id"] = -1
@@ -2090,55 +2203,28 @@ static func _finalize_card_destination_and_draws(next: Dictionary, card: Diction
 	else:
 		next["discard"].append(card)
 	var available_draws := _available_draw_card_count(next)
-	var draw_count := int(card.get("draw", 0))
-	if bool(card.get("forged", card.get("upgraded", false))):
-		draw_count = int(card.get("upgraded_draw", draw_count))
-	if effect == "draw_each_file" or (effect == "file_draw" and bool(card.get("forged", card.get("upgraded", false)))):
-		for _e in range(echo_runs):
-			_draw_from_each_file(next)
-	elif effect == "file_draw":
-		next["pending_pile_draw_count"] = mini(int(card.get("draw", 0)) * echo_runs, available_draws) if not _all_enemies_defeated(next) else 0
-	elif effect == "draw_entire_file" and available_draws > 0 and not _all_enemies_defeated(next):
-		next["pending_pile_draw_count"] = SolitaireRules.MAX_FILE_HEIGHT
-	elif draw_count > 0 and effect != "foresight" and effect != "saeongjima" and not _all_enemies_defeated(next):
-		var draw_multiplier := hit_count if _is_attack_card(card) else 1
-		var draws := draw_count * draw_multiplier * echo_runs
-		if bool(card.get("draw_randomly", false)):
-			if available_draws > 0:
-				var drawn := _draw_random_cards(next, draws)
-				next["message"] += " · 카드를 무작위로 %d장 뽑음" % drawn
-		else:
-			next["pending_draws"] = mini(int(next.get("pending_draws", 0)) + draws, available_draws)
+	if _all_enemies_defeated(next) or int(next.get("player_hp", 0)) <= 0:
+		next["pending_draws"] = 0
+		next["pending_pile_draw_count"] = 0
+		next["pending_entire_file_draws"] = 0
+		next["pending_pile_operation"] = ""
+		next["pending_pile_operation_count"] = 0
+		return parachute_pending
+	next["pending_draws"] = mini(int(next.get("pending_draws", 0)), available_draws)
 	if int(next.get("pending_pile_draw_count", 0)) > 0:
 		next["message"] += " · 카드를 뽑을 파일을 선택하세요."
 	elif int(next.get("pending_draws", 0)) > 0:
 		next["message"] += " · 드로우할 파일을 선택하세요."
 	elif int(card.get("draw", 0)) > 0 and effect not in ["foresight", "saeongjima", "draw_each_file", "file_draw"] \
-		and not _all_enemies_defeated(next) and available_draws == 0:
+		and available_draws == 0:
 		next["message"] += " · 드로우할 카드가 없습니다."
-	if not _all_enemies_defeated(next) and (bool(card.get("discard_pile_top", false)) or effect == "boomerang"):
-		var has_cards := false
-		for pile in next["piles"]:
-			if not pile.is_empty():
-				has_cards = true
-				break
-		if has_cards:
-			var discard_top := bool(card.get("discard_pile_top", false))
-			next["pending_pile_operation"] = "discardTop" if discard_top else "moveTopToBottom"
-			next["message"] += " · 맨 위 카드를 %s 파일을 선택하세요." % ("버릴" if discard_top else "맨 밑으로 옮길")
+	if str(next.get("pending_pile_operation", "")) != "":
+		var discard_top := str(next.get("pending_pile_operation", "")) == "discardTop"
+		next["message"] += " · 맨 위 카드를 %s 파일을 선택하세요." % ("버릴" if discard_top else "맨 밑으로 옮길")
 	return parachute_pending
 
 
 static func _resolve_post_play_outcomes(next: Dictionary, card: Dictionary, card_id: int, effect: String, thorn_damage_total: int, parachute_pending: bool, was_confused: bool, play_view: Variant) -> Dictionary:
-	if thorn_damage_total > 0:
-		if int(next.get("player_invulnerability_turns", 0)) > 0:
-			next["message"] += " · 가시 피해 무적"
-		else:
-			var thorn_blocked := mini(thorn_damage_total, int(next.get("player_block", 0)))
-			next["player_block"] = int(next.get("player_block", 0)) - thorn_blocked
-			var thorn_taken := thorn_damage_total - thorn_blocked
-			next["player_hp"] = maxi(0, int(next.get("player_hp", 0)) - thorn_taken)
-			next["message"] += " · 가시 피해 %d (방어 %d)" % [thorn_taken, thorn_blocked]
 	_save_enemy_aliases(next)
 	_resolve_enemy_death_effects(next, play_view)
 	if parachute_pending:
@@ -2221,6 +2307,7 @@ static func _auto_resolve_forced_pile_discard(state: Dictionary) -> Dictionary:
 		return resolve_pile_operation(state, eligible_file_index)
 	var next := state.duplicate(true)
 	next["pending_pile_operation"] = ""
+	next["pending_pile_operation_count"] = 0
 	next["pending_sweep"] = false
 	next["message"] = "버릴 파일 맨 위 카드가 없습니다."
 	return _finish_card_effects(next)
@@ -2605,7 +2692,7 @@ static func _apply_turn_start_effects(state: Dictionary) -> void:
 			turn_start_stars += star_spring_stars
 			star_spring_bonus += star_spring_stars
 		elif rule_effect == "librarians_privilege":
-			turn_start_librarian_draws += int(rule_card.get("value", 1))
+			turn_start_librarian_draws += int(rule_card.get("value", 2))
 		elif rule_effect == "optics_research":
 			turn_start_radiance += int(rule_card.get("value", 1))
 		elif rule_effect == "evolution_theory":
@@ -3095,14 +3182,14 @@ static func effective_card_cost(state: Dictionary, card: Dictionary) -> int:
 		cost = maxi(0, cost - int(card["battle_cost_discount"]))
 	var effect := str(card.get("effect", ""))
 	if effect == "odin_spear":
-		cost = maxi(0, cost - int(state.get("forge_count", 0)))
+		cost -= int(state.get("forge_count", 0))
 	elif effect == "landslide":
 		cost = maxi(0, cost - int(state.get("discard_count", 0)))
 	if bool(card.get("rule", false)):
 		for rule_card in state.get("active_rule_cards", []):
 			if str(rule_card.get("effect", "")) == "law_research":
-				cost = maxi(0, cost - int(rule_card.get("value", 1)))
-	return maxi(0, cost)
+				cost -= int(rule_card.get("value", 1))
+	return cost
 
 
 static func sort_hand(state: Dictionary, hand: Array) -> Array[Dictionary]:

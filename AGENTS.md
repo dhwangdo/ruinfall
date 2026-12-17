@@ -25,7 +25,7 @@
 ## 실행 및 배포
 
 - Godot 프로젝트 경로: `godot/`
-- 실행: 저장소 루트의 `godot/Run RUINFALL.cmd` 또는 Godot 4.7.2 편집기에서 `godot/project.godot` 열기
+- 실행: 저장소 루트에서 `godot/Run RUINFALL.cmd` 실행 또는 Godot 4.7.2 편집기에서 `godot/project.godot` 열기
 - Windows 내보내기: `godot/Export Windows.cmd`
 - 공개 주소: https://dhwangdo.github.io/ruinfall/
 - `main` push는 `.github/workflows/deploy-pages.yml`을 실행한다. 웹판은 GitHub Pages에 배포하고 Android APK와 Windows EXE는 GitHub Releases에 올린다. [Godot 실행·내보내기 안내](godot/README.md)

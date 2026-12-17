@@ -98,13 +98,13 @@ func _initialize() -> void:
 	# 7. Lowest qualifying consumption preserves higher dice
 	s = make_state()
 	s["dice"] = [6, 9, 19]
-	s = play_effect(s, "dice_gamble_strike") # 승부수: 8+ -> 25 dmg
-	assert(s["enemies"][0]["hp"] == 475, "Expected 25 damage on gamble strike")
+	s = play_effect(s, "dice_gamble_strike") # 승부수: 8+ -> 20 dmg
+	assert(s["enemies"][0]["hp"] == 480, "Expected 20 damage on gamble strike")
 	assert(s["dice"] == [6, 19], "Must consume 9 and preserve 19")
 	# Without qualifying die -> still playable for base 10 damage
 	s["dice"] = [5, 7]
 	s = play_effect(s, "dice_gamble_strike")
-	assert(s["enemies"][0]["hp"] == 465 and s["dice"] == [5, 7])
+	assert(s["enemies"][0]["hp"] == 470 and s["dice"] == [5, 7])
 
 	# 8. 던지기, 보물 주머니, 황동 주사위, 운 시험, 삼중투척, 대담한 일격, 과감한 투척
 	s = make_state()

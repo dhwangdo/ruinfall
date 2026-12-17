@@ -98,6 +98,7 @@ var _leap_altar_rng := RandomNumberGenerator.new()
 # Carry the animation clock across MapView rebuilds.
 static var _cosmos_time := 0.0
 var defeated_enemies: Array = []
+var _defeated_set: Dictionary = {}
 var ping_position := Vector2i(-1, -1)
 var ping_label := ""
 var camera_center := Vector2(106.5, 0.5)
@@ -410,6 +411,9 @@ func configure(data: Dictionary, player: Vector2i, defeated: Array, center: Vect
 	player_position = player
 	_update_gateway_scope(map_changed)
 	defeated_enemies = defeated.duplicate()
+	_defeated_set.clear()
+	for dp in defeated_enemies:
+		_defeated_set[dp] = true
 	ping_position = ping
 	ping_label = ping_text
 	floor_card_positions.clear()
@@ -762,9 +766,7 @@ func _draw() -> void:
 	var choice_altars: Dictionary = map_data.get("choice_altar_tiles", {})
 	var visible_enemy_cells: Dictionary = {}
 	var remembered_enemy_cells: Dictionary = {}
-	var defeated_set: Dictionary = {}
-	for dp in defeated_enemies:
-		defeated_set[dp] = true
+	var defeated_set := _defeated_set
 
 	var enemy_positions: Array = map_data.get("enemy_positions", [])
 	var enemy_states: Array = map_data.get("enemy_states", [])
@@ -776,7 +778,7 @@ func _draw() -> void:
 		if enemy_index < enemy_states.size():
 			is_defeated = is_defeated or bool(enemy_states[enemy_index].get("defeated", false))
 		if not is_defeated and _can_draw_tile(enemy_position, visible_now):
-			var visible_state: Dictionary = enemy_states[enemy_index].duplicate(true) if enemy_index < enemy_states.size() else {}
+			var visible_state: Dictionary = enemy_states[enemy_index].duplicate() if enemy_index < enemy_states.size() else {}
 			visible_state["_visual_enemy_id"] = enemy_index
 			visible_enemy_cells[enemy_position] = visible_state
 	var enemy_memory: Dictionary = map_data.get("enemy_memory", {})
@@ -792,7 +794,7 @@ func _draw() -> void:
 				var enemy_index := int(enemy_id)
 				var enemy_state: Dictionary = enemy_memory_states.get(enemy_id, {})
 				if enemy_index >= 0 and enemy_index < enemy_states.size():
-					enemy_state = enemy_state.duplicate(true)
+					enemy_state = enemy_state.duplicate()
 					enemy_state["encounter_index"] = int(enemy_states[enemy_index].get("encounter_index", 0))
 					remembered_enemy_cells[remembered_position] = enemy_state
 
@@ -1721,7 +1723,7 @@ func _process(delta: float) -> void:
 				_destruction_strikes.erase(position)
 		_update_destruction_shake(latest_impact)
 		overlay_dirty = true
-	set_process(in_time_room or has_chasm_stars or has_nonmodal_anim or _nonmodal_flash_remaining > 0.0
+	set_process(in_time_room or _mercury_flash > 0.0 or has_chasm_stars or has_nonmodal_anim or _nonmodal_flash_remaining > 0.0
 		or not _gate_openings.is_empty() or not _wayfinder_burst.is_empty()
 		or not _destruction_strikes.is_empty() or gold_popup_remaining > 0.0
 		or misfire_popup_remaining > 0.0 or _terrain_price_failure_remaining > 0.0 or _has_ping() or _motion_is_animating())
@@ -1751,9 +1753,7 @@ func _update_motion_visible_enemies() -> void:
 	var visible_now: Dictionary = map_data.get("visible_now", {})
 	var enemy_positions: Array = map_data.get("enemy_positions", [])
 	var enemy_states: Array = map_data.get("enemy_states", [])
-	var defeated_set: Dictionary = {}
-	for dp in defeated_enemies:
-		defeated_set[dp] = true
+	var defeated_set := _defeated_set
 	for enemy_index in range(enemy_positions.size()):
 		var position: Vector2i = enemy_positions[enemy_index]
 		var is_defeated: bool = defeated_set.has(position)
@@ -2712,41 +2712,88 @@ func _draw_chasm_stars() -> void:
 	draw_stars(_chasm_star_layer, _chasm_star_tiles, _chasm_star_time)
 
 
-static func draw_stars(canvas: CanvasItem, tiles: Array[Dictionary], elapsed: float) -> void:
-	if tiles.is_empty():
-		return
-	# Lower regions are closer to the stars: density grows smoothly by ~1.5x per region (R1->R7 ~13x)
-	# and brightness climbs from ultra-faint R1 whispers (0.18) to blazing R7 starlight (1.00),
-	# while every individual star keeps the same graceful ~0.85s..1.25s blink duration.
+const STAR_TINT_RGB := [
+	Color(0.66, 0.84, 1.0), Color(0.66, 0.84, 1.0), Color(0.66, 0.84, 1.0),
+	Color(1.0, 0.91, 0.66), Color(1.0, 0.91, 0.66),
+	Color(1.0, 0.74, 0.68), Color(1.0, 0.74, 0.68),
+	Color(0.84, 0.74, 1.0),
+	Color(0.70, 0.95, 0.90),
+	Color(0.97, 0.98, 1.0), Color(0.97, 0.98, 1.0), Color(0.97, 0.98, 1.0),
+	Color(0.97, 0.98, 1.0), Color(0.97, 0.98, 1.0), Color(0.97, 0.98, 1.0), Color(0.97, 0.98, 1.0),
+]
+const STAR_CORE_RGB := [
+	Color(0.7552, 0.8848, 1.0), Color(0.7552, 0.8848, 1.0), Color(0.7552, 0.8848, 1.0),
+	Color(1.0, 0.9352, 0.7552), Color(1.0, 0.9352, 0.7552),
+	Color(1.0, 0.8128, 0.7696), Color(1.0, 0.8128, 0.7696),
+	Color(0.8848, 0.8128, 1.0),
+	Color(0.784, 0.964, 0.928),
+	Color(0.9784, 0.9856, 1.0), Color(0.9784, 0.9856, 1.0), Color(0.9784, 0.9856, 1.0),
+	Color(0.9784, 0.9856, 1.0), Color(0.9784, 0.9856, 1.0), Color(0.9784, 0.9856, 1.0), Color(0.9784, 0.9856, 1.0),
+]
+
+
+static func _compile_star_tile(entry: Dictionary) -> Array:
 	const SLOTS_BY_REGION := [0, 1, 1, 2, 2, 3, 4, 6]
 	const PERIOD_MIN_BY_REGION := [999.0, 4.4, 2.8, 3.7, 2.4, 2.4, 2.1, 2.0]
 	const PERIOD_MAX_BY_REGION := [999.0, 8.8, 5.8, 7.5, 5.0, 5.0, 4.4, 4.2]
 	const PEAK_BY_REGION := [0.0, 0.18, 0.32, 0.46, 0.60, 0.74, 0.88, 1.0]
+	var reg: int = clampi(int(entry["region"]), 0, SLOTS_BY_REGION.size() - 1)
+	var slot_count: int = int(SLOTS_BY_REGION[reg])
+	if slot_count <= 0:
+		var empty_compiled: Array = []
+		entry["_star_compiled"] = empty_compiled
+		return empty_compiled
+	var p_min: float = float(PERIOD_MIN_BY_REGION[reg])
+	var p_max: float = float(PERIOD_MAX_BY_REGION[reg])
+	var peak_alpha: float = float(PEAK_BY_REGION[reg]) * float(entry["dim"])
+	var pos: Vector2i = entry["pos"]
+	var rect: Rect2 = entry["rect"]
+	var min_gy := 13 if bool(entry["north_ledge"]) else 2
+	var span_gy := maxi(1, 29 - min_gy + 1)
+	var cell_px_x := rect.size.x / 32.0
+	var cell_px_y := rect.size.y / 32.0
+	var dot_w := maxf(1.5, ceilf(cell_px_x))
+	var dot_h := maxf(1.5, ceilf(cell_px_y))
+	var periods := PackedFloat32Array()
+	var phases := PackedFloat32Array()
+	var durations := PackedFloat32Array()
+	periods.resize(slot_count)
+	phases.resize(slot_count)
+	durations.resize(slot_count)
+	for s in range(slot_count):
+		var base_h := _star_hash(pos.x, pos.y, s, 0)
+		var period := lerpf(p_min, p_max, float(base_h & 1023) / 1023.0)
+		periods[s] = period
+		phases[s] = float((base_h >> 10) & 2047) / 2047.0 * period
+		durations[s] = minf(0.85 + float((base_h >> 21) & 15) / 15.0 * 0.40, period * 0.55)
+	var compiled: Array = [
+		reg, slot_count, pos.x, pos.y,
+		rect.position.x, rect.position.y, cell_px_x, cell_px_y,
+		Vector2(dot_w, dot_h), peak_alpha, min_gy, span_gy,
+		periods, phases, durations,
+		(0.28 + 0.18 * float(reg - 5) / 2.0) if reg >= 5 else 0.0,
+	]
+	entry["_star_compiled"] = compiled
+	return compiled
+
+
+static func draw_stars(canvas: CanvasItem, tiles: Array[Dictionary], elapsed: float) -> void:
+	if tiles.is_empty():
+		return
 	for entry in tiles:
-		var reg: int = clampi(int(entry["region"]), 0, SLOTS_BY_REGION.size() - 1)
-		var slot_count: int = int(SLOTS_BY_REGION[reg])
-		if slot_count <= 0:
+		var c: Array = entry.get("_star_compiled", []) if entry.has("_star_compiled") else _compile_star_tile(entry)
+		if c.is_empty():
 			continue
-		var p_min: float = float(PERIOD_MIN_BY_REGION[reg])
-		var p_max: float = float(PERIOD_MAX_BY_REGION[reg])
-		var peak_alpha: float = float(PEAK_BY_REGION[reg]) * float(entry["dim"])
-		var pos: Vector2i = entry["pos"]
-		var rect: Rect2 = entry["rect"]
-		var has_ledge: bool = bool(entry["north_ledge"])
-		var min_gy := 13 if has_ledge else 2
-		var max_gy := 29
-		var span_gy := maxi(1, max_gy - min_gy + 1)
-		var cell_px := rect.size / 32.0
-		var dot_w := maxf(1.5, ceilf(cell_px.x))
-		var dot_h := maxf(1.5, ceilf(cell_px.y))
+		var reg: int = c[0]
+		var slot_count: int = c[1]
+		var periods: PackedFloat32Array = c[12]
+		var phases: PackedFloat32Array = c[13]
+		var durations: PackedFloat32Array = c[14]
 		for s in range(slot_count):
-			var base_h := _star_hash(pos.x, pos.y, s, 0)
-			var period := lerpf(p_min, p_max, float(base_h & 1023) / 1023.0)
-			var phase := float((base_h >> 10) & 2047) / 2047.0 * period
-			var shifted := elapsed + phase
-			var epoch := int(floor(shifted / period))
+			var period := periods[s]
+			var shifted := elapsed + phases[s]
 			var local_t := fposmod(shifted, period)
-			var on_duration := minf(0.85 + float((base_h >> 21) & 15) / 15.0 * 0.40, period * 0.55)
+			var on_duration := durations[s]
 			if local_t >= on_duration:
 				continue
 			var u := local_t / on_duration
@@ -2759,36 +2806,29 @@ static func draw_stars(canvas: CanvasItem, tiles: Array[Dictionary], elapsed: fl
 			else:
 				var k := 1.0 - (u - 0.44) / 0.56
 				env = k * k
-			var alpha := env * peak_alpha
+			var alpha: float = env * float(c[9])
 			if alpha < 0.025:
 				continue
-			var ep_h := _star_hash(pos.x, pos.y, s, epoch + 17)
+			var epoch := int(floor(shifted / period))
+			var ep_h := _star_hash(int(c[2]), int(c[3]), s, epoch + 17)
 			var gx := 2 + (ep_h % 28)
-			var gy := min_gy + ((ep_h >> 6) % span_gy)
+			var gy := int(c[10]) + ((ep_h >> 6) % int(c[11]))
 			var tint_pick := (ep_h >> 14) & 15
-			var base_rgb := Color(0.97, 0.98, 1.0)
-			match tint_pick:
-				0, 1, 2:
-					base_rgb = Color(0.66, 0.84, 1.0)
-				3, 4:
-					base_rgb = Color(1.0, 0.91, 0.66)
-				5, 6:
-					base_rgb = Color(1.0, 0.74, 0.68)
-				7:
-					base_rgb = Color(0.84, 0.74, 1.0)
-				8:
-					base_rgb = Color(0.70, 0.95, 0.90)
-			var core_rgb := base_rgb.lerp(Color.WHITE, 0.28)
+			var core_rgb: Color = STAR_CORE_RGB[tint_pick]
 			var star_col := Color(core_rgb.r, core_rgb.g, core_rgb.b, alpha)
-			var sx := floorf(rect.position.x + float(gx) * cell_px.x)
-			var sy := floorf(rect.position.y + float(gy) * cell_px.y)
-			canvas.draw_rect(Rect2(Vector2(sx, sy), Vector2(dot_w, dot_h)), star_col)
+			var sx := floorf(float(c[4]) + float(gx) * float(c[6]))
+			var sy := floorf(float(c[5]) + float(gy) * float(c[7]))
+			var dot_size: Vector2 = c[8]
+			canvas.draw_rect(Rect2(Vector2(sx, sy), dot_size), star_col)
 			if reg >= 5 and env > 0.62 and ((ep_h >> 18) & 3) == 0:
-				var halo_col := Color(base_rgb.r, base_rgb.g, base_rgb.b, alpha * (0.28 + 0.18 * float(reg - 5) / 2.0))
-				canvas.draw_rect(Rect2(Vector2(sx - dot_w, sy), Vector2(dot_w, dot_h)), halo_col)
-				canvas.draw_rect(Rect2(Vector2(sx + dot_w, sy), Vector2(dot_w, dot_h)), halo_col)
-				canvas.draw_rect(Rect2(Vector2(sx, sy - dot_h), Vector2(dot_w, dot_h)), halo_col)
-				canvas.draw_rect(Rect2(Vector2(sx, sy + dot_h), Vector2(dot_w, dot_h)), halo_col)
+				var base_rgb: Color = STAR_TINT_RGB[tint_pick]
+				var halo_col := Color(base_rgb.r, base_rgb.g, base_rgb.b, alpha * float(c[15]))
+				var dw := dot_size.x
+				var dh := dot_size.y
+				canvas.draw_rect(Rect2(Vector2(sx - dw, sy), dot_size), halo_col)
+				canvas.draw_rect(Rect2(Vector2(sx + dw, sy), dot_size), halo_col)
+				canvas.draw_rect(Rect2(Vector2(sx, sy - dh), dot_size), halo_col)
+				canvas.draw_rect(Rect2(Vector2(sx, sy + dh), dot_size), halo_col)
 
 
 func _draw_fog_shroud() -> void:
