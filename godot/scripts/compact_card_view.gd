@@ -2,6 +2,8 @@ extends RefCounted
 
 const CardUse = preload("res://scripts/card_use.gd")
 const RoleMark = preload("res://scripts/card_role_mark.gd")
+const LegendaryArt = preload("res://scripts/legendary_card_art.gd")
+const EventArt = preload("res://scripts/event_card_art.gd")
 
 const CardStickers = preload("res://scripts/stickers.gd")
 const TooltipBindings = preload("res://scripts/tooltip_bindings.gd")
@@ -28,35 +30,40 @@ static var _trimmed_map_name_cache: Dictionary = {}
 
 static func draw_map_preview(canvas: CanvasItem, card: Dictionary, rect: Rect2) -> void:
 	_ensure_fonts()
-	var rarity := str(card.get("rarity", ""))
 	var frame_color := rarity_frame_color(card)
+	var sky := LegendaryArt.texture_for(card)
 	if not _map_frame_styles.has(frame_color):
-		_map_frame_styles[frame_color] = _make_frame_style(frame_color)
+		_map_frame_styles[frame_color] = _make_frame_style(card)
 	var frame: StyleBoxFlat = _map_frame_styles[frame_color]
 	canvas.draw_set_transform(rect.position, 0.0, rect.size / CARD_SIZE)
 	frame.draw(canvas.get_canvas_item(), Rect2(Vector2.ZERO, CARD_SIZE))
-	canvas.draw_rect(Rect2(4.0, 4.0, 74.0, 19.6), rarity_band_color(rarity, is_native_token(card)))
+	if sky:
+		canvas.draw_texture_rect(sky, Rect2(Vector2.ZERO, CARD_SIZE).grow(-CARD_INSET), false)
+	else:
+		canvas.draw_rect(Rect2(4.0, 4.0, 74.0, 19.6), band_color_for(card))
 	if RoleMark.shows_on(card):
 		RoleMark.draw_mark(canvas, Rect2(56, 4, 22, 19.6), CardUse.role(card))
 	if card.has("cost") and CardUse.is_playable(card):
 		var cost_baseline := 4.0 + (19.6 - _cost_font.get_height(16)) * 0.5 + _cost_font.get_ascent(16)
 		canvas.draw_string(_cost_font, Vector2(9.0, cost_baseline),
-			str(CardStickers.card_energy_cost(card)), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE)
+			str(CardStickers.card_energy_cost(card)), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, LegendaryArt.TITLE if sky else Color.WHITE)
 	var raw_name := _compact_display_name(card)
+	var name_size := _name_font_size(card)
 	var display_name: String
 	if _trimmed_map_name_cache.has(raw_name):
 		display_name = str(_trimmed_map_name_cache[raw_name])
 	else:
 		display_name = raw_name
 		var trimmed := false
-		while not display_name.is_empty() and _name_font.get_string_size(display_name + ("…" if trimmed else ""), HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > 68.0:
+		while not display_name.is_empty() and _name_font.get_string_size(display_name + ("…" if trimmed else ""), HORIZONTAL_ALIGNMENT_LEFT, -1, name_size).x > 68.0:
 			display_name = display_name.substr(0, display_name.length() - 1)
 			trimmed = true
 		if trimmed:
 			display_name += "…"
 		_trimmed_map_name_cache[raw_name] = display_name
-	var baseline := 41.0 + (_name_font.get_ascent(13) - _name_font.get_descent(13)) * 0.5
-	canvas.draw_string(_name_font, Vector2(7.0, baseline), display_name, HORIZONTAL_ALIGNMENT_CENTER, 68.0, 13, CARD_TEXT)
+	var baseline := 41.0 + (_name_font.get_ascent(name_size) - _name_font.get_descent(name_size)) * 0.5
+	canvas.draw_string(_name_font, Vector2(7.0, baseline), display_name, HORIZONTAL_ALIGNMENT_CENTER, 68.0, name_size,
+		LegendaryArt.TITLE if sky else CARD_TEXT)
 	var sticker_ids := CardStickers.card_sticker_ids(card)
 	for index in range(sticker_ids.size()):
 		var sticker_id: String = sticker_ids[index]
@@ -106,9 +113,9 @@ static func create(
 ) -> Control:
 	var card_size := CARD_SIZE
 	_ensure_fonts()
-	var rarity := str(card.get("rarity", ""))
-	var band_color := rarity_band_color(rarity, is_native_token(card))
-	var frame_style := _make_frame_style(rarity_frame_color(card))
+	var band_color := band_color_for(card)
+	var frame_style := _make_frame_style(card)
+	var sky := LegendaryArt.texture_for(card)
 	var card_copy := card.duplicate(true)
 
 	var source: Control = BattleCardDragSourceScript.new()
@@ -148,7 +155,7 @@ static func create(
 	wrapper.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	source.add_child(wrapper)
 
-	var visual := Control.new()
+	var visual := LegendaryArt.background(sky, true) if sky else Control.new()
 	visual.name = "CompactCardVisual"
 	visual.mouse_filter = Control.MOUSE_FILTER_PASS if interactive else Control.MOUSE_FILTER_IGNORE
 	visual.custom_minimum_size = Vector2.ZERO
@@ -179,7 +186,7 @@ static func create(
 		cost.display_text = str(CardStickers.card_energy_cost(card))
 		cost.display_font = _cost_font
 		cost.display_font_size = 16
-		cost.display_color = Color.WHITE
+		cost.display_color = LegendaryArt.TITLE if sky else Color.WHITE
 		cost.mouse_filter = Control.MOUSE_FILTER_PASS if interactive else Control.MOUSE_FILTER_IGNORE
 		visual.add_child(cost)
 
@@ -192,8 +199,8 @@ static func create(
 	name_label.custom_minimum_size = Vector2.ZERO
 	name_label.text = _compact_display_name(card)
 	name_label.add_theme_font_override("font", _name_font)
-	name_label.add_theme_font_size_override("font_size", 13)
-	name_label.add_theme_color_override("font_color", CARD_TEXT)
+	name_label.add_theme_font_size_override("font_size", _name_font_size(card))
+	name_label.add_theme_color_override("font_color", LegendaryArt.TITLE if sky else CARD_TEXT)
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	name_label.autowrap_mode = TextServer.AUTOWRAP_OFF
@@ -225,9 +232,25 @@ static func is_native_token(card: Dictionary) -> bool:
 
 
 static func rarity_frame_color(card: Dictionary) -> Color:
+	if EventArt.applies_to(card):
+		return EventArt.FRAME
 	if is_native_token(card):
 		return NATIVE_TOKEN_COLOR
-	return Color("#d5a928") if card.get("rarity", "") in ["rare", "legendary"] else Color("#9a9da2")
+	if card.get("rarity") == "legendary":
+		return LegendaryArt.FRAME
+	return Color("#d5a928") if card.get("rarity") == "rare" else Color("#9a9da2")
+
+
+static func band_color_for(card: Dictionary) -> Color:
+	if EventArt.applies_to(card):
+		return EventArt.BAND
+	return rarity_band_color(str(card.get("rarity", "starter")), is_native_token(card))
+
+
+static func paper_color_for(card: Dictionary, fallback := CARD_PAPER) -> Color:
+	if EventArt.applies_to(card):
+		return EventArt.PAPER
+	return LegendaryArt.PAPER if card.get("rarity") == "legendary" else fallback
 
 
 static func rarity_band_color(rarity: String, native_token: bool = false) -> Color:
@@ -238,8 +261,12 @@ static func rarity_band_color(rarity: String, native_token: bool = false) -> Col
 		"status": return Color("#e34b58")
 		"rare": return Color("#7041b7")
 		"permanent": return Color("#892b48")
-		"legendary": return Color("#805307")
+		"legendary": return Color.TRANSPARENT
 		_: return Color("#756a60")
+
+
+static func _name_font_size(card: Dictionary) -> int:
+	return 11 if card.get("effect") == "genius_invention" else 13
 
 
 static func _compact_display_name(card: Dictionary) -> String:
@@ -258,10 +285,10 @@ static func _compact_display_name(card: Dictionary) -> String:
 	return display_name
 
 
-static func _make_frame_style(border_color: Color) -> StyleBoxFlat:
+static func _make_frame_style(card: Dictionary) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
-	style.bg_color = CARD_PAPER
-	style.border_color = border_color
+	style.bg_color = paper_color_for(card)
+	style.border_color = rarity_frame_color(card)
 	style.set_border_width_all(4)
 	style.set_corner_radius_all(4)
 	style.content_margin_left = 0

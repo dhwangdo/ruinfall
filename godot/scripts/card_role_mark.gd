@@ -1,6 +1,7 @@
 extends PanelContainer
 
 const CardUse = preload("res://scripts/card_use.gd")
+const EventArt = preload("res://scripts/event_card_art.gd")
 const Role = CardUse.Role
 
 const ATTACK := Color("#f46559")
@@ -38,7 +39,7 @@ func _draw() -> void:
 
 
 static func shows_on(card: Dictionary) -> bool:
-	return card.get("rarity", "") in ["starter", "basic", "special"]
+	return card.get("rarity", "") in ["starter", "basic", "special"] and not EventArt.applies_to(card)
 
 
 # Title and cost share the same reference rectangle, even on cards with no cost.

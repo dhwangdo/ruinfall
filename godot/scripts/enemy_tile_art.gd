@@ -2,6 +2,15 @@ extends RefCounted
 
 # Source paths and licensing are recorded in assets/enemies/dcss/PROVENANCE.md.
 const TILES := {
+	"사형집행인": preload("res://assets/enemies/dcss/death_knight.png"),
+	"사슬에 묶인 용": preload("res://assets/enemies/dcss/swamp_dragon.png"),
+	"폭군": preload("res://assets/enemies/dcss/vault_guard.png"),
+	"저주의 석상": preload("res://assets/enemies/dcss/air_elementalist_statue.png"),
+	"전쟁의 석상": preload("res://assets/enemies/dcss/fire_elementalist_statue.png"),
+	"태양왕": preload("res://assets/enemies/dcss/seraph.png"),
+	"달의 여왕": preload("res://assets/enemies/dcss/enchantress.png"),
+	"황금 갑주": preload("res://assets/enemies/dcss/daeva.png"),
+	"좌초한 레비아탄": preload("res://assets/enemies/dcss/jormungandr.png"),
 	"유리 기사": preload("res://assets/enemies/dcss/deep_elf_knight.png"),
 	"유리 벌": preload("res://assets/enemies/dcss/simulacrum_bee.png"),
 	"주황 슬라임": preload("res://assets/enemies/dcss/jelly.png"),

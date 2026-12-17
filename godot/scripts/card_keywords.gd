@@ -116,6 +116,14 @@ static func tooltip_sections(card: Dictionary, display_description: String = "")
 			_add_keyword(keywords, title)
 
 	var sections: Array[Dictionary] = []
+	if card.get("effect") == "hunting_journal":
+		var kills: Array = card.get("kill_log", [])
+		for start in range(0, maxi(1, kills.size()), 10):
+			var lines := PackedStringArray()
+			for i in range(start, mini(start + 10, kills.size())):
+				lines.append("%d. %s" % [i + 1, kills[i]])
+			sections.append({"title": "사냥 기록 · %d킬" % kills.size() if start == 0 else "사냥 기록 (계속)",
+				"description": "\n".join(lines), "kind": "journal"})
 	for keyword in keywords:
 		var section := {"title": keyword, "description": DESCRIPTIONS[keyword], "kind": "keyword"}
 		if PREVIEWS.has(keyword):

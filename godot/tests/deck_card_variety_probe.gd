@@ -158,8 +158,7 @@ func _check_generated_decks(random: RandomNumberGenerator) -> void:
 			var royal: bool = deck.editions.has("royal")
 			var filler: Array = deck.cards.filter(func(c): return royal or not Editor.is_high_rarity(c))
 			var slots: int = deck.capacity if royal else deck.capacity - deck.rare_slot_capacity
-			# Permanent cards can fill the remaining slots even on a normal roll.
-			if filler.size() == slots and not filler.any(func(c): return c.rarity == "permanent"):
+			if filler.size() == slots:
 				single += 1
 				assert(not filler.is_empty())
 				var expected_names: Array = Catalog.ROYAL_SINGLE_CARD_DECK_NAMES if royal else Catalog.SINGLE_CARD_DECK_NAMES

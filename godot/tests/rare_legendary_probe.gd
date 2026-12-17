@@ -199,7 +199,7 @@ func check_phoenix() -> void:
 	assert(s.status == "playing" and s.player_hp == 35 and s.enemy_hp == 50)
 	assert(s.permanent_consumed.has(phoenix.id) and s.discard.is_empty())
 	assert(Rules.end_turn(s).status == "lost")
-	var deck := {"cards": [phoenix], "editions": ["legendPhoenix"]}
+	var deck := {"cards": [phoenix], "editions": []}
 	var saved := {"deck": [phoenix], "owned_decks": [deck]}
 	Save.consume_permanent_cards(saved, s.permanent_consumed, {})
 	assert(saved.deck.is_empty() and deck.cards.is_empty() and deck.editions.is_empty())

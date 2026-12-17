@@ -131,8 +131,8 @@ func _check_region_entry_and_save(game: Game) -> void:
 	assert(game.map_visual_motion.camera_position() == Vector2(game.run_state.position) + Vector2(0.5, 0.5))
 	assert(game.run_state.gods_lament_charges == 0, "Entering after region generation grants no Lament")
 	var gateway_entry: Vector2i = map.safe_area_entries[3]
-	assert(Rules.is_safe_area_tile(map, gateway_entry + Vector2i(3, 0)))
-	assert(not Rules.is_safe_area_tile(map, gateway_entry + Vector2i.RIGHT))
+	assert(Rules.is_safe_area_tile(map, gateway_entry + Vector2i(2, 0)))
+	assert(not Rules.is_safe_area_tile(map, gateway_entry))
 	var saved: Dictionary = game.run_state.duplicate(true)
 	var fallback_name := func() -> String: return "탐험가"
 	saved.gods_lament_charges = 2

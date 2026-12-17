@@ -21,6 +21,10 @@ static func format_markup(card: Dictionary, battle_state: Dictionary = {}, use_b
 	var description := str(card.get("description", ""))
 	# Saved cards can retain old copy, so current catalog descriptions are normalized below.
 	var effect := str(card.get("effect", ""))
+	if effect == "egg":
+		description += "\n(%d/%d)" % [int(card.get("value", 0)), CardCatalog.EGG_HATCH_TURNS]
+	if effect == "hunting_journal":
+		description = CardCatalog.EventRules.JOURNAL_DESCRIPTION % [card.value, CardCatalog.EventRules.JOURNAL_GAIN]
 	if effect in ["strategy_book", "obsidian_dagger", "combat_manual", "exchange", "dice_golden_die", "dice_gambling", "dice_wheel"]:
 		var source_cards: Array = CardCatalog.RARE_CARDS
 		if effect in ["exchange", "combat_manual", "dice_golden_die", "dice_gambling", "dice_wheel"]:

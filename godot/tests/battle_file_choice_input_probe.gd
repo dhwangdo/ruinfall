@@ -67,7 +67,31 @@ func run() -> void:
 		click(point, false)
 		await process_frame
 		assert(game.battle_state["piles"][0].size() == 1, "release fired a second action")
-	print("PASS: file-choice header/body/corner/exposed-card clicks, yellow hover/leave, dimmer pass-through, single action per click")
+	game.battle_state = rules.start_battle(deck, 50, {"hp": 100, "actions": [{}]}, 50,
+		["eclipse", "gambit3", "firstSolitaire2"], 20, null, 17, true)
+	game._show_battle()
+	await process_frame
+	game._end_turn()
+	for draw in 4:
+		while game.battle_draw_presentation.active:
+			await process_frame
+		await process_frame
+		assert(game.has_node("BattleChoiceFocus") and game.active_battle_end_button.disabled)
+		assert(game.battle_state.pending_draws == 4 - draw)
+		var file: Control = game.battle_pile_widgets[0]
+		var point: Vector2 = file.drag_preview_widget.get_global_rect().get_center()
+		var top_id: int = game.battle_state.piles[0].back().id
+		move_pointer(point)
+		click(point, true)
+		await process_frame
+		click(point, false)
+		await process_frame
+		assert(game.battle_state.hand[draw].id == top_id)
+	while game.battle_draw_presentation.active:
+		await process_frame
+	assert(not game.has_node("BattleChoiceFocus") and not game.active_battle_end_button.disabled)
+	assert(game.battle_state.hand.size() == 10 and game.battle_state.temporary_solitaire_actions == 4)
+	print("PASS: file-choice clicks, hover, dimmer pass-through, four Eclipse picks and Gambit bonus")
 	game.queue_free()
 	await process_frame
 	quit()

@@ -28,7 +28,7 @@ const LEAP_OF_FAITH_FACES: Array[Texture2D] = [
 	preload("res://assets/terrain/dcss/xom7.png"),
 ]
 const LEAP_OF_FAITH_PEDESTAL := Rect2i(0, 24, 32, 8)
-const GATE_TEXTURE = preload("res://assets/terrain/dcss/runed_clear_door.png")
+const GATE_TEXTURE = preload("res://assets/terrain/dcss/runed_door.png")
 const HeartStatueArt = preload("res://scripts/heart_statue_art.gd")
 const ROOM_TEXTURES := {
 	"heartStatue": HeartStatueArt.STATUE,
@@ -39,6 +39,7 @@ const ROOM_TEXTURES := {
 	"safePortal": PORTAL_TEXTURE,
 	"timeReturnPortal": PORTAL_TEXTURE,
 	"heal": HEAL_TEXTURE,
+	"bossWell": preload("res://assets/terrain/dcss/blue_fountain.png"),
 	"wayfinder": WAYFINDER_TEXTURE,
 	"demolitionSite": DEMOLITION_SITE_TEXTURE,
 	"leapOfFaith": LEAP_OF_FAITH_TEXTURE,
@@ -71,8 +72,8 @@ const ROOM_BADGES := {
 
 const REGION_FLOOR_COLORS := [
 	Color("#b8b8b8"),
-	Color("#a9cdb9"),
-	Color("#5d6a7a"),
+	Color("#b8b5a3"),
+	Color("#827a73"),
 	Color("#7c6848"),
 	Color("#3d727c"),
 	Color("#775347"),
@@ -597,9 +598,9 @@ static func draw_safe_area_padlock(canvas: CanvasItem, rect: Rect2, color: Color
 	PadlockGlyphArt.draw(canvas, box, color, 1.0)
 
 
-static func draw_sealed_gate(canvas: CanvasItem, rect: Rect2, visible: bool) -> void:
+static func draw_sealed_gate(canvas: CanvasItem, rect: Rect2, visible: bool, tint := Color.WHITE) -> void:
 	var modulate := Color.WHITE if visible else Color(0.54, 0.56, 0.60, 1.0)
-	canvas.draw_texture_rect(GATE_TEXTURE, rect, false, modulate)
+	canvas.draw_texture_rect(GATE_TEXTURE, rect, false, modulate * tint)
 
 
 static func minimap_color(room_type: String) -> Color:

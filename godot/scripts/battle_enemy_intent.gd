@@ -81,6 +81,9 @@ static func _effects(action: Dictionary, enemy: Dictionary) -> Array[Effect]:
 	if bool(enemy.get("stunned", false)):
 		parts.append(Effect.new("행동 취소", "", Icons.stunned, SPECIAL))
 		return parts
+	if action.get("twin_rest", false):
+		parts.append(Effect.new("교대 대기", "", Icons.twin_sovereigns, SPECIAL))
+		return parts
 	for key in ["strength_gain", "boon_gain", "block_gain", "heal_gain", "strength_loss", "agility_loss",
 			"weak_gain", "vulnerable_gain", "powder_gain", "soil_count", "rock_count", "discard_count"]:
 		var count := int(action.get(key, 0))

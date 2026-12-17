@@ -31,6 +31,8 @@ func _init() -> void:
 func _run() -> void:
 	var map := Rules.create_empty_map(SEED)
 	await Rules.generate_region(map, 1, SEED)
+	var hint := Rules.time_room_gateway_hint(SEED, 1)
+	assert((hint.x < 0) == (map.gateway_centers[1].x < Rules.WIDTH * 0.5))
 	var rooms: Dictionary = map.room_types
 	assert(rooms.values().count("choiceRoomEntrance") == 1)
 	assert(rooms.values().count("timeRoomGate") == 1)
@@ -180,6 +182,8 @@ func _run() -> void:
 		assert(not Rules.is_walkable(room, spawn + Vector2i.UP) and Rules.is_walkable(room, spawn))
 		for i in range(7):
 			assert(Rules.time_room_region(Rules.time_room_tile_at(i)) == i + 1)
+			var marker := Rules.time_room_gateway_hint(SEED, i + 1)
+			assert(absi(marker.x) == 2 and marker.y == i + 1 and not Rules.is_walkable(room, marker))
 	game.run_state.position = Vector2i(future_drop.x, future_drop.y)
 	Storage.quick_pick_up_floor_items(game)
 	assert(game.run_state.owned_decks.size() == 1 and game.run_state.floor_deck_drops.is_empty())
@@ -207,6 +211,8 @@ func _run() -> void:
 	assert(game.run_state.position == map.safe_area_entries[1])
 	assert(game.map_visual_motion.camera_position() == Vector2(game.run_state.position) + Vector2(0.5, 0.5))
 	game.run_state.player_hp = 1
+	game._try_move(game.run_state.position + Vector2i(1, -1))
+	assert(game.run_state.player_hp == 1 and Rules.is_safe_area_tile(game.run_state.map, game.run_state.position))
 	game._try_move(game.run_state.position + Vector2i(1, -1))
 	assert(game.run_state.player_hp == game.run_state.max_hp)
 	game.run_state.position = map.safe_portals[1] + Vector2i.LEFT

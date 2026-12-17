@@ -10,6 +10,14 @@ const Model = preload("res://scripts/deck_generation_model.gd")
 func _initialize() -> void:
 	var random := RandomNumberGenerator.new()
 	random.seed = 20261116
+	var tiers := {1: 0, 2: 0, 3: 0}
+	var families := {}
+	for id in Editions.IDS:
+		tiers[Editions.SCORES[id]] += 1
+		families[Editions.label(id)] = true
+		assert(not Editions.description(id).is_empty())
+		assert(Editions.label(id) == Editions.label(Editions.family(id)))
+	assert(tiers == {1: 8, 2: 7, 3: 8} and families.size() == 18)
 	var observed := {}
 	var single_card_count := 0
 	for region in range(1, 11):
@@ -18,58 +26,60 @@ func _initialize() -> void:
 			var deck: Dictionary = generated.deck
 			var g: Dictionary = deck.generation
 			assert(g.model == "maxent-v2")
-			var permanent_points := 0
-			var capacity := 20 + 5 * int(g.x) - (20 if deck.editions.has("gambit") else 0)
+			var gambit: bool = deck.editions.has("gambit") or deck.editions.has("gambit3")
+			var capacity := 20 + 5 * int(g.x) - (20 if gambit else 0)
 			if deck.editions.has("fantastic"):
 				capacity = floori(capacity * 0.8)
 			assert(deck.capacity == capacity and capacity > 0)
-			var bound := Editions.bound_count(deck.editions)
 			var royal: bool = deck.editions.has("royal")
 			var single_cards: Array = []
 			for card in deck.cards:
 				if royal or not Editor.is_high_rarity(card):
 					single_cards.append(card)
-			var single_card: bool = not single_cards.is_empty() and single_cards.size() == (capacity if royal else capacity - int(g.y1) - int(g.y2) - bound)
+			var single_card: bool = not single_cards.is_empty() and single_cards.size() == (capacity if royal else capacity - int(g.y1) - int(g.y2))
 			var single_names: Array = Catalog.ROYAL_SINGLE_CARD_DECK_NAMES if deck.editions.has("royal") else Catalog.SINGLE_CARD_DECK_NAMES
 			for card in single_cards:
 				single_card = single_card and single_names.has(card.name) and card.name == single_cards[0].name
 			if single_card:
 				single_card_count += 1
-				assert(bound == 0)
-			assert(deck.rare_slot_capacity == (capacity if deck.editions.has("royal") else g.y1 + g.y2 + bound))
+			assert(deck.rare_slot_capacity == (capacity if deck.editions.has("royal") else g.y1 + g.y2))
 			assert(deck.rare_slot_capacity <= capacity and deck.cards.size() <= capacity - (0 if single_card and royal else int(g.y2)))
 			var rare := 0
-			var bound_count := 0
 			var id := 100
 			for card in deck.cards:
 				assert(card.id == id)
 				id += 1
 				rare += 1 if Editor.is_high_rarity(card) else 0
 				assert(not card.has("stickers") and not card.has("sticker"))
-				if card.rarity == "permanent":
-					permanent_points += Model.PERMANENT_POINTS[int(card.tier) - 1]
-					continue
-				if Editor.is_bound(card):
-					bound_count += 1
-					var edition := "legend" + str(card.effect).capitalize()
-					assert(card.rarity == "legendary" and deck.editions.has(edition))
-					assert(Editions.label(edition) == card.name and Services.transmuter_candidates(card).is_empty())
+				assert(card.rarity not in ["permanent", "legendary"] and not Editor.is_bound(card))
+				assert(card.effect != "dice_serendipity")
 			assert(generated.next_card_id == id)
-			assert(rare == (capacity if single_card and royal else g.y1 + bound))
-			assert(bound_count == bound)
+			assert(rare == (capacity if single_card and royal else g.y1))
 			assert(g.w == 0 and not deck.editions.has("prism"))
-			assert(g.spent == 12 * g.x + 8 * g.y1 + 5 * g.y2 + 15 * g.z + permanent_points)
+			assert(g.spent == 12 * g.x + 8 * g.y1 + 5 * g.y2 + 15 * g.z)
 			var score := 0
 			var seen := {}
 			for edition in deck.editions:
-				assert(not seen.has(edition))
-				seen[edition] = true
+				assert(not seen.has(Editions.label(edition)))
+				seen[Editions.label(edition)] = true
 				observed[edition] = true
 				score += int(Editions.SCORES[edition])
 			assert(score == g.z)
-			for edition in Editions.IDS:
-				assert(seen.has(edition) or int(Editions.SCORES[edition]) > int(g.z) - score)
-	assert(observed.size() == Editions.IDS.size() - Editions.LEGEND_SLOTS.size() + Catalog.LEGENDARY_CARDS.size())
+	assert(observed.size() == Editions.IDS.size())
+	# Check even the high budgets where tier-first rolls can run out of families.
+	for budget in range(int(Model._patterns.keys().max()) + 1):
+		var shape := {"x": 8, "y1": 2, "y2": 1, "z": budget, "w": 0}
+		var pack := Model.editions_for(shape, random)
+		var names_in_pack := {}
+		var total := 0
+		for id in pack:
+			assert(not names_in_pack.has(Editions.label(id)))
+			names_in_pack[Editions.label(id)] = true
+			total += int(Editions.SCORES[id])
+		assert(total == budget)
+	assert(Model.final_capacity([4], ["gambit3", "fantastic"]) == 16)
+	for id in Editions.IDS:
+		assert(id not in ["sunkenLegend", "metallurgy", "giant"] and not id.begins_with("legend"))
 	assert(single_card_count > 0)
 	var single_choices := {}
 	for sample in range(100):

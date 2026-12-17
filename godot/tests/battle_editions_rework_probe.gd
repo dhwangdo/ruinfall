@@ -112,7 +112,154 @@ func _check_refill_preparation() -> void:
 	assert(drawn.piles[1].back().revealed and drawn.piles[2].back().revealed)
 
 
+func _check_edition_tiers() -> void:
+	var enemy := {"hp": 100, "actions": [{}], "vulnerable": 2}
+	var s := Rules.start_battle([], 70, {"enemies": [enemy, {"hp": 80, "actions": [{}]}]}, 70, ["ambush"])
+	assert(s.enemy_vulnerable == 3 and s.enemies[1].vulnerable == 1 and enemy.vulnerable == 2)
+	s = Rules.end_turn(s)
+	assert(s.enemies[0].vulnerable == 2 and s.enemies[1].vulnerable == 0)
+	var forge_deck := []
+	for i in 6:
+		forge_deck.append(card("beastification"))
+	s = state(["quickHammer2", "firstSolitaire2"], forge_deck)
+	assert(s.forge_count == 4 and s.temporary_solitaire_actions == 4)
+	s = Rules.end_turn(s)
+	assert(s.temporary_solitaire_actions == 4)
+	s = state(["sharpLight2"])
+	var light := Rules._create_battle_radiance(s)
+	s.hand = [light]
+	assert(Preview.describe(light, light.description, s).contains("피해를 10"))
+	assert(Rules.play_card(s, light.id).enemy_hp == 9990)
+	s = state(["cycle3"])
+	s.piles = [[card("strike"), card("defend"), card("strike"), card("defend")]]
+	Rules._discard_card(s, card("defend"), false, true, true)
+	Rules._discard_card(s, card("defend"), false, true, true)
+	assert(s.hand.size() == 3 and s.energy == 4)
+	Status.begin_turn(s)
+	Rules._discard_card(s, card("defend"), false, true, true)
+	assert(s.hand.size() == 4 and s.energy == 5)
+
+
+func _check_star_editions() -> void:
+	var s := state(["reverse", "starBarrier"])
+	var moved := card("dash")
+	moved.forge_any = true
+	s.hand = [moved, card("defend")]
+	s.piles = [[card("strike")], []]
+	assert(Rules.move_hand_card_to_file(s, moved.id, 99).stars == 0)
+	s = Rules.move_hand_card_to_file(s, moved.id, 0)
+	assert(s.stars == 1 and s.temporary_solitaire_actions == 2 and s.forge_count == 1)
+	s = Rules.move_top_between_files(s, 0, 1)
+	assert(s.stars == 1 and s.temporary_solitaire_actions == 1)
+	s = Rules.move_hand_card_to_file(s, s.hand[0].id, 0)
+	assert(s.stars == 2 and s.temporary_solitaire_actions == 1)
+	s.active_rule_cards = [card("steel_storm")]
+	s.player_corrosion = 1
+	var turn_view := {}
+	s = Rules.end_turn(s, null, turn_view)
+	assert(turn_view.citadel.player_block == 15 and turn_view.corrosion.player_block == 7)
+	assert(s.enemy_hp == 9993 and s.stars == 0 and s.temporary_solitaire_actions == 2)
+	s = state(["reverse"])
+	s.temporary_solitaire_actions = 0
+	s.hand = [card("defend")]
+	s.piles = [[], []]
+	s = Rules.move_hand_card_to_file(s, s.hand[0].id, 0)
+	assert(s.stars == 1 and s.temporary_solitaire_actions == 0)
+	s = Rules.move_top_between_files(s, 0, 1)
+	assert(s.stars == 0)
+	s = state(["starBarrier"])
+	s.enemies[0].actions = [{"damage": 12}]
+	assert(Rules.end_turn(s).player_hp == 998)
+
+
+func _check_rebirth() -> void:
+	var s := state(["rebirth", "recycle"])
+	s.energy = 50
+	var token := card("beastification")
+	token.token = true
+	var permanent := card("strike")
+	permanent.rarity = "permanent"
+	permanent.exhaust = true
+	var first := card("beastification")
+	var second := card("metalization")
+	s.hand = [card("requiem"), token, permanent, first, second]
+	for i in 3:
+		s = Rules.play_card(s, s.hand[0].id)
+	assert(s.recycle_used and not s.get("rebirth_used", false) and s.exhausted.size() == 3)
+	var block_before := int(s.player_block)
+	s = Rules.play_card(s, first.id)
+	assert(s.rebirth_used and s.discard == [first] and s.player_block == block_before)
+	s = Rules.play_card(s, second.id)
+	assert(s.exhausted.back().id == second.id and s.player_block == block_before + 6)
+	s = Rules.draw_refilled_hand(Rules.end_turn(s))
+	assert(not s.rebirth_used and s.hand[0].id == first.id)
+	s = Rules.play_card(s, first.id)
+	assert(s.rebirth_used and s.discard[0].id == first.id)
+
+
+func _check_eclipse() -> void:
+	var deck := PlainCards.deck()
+	var enemy := {"hp": 100, "actions": [{}]}
+	var s := Rules.start_battle(deck, 70, enemy, 70, ["eclipse", "gambit3", "bigPocket"], 20, null, 17, true)
+	assert(s.energy == 6 and s.hand.is_empty() and s.pending_draws == 0)
+	var view := {}
+	s = Rules.draw_opening_hand(s, view)
+	assert(s.pending_draws == 4 and s.hand.is_empty() and view.has("before"))
+	assert(Rules.end_turn(s).turn == 1)
+	for i in 4:
+		assert(s.pending_draws == 4 - i and s.hand.size() == i and s.dice.is_empty())
+		var top: int = s.piles[0].back().id
+		s = Rules.draw_from_file(s, 0, view)
+		assert(s.hand[i].id == top)
+	assert(s.hand.size() == 10 and s.pending_draws == 0 and view.dice_rolls.size() == 3)
+	var extra_file: int = s.piles.find_custom(func(p): return not p.is_empty())
+	assert(extra_file >= 0 and not Rules.can_draw_from_file(s, extra_file))
+	assert(Rules.draw_from_file(s, extra_file).hand.size() == 10)
+	s.pending_foresight_draws = 2
+	s = Rules.end_turn(s)
+	assert(s.pending_draws == 4 and s.energy == 3 and s.dice.size() == 3)
+	for i in 4:
+		s = Rules.draw_from_file(s, s.piles.find_custom(func(p): return not p.is_empty()))
+	assert(s.pending_draws == 2 and s.hand.size() == 4 and not s.has("eclipse_opening"))
+	s = Rules.start_battle(deck.slice(0, 7), 70, enemy, 70, ["eclipse"], 10, null, 17, true)
+	s.enemies[0].merge({"seals_pile": true, "sealed_turn": 1, "sealed_pile_index": 0}, true)
+	s = Rules.draw_opening_hand(s)
+	assert(s.pending_draws == 2 and not Rules.can_draw_from_file(s, 0))
+	assert(Rules.draw_from_file(s, 0).pending_draws == 2)
+	s = Rules.draw_from_file(Rules.draw_from_file(s, 1), 1)
+	assert(s.pending_draws == 0 and s.hand.size() == 2)
+	s = Rules.start_battle(deck.slice(0, 5), 70, {"hp": 10, "actions": [{}], "seals_pile": true}, 70, ["eclipse"])
+	assert(s.pending_draws == 0 and not s.has("eclipse_opening"))
+	# A partial file survives CLEAR in order, even when a full refill would overflow it.
+	s = state(["eclipse"])
+	var remaining := [card("strike"), card("defend"), card("strike")]
+	s.piles = [remaining.duplicate(true), []]
+	for i in 7:
+		s.discard.append(card("defend"))
+	s.pending_iron_song = [{"turns": 2, "amount": 5}]
+	s = Rules.end_turn(s, view)
+	assert(s.has("refill_draw_files") and view.has("cleared") and s.player_block == 0)
+	s = Rules.draw_refilled_hand(s, view)
+	assert(s.pending_draws == 4 and s.reshuffle_count == 1)
+	for i in 4:
+		s = Rules.draw_from_file(s, 0)
+		if i < 3:
+			assert(s.hand[i].id == remaining[2 - i].id)
+	assert(s.hand.size() == 4 and s.pending_draws == 0 and s.player_block == 5)
+	var ids := {}
+	for group in s.piles + [s.hand]:
+		assert(group.size() <= 7)
+		for c in group:
+			assert(not ids.has(c.id))
+			ids[c.id] = true
+	assert(ids.size() == 10)
+
+
 func _initialize() -> void:
+	_check_edition_tiers()
+	_check_star_editions()
+	_check_rebirth()
+	_check_eclipse()
 	_check_opening_preparation()
 	_check_refill_preparation()
 	var deck := PlainCards.deck()
@@ -138,9 +285,8 @@ func _initialize() -> void:
 	assert(after.piles.size() == 5 and after.hand.size() == 5 and after.cards_per_file == 4)
 	for pile in after.piles:
 		assert(pile.size() == 3)
-	after = state(["sunkenLegend"], deck)
-	assert(after.piles[0][0].rarity == "legendary" and after.piles[0][0].token)
-	assert(after.piles[0].size() == 5 and deck.size() == 20)
+	after = state(["sunkenLegend", "legendLeo", "metallurgy"], deck)
+	assert(after.deck_editions.is_empty() and after.piles.map(func(pile): return pile.size()) == [4, 4, 4, 4])
 	# Automatic forging needs no matching substrate in the deck and chooses distinct cards.
 	var forge_deck := [card("metalization"), card("beastification"), card("dash")]
 	after = state(["quickHammer"], forge_deck)
@@ -154,37 +300,30 @@ func _initialize() -> void:
 	for value in forge_deck:
 		assert(not value.get("forged", false), "battle forging must not mutate saved deck")
 	var dagger := card("obsidian_dagger")
-	var substrate := card("strike")
-	var opening := Rules.start_battle([dagger, substrate], 1000, {"hp": 100, "actions": [{}]},
+	var opening := Rules.start_battle([dagger], 1000, {"hp": 100, "actions": [{}]},
 		1000, ["quickHammer", "metallurgy"], 2, null, 17, true)
-	assert(opening.forge_count == 1 and opening.hand.size() == 1 and opening.hand[0].id == dagger.id)
-	assert(opening.hand[0].forge_costs_completed == [1] and opening.hand[0].forged)
-	assert(opening.piles[0].size() == 1 and opening.piles[0][0].id == substrate.id and opening.exhausted.is_empty())
+	assert(opening.forge_count == 1 and opening.hand.is_empty() and opening.piles[0].size() == 1)
+	opening = Rules.draw_opening_hand(opening)
+	assert(opening.hand[0].id == dagger.id and opening.hand[0].forge_costs_completed == [1] and opening.hand[0].forged)
 	assert(not dagger.has("forge_costs_completed") and not dagger.has("forged"))
 	var trace := {}
-	var stabbed := Rules.play_card(Rules.draw_opening_hand(opening), dagger.id, trace)
+	var stabbed := Rules.play_card(opening, dagger.id, trace)
 	assert(trace.hits.size() == 2 and stabbed.enemies[0].hp == 80)
+	var substrate := card("strike")
+	opening.piles = [[substrate]]
 	var forged_again := Rules.move_hand_card_to_file(opening, dagger.id, 0)
-	assert(forged_again.forge_count == 2 and forged_again.hand[0].forge_costs_completed == [1, 2])
+	assert(forged_again.forge_count == 2 and forged_again.hand.is_empty())
+	assert(forged_again.piles[0][0].forge_costs_completed == [1, 2])
 	assert(forged_again.exhausted.size() == 1 and forged_again.exhausted[0].id == substrate.id)
-	# Metallurgy retrieves both automatic forges and ordinary Solitaire forges.
-	after = state(["quickHammer", "metallurgy"], forge_deck)
-	forged = 0
-	for value in after.hand:
-		forged += 1 if value.get("forged", false) else 0
-	assert(forged == 2)
-	for pile in after.piles:
-		for value in pile:
-			assert(not value.get("forged", false))
 	before = state(["metallurgy"])
 	var forge_card := card("dash")
 	forge_card.forge_any = true
 	before.hand = [forge_card]
 	before.piles = [[card("strike")]]
 	after = Rules.move_hand_card_to_file(before, forge_card.id, 0)
-	assert(after.hand.size() == 1 and after.hand[0].id == forge_card.id and after.hand[0].forged)
-	assert(after.piles[0].size() == 1 and after.forge_count == 1)
-	# Giant refunds 2 energy for the first play per turn that costs 3 or more effective energy.
+	assert(after.hand.is_empty() and after.piles[0].back().id == forge_card.id and after.piles[0].back().forged)
+	assert(after.piles[0].size() == 2 and after.forge_count == 1)
+	# Retired editions in old decks must not refund energy.
 	before = state(["giant"])
 	var costly := {"id": 9101, "name": "고비용", "kind": "skill", "effect": "defend", "use_mode": "untargeted", "cost": 3, "value": 5, "revealed": true}
 	var moonstone_costly := {"id": 9102, "name": "할인됨", "kind": "skill", "effect": "defend", "use_mode": "untargeted", "cost": 3, "value": 5, "stickers": ["moonstone"], "revealed": true}
@@ -193,29 +332,14 @@ func _initialize() -> void:
 	before.energy = 2
 	before.hand = [costly.duplicate(true)]
 	after = Rules.play_card(before, 9101)
-	assert(after.hand.size() == 1 and after.energy == 2, "Giant cannot discount card affordability below 3")
-	assert(not after.get("giant_used", false))
+	assert(after.hand.size() == 1 and after.energy == 2)
 	before.energy = 3
 	before.hand = [moonstone_costly.duplicate(true)]
 	after = Rules.play_card(before, 9102)
-	assert(after.energy == 2 and after.giant_used, "Saved Moonstone must not change Giant eligibility")
+	assert(after.energy == 0 and after.hand.is_empty())
 	before.hand[0].battle_cost_discount = 1
 	after = Rules.play_card(before, 9102)
-	assert(after.energy == 1 and not after.get("giant_used", false), "A discounted 2-cost play does not consume Giant")
-	var other_costly := costly.duplicate(true)
-	other_costly.id = 9103
-	after.energy = 6
-	after.hand = [costly.duplicate(true), other_costly]
-	after = Rules.play_card(after, 9101)
-	assert(after.energy == 5 and after.giant_used, "The first 3+ cost play returns 2 energy")
-	after = Rules.play_card(after, 9103)
-	assert(after.energy == 2 and after.hand.is_empty(), "A second 3+ cost play in the same turn gets no refund")
-	after = Rules.end_turn(after)
-	assert(after.energy == 3 and not after.giant_used, "Giant resets at the next turn start")
-	after = Rules.draw_refilled_hand(after)
-	after.hand = [costly.duplicate(true)]
-	after = Rules.play_card(after, 9101)
-	assert(after.energy == 2 and after.giant_used)
+	assert(after.energy == 1 and after.hand.is_empty())
 	var odin := card("odin_spear")
 	before.forge_count = 2
 	assert(Rules.effective_card_cost(before, odin) == int(odin.cost) - 2)
@@ -267,19 +391,19 @@ func _initialize() -> void:
 	Rules._discard_card(before, card("strike"), false, false, true)
 	assert(before.hand.is_empty() and not before.get("cycle_used", false))
 	Rules._discard_card(before, card("strike"), true, true, true)
-	assert(before.hand.size() == 1 and before.cycle_used)
+	assert(before.hand.size() == 2 and before.cycle_used)
 	Rules._discard_card(before, card("strike"), true, true, true)
-	assert(before.hand.size() == 1)
+	assert(before.hand.size() == 2)
 	Status.begin_turn(before)
 	Rules._discard_card(before, card("strike"), false, true, true)
-	assert(before.hand.size() == 2)
+	assert(before.hand.size() == 3)
 	before = state(["cycle"])
 	before.player_confusion = 1
 	moving = card("defend")
 	before.hand = [moving, card("strike")]
 	before.piles = [[card("strike"), card("defend")]]
 	after = Rules.play_card(before, moving.id)
-	assert(after.cycle_used and after.hand.size() == 1 and after.confusion_sequence == 1)
+	assert(after.cycle_used and after.hand.size() == 2 and after.confusion_sequence == 1)
 	# A previously saved Prism must neither roll stickers nor disable Sharp Light.
 	before = state(["prism", "sharpLight"])
 	assert(before.deck_editions == ["sharpLight"])
@@ -326,5 +450,5 @@ func _initialize() -> void:
 		after = Rules.play_card(before, charge.id)
 		assert(after.enemies[0].hp == 9988)
 		assert(after.player_vulnerable == (1 if mode == "none" else 0))
-	print("PASS: editions, temporary Solitaire actions, Meteor stars, cycle, Prism, Charge resistance")
+	print("PASS: edition tiers, Eclipse, Rebirth, star interactions, cycle, Prism, Charge resistance")
 	quit()

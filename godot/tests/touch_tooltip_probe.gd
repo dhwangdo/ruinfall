@@ -60,7 +60,7 @@ func _run() -> void:
 			map.walkable[Vector2i(x, y)] = true
 	map.enemy_positions.append(enemy_tile)
 	map.enemy_encounters[enemy_tile] = 1
-	map.gates[gate_tile] = Gates.create_gate(gate_tile, 1, 11, Gates.kill_options_for_encounters({40: 3}))
+	map.gates[gate_tile] = Gates.create_gate(gate_tile, 1)
 	Rules.ensure_enemy_states(map, [])
 	Rules.reveal_visible(map, player)
 	assert(Rules.has_direct_sight_history(map, deck_tile))
@@ -98,7 +98,8 @@ func _run() -> void:
 	var gate_point := view.gate_anchor_global_rect(gate_tile).get_center()
 	_touch(gate_point, true)
 	await _hold()
-	assert(is_instance_valid(game.active_gate_hover_tooltip) and game.gate_hover_pinned)
+	assert(game.active_gate_hover_tooltip == null and game.gate_hover_pinned)
+	assert(view._focused_gate == gate_tile and not view._gate_can_open)
 	_touch(gate_point, false)
 	assert(game.tapped_tiles.is_empty())
 
@@ -107,6 +108,7 @@ func _run() -> void:
 	await _hold()
 	_touch(enemy_point, false)
 	assert(not view._enemy_hover_rows.is_empty() and not is_instance_valid(game.active_gate_hover_tooltip))
+	assert(view._focused_gate == Vector2i(-1, -1))
 	assert(game.tapped_tiles.is_empty())
 
 	_touch(deck_point, true)

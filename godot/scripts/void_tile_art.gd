@@ -2,6 +2,7 @@ extends RefCounted
 class_name PortVoidTileArt
 
 const TILE_PX := 32
+const LIT_REGIONS := [1, 2, 3, 4, 5, 6]
 const BOSS_TILE_COLOR := Color("#713ca7")
 const ATLAS_PAD := 1
 const ATLAS_STRIDE := TILE_PX + ATLAS_PAD * 2 # 34px padded slot -> 1px clamped border eliminates UV bleed
@@ -14,6 +15,153 @@ const FACE_TOP := TILE_PX - FACE_H # 20
 const FLOOR_BUCKET_VARIANTS := [7, 7, 7, 0, 0, 3, 3, 5, 5, 1, 1, 2, 2, 4, 4, 6]
 const FLOOR_TONE_SHIFTS := [0.0, -0.045, 0.035, -0.075]
 const FLOOR_OB_TONE_SHIFTS := [0.0, -0.008, 0.012, -0.012]
+
+# Depth of windblown sand along a wall. Both ends taper into the normal contact shadow.
+const SAND_BANKS := [
+	[0, 1, 2, 3, 5, 6, 7, 7, 7, 6, 6, 5, 4, 4, 4, 5, 5, 5, 5, 5, 4, 4, 3, 3, 3, 3, 2, 2, 1, 1, 0, 0],
+	[0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 4, 5, 6, 6, 7, 7, 8, 8, 9, 9, 9, 9, 8, 8, 7, 5, 3, 2, 1, 1, 0, 0],
+]
+
+# Faint spore flecks on a few Colony slabs. Dots leave the stone unchanged.
+const SPORE_FLECKS := [
+	"......2..10",
+	"..330..2",
+	".23100....220",
+	"..100..2..10",
+	"....2",
+	".210..330",
+	"......100..2",
+	"....2",
+	"........21",
+]
+const SPORE_OPACITY := [0.39, 0.22, 0.28, 0.51]
+
+# Decorate the existing atlas variants. Dots preserve the masonry underneath.
+const IRON := [Color("#110f12"), Color("#3c241c"), Color("#753c25"), Color("#995033"), Color("#ac8566")]
+const RUSTED_RING := [
+	"...0000",
+	"..042210",
+	"..030110",
+	"..00200",
+	".0433320",
+	"04000.020",
+	"030...010",
+	"020...020",
+	".0200030",
+	"..12210",
+	"...000",
+]
+const RUSTED_CHAIN := [
+	".0000.................0000",
+	"043210...............043210",
+	"032010...............020210",
+	".00220..............03200",
+	"..04020............03020",
+	"...012030........030120",
+	"....004020......040200",
+	"......0130043200220",
+	".......00330002300",
+	".........0123200",
+	"..........0000",
+]
+const TISSUE := [Color("#210e1b"), Color("#481425"), Color("#792239"), Color("#9a3346"), Color("#ba5456")]
+const WALL_VEINS := [
+	"..........1",
+	"....1......21......1",
+	".....212...321....21",
+	".......131132110021.....21",
+	".........343323321...1231",
+	".....122221231002343221",
+	"..13210...320....12001121",
+	".210.....231.....12.....1",
+	"1.....123110......21",
+	".......21.1........1",
+	"......1....1",
+]
+const WALL_GROWTH := [
+	".............1....1",
+	"..1......11221...21",
+	"...11...2343321.12",
+	"....12213433221221..12",
+	".....1323222113343221",
+	"...12332111102332221...1",
+	"13221012000001221112321",
+	".10...21...110001...12321",
+	"......1...12....1.....121",
+	".....21...1......1......1",
+	".....1...1",
+]
+
+# Hairline fractures have a dark edge and a broken glint on the lower lip.
+const ICE_FISSURE := [
+	".......................2",
+	"......................02",
+	"....................002",
+	"...................031",
+	"...................02",
+	".......2..........02",
+	"........01......003",
+	"..........0000.031",
+	"............0302",
+	".............02",
+	"...........003",
+	"..........031",
+	".......0002",
+	"......03102",
+	".....02...0",
+	".....0....02",
+	"...002....02",
+	"..02.......1",
+	".1.........0",
+	"............1",
+]
+const ICE_FORK := [
+	"................1",
+	"1..............01",
+	".002...........0",
+	"...01........001",
+	"....002......02......1",
+	"......000...02....001",
+	"........3000030000",
+	"..........302.3",
+	"..........02",
+	"........003",
+	".......03",
+	".......0",
+	"......1",
+]
+
+# Partial carvings, worn through to bare stone in places.
+const TOMB_WINGS := [
+	".........1",
+	"........0.0",
+	"1......0...1.....0",
+	".00....1...0...00",
+	"..2001..0.0..102",
+	"..1..00..0..00",
+	"...00.20.0.0..01",
+	".....01..0..00",
+	"......20.0.02",
+	"........1.0",
+	".........0",
+	".........0",
+	".........1",
+]
+const TOMB_ARCH := [
+	"......10001",
+	"....00.....0",
+	"...0.20001..0",
+	"..0..0...20..1",
+	"..1.0.....0",
+	"....0..1..1..0",
+	"..0....0.....0",
+	"..0....0..0..1",
+	"..0.1..0..0",
+	"....0..0..1",
+	".......1.....0",
+	"1000.10000..001",
+	"..22..2..22",
+]
 
 # 8 asymmetric ancient masonry courses for 2.5D south-facing walls (varied stone widths, staggered joints, course heights).
 const WALL_UPPER_JOINTS := [
@@ -55,6 +203,46 @@ const WALL_TOP_NOTCHES := [
 	[5, 13, 22, 23],
 	[12, 13, 25, 26],
 	[3, 4, 15, 23, 24],
+]
+
+# Jade crystals are baked into the wall atlas. Dots leave the stone underneath intact.
+const SHOW_WALL_CRYSTALS := false
+const CRYSTAL_COLORS := [
+	Color("#0d203b"), Color("#155264"), Color("#278689"),
+	Color("#42b498"), Color("#88e0bb"), Color("#d2f7d1"),
+]
+const TALL_CRYSTAL := [
+	".........0..........",
+	"........050.........",
+	".......05410........",
+	".......04410........",
+	"......0454210.......",
+	"......0443310...00..",
+	".00...0433210..040..",
+	".040..0433210.05410.",
+	".0340.0332210043310.",
+	".05330.33121043210..",
+	"..0433032121033210..",
+	"..034203212043210...",
+	"...03220212032210...",
+	"00.032201103211000..",
+	"040.022012032104310.",
+	".03201001102103210..",
+	"..011102201102110...",
+	"....00011111100.....",
+]
+const SMALL_CRYSTAL := [
+	"....0.........",
+	"...050........",
+	"...0430...00..",
+	"...04310.0410.",
+	"00.0321005410.",
+	"040033104320..",
+	"032032103210..",
+	".032021032000.",
+	"..02101010310.",
+	"...010011110..",
+	"....000000....",
 ]
 
 # 8 craggy, richly zigzagged fractured-bedrock silhouettes (32px wide, depth 3..11px):
@@ -112,39 +300,39 @@ const REGION_PALETTES := [
 		"floor": Color("#b8b8b8"), "floor_dark": Color("#929292"), "floor_hi": Color("#d1d1d1"),
 		"wall_face": Color("#cacaca"), "wall_top": Color("#e5e5e5"), "wall_hi": Color("#fafafa"),
 	},
-	# Region 1 (Mint Ruin — pale mint slabs, emerald seams, deep green masonry)
+	# Region 1 (Landing — ivory slabs and dark jade masonry)
 	{
-		"ink": Color("#041b17"), "chasm": Color("#082c25"),
-		"floor": Color("#a9cdb9"), "floor_dark": Color("#83ab94"), "floor_hi": Color("#bddbc9"),
-		"wall_face": Color("#185b47"), "wall_top": Color("#36946b"), "wall_hi": Color("#83e6ad"),
+		"ink": Color("#091822"), "chasm": Color("#0c1c26"), "ledge": Color("#286368"),
+		"floor": Color("#b8b5a3"), "floor_dark": Color("#8e9184"), "floor_hi": Color("#d2cab3"),
+		"wall_face": Color("#214845"), "wall_top": Color("#447c70"), "wall_hi": Color("#a8cfac"),
 	},
-	# Region 2 (Pale Forged Iron — cool blued steel, distinctly steelier than R4 glacier ice)
+	# Region 2 (Rusted Prison — worn iron and warm torchlight)
 	{
-		"ink": Color("#080a0e"), "chasm": Color("#0f141c"),
-		"floor": Color("#5d6a7a"), "floor_dark": Color("#3b4552"), "floor_hi": Color("#758496"),
-		"wall_face": Color("#99a7b8"), "wall_top": Color("#c4d1e0"), "wall_hi": Color("#dfe9f5"),
+		"ink": Color("#110f13"), "chasm": Color("#0e121b"), "ledge": Color("#583a2b"),
+		"floor": Color("#827a73"), "floor_dark": Color("#5e5854"), "floor_hi": Color("#a09586"),
+		"wall_face": Color("#333339"), "wall_top": Color("#5d504a"), "wall_hi": Color("#ab734e"),
 	},
-	# Region 3 (Weathered Sandstone Temple)
+	# Region 3 (Dry Sea — windblown sand and ochre sandstone)
 	{
-		"ink": Color("#100b06"), "chasm": Color("#18130c"),
-		"floor": Color("#7c6848"), "floor_dark": Color("#52432c"), "floor_hi": Color("#917b58"),
-		"wall_face": Color("#b8a17c"), "wall_top": Color("#d8c49f"), "wall_hi": Color("#ecdbbc"),
+		"ink": Color("#302017"), "chasm": Color("#1c1513"), "ledge": Color("#865029"),
+		"floor": Color("#dcae58"), "floor_dark": Color("#a46229"), "floor_hi": Color("#ffe4a0"),
+		"wall_face": Color("#82512e"), "wall_top": Color("#ae703a"), "wall_hi": Color("#e5b86b"),
 	},
-	# Region 4 (Frozen Citadel — vivid glacier turquoise-cyan)
+	# Region 4 (Crystal Forest — cobalt ice and midnight-blue stone)
 	{
-		"ink": Color("#050c0e"), "chasm": Color("#0a191e"),
-		"floor": Color("#3d727c"), "floor_dark": Color("#234952"), "floor_hi": Color("#548f9a"),
-		"wall_face": Color("#81b9c2"), "wall_top": Color("#b0e2e8"), "wall_hi": Color("#d5f5f8"),
+		"ink": Color("#090f25"), "chasm": Color("#070d1d"), "ledge": Color("#253e75"),
+		"floor": Color("#476cae"), "floor_dark": Color("#2d4785"), "floor_hi": Color("#7499ce"),
+		"wall_face": Color("#1e2f53"), "wall_top": Color("#39528b"), "wall_hi": Color("#88b5eb"),
 	},
-	# Region 5 (Ashen Caldera Ruin)
+	# Region 5 (Colony — dusty rose stone and wine-red shadows)
 	{
-		"ink": Color("#110907"), "chasm": Color("#1a100d"),
-		"floor": Color("#775347"), "floor_dark": Color("#4f342b"), "floor_hi": Color("#8e6659"),
-		"wall_face": Color("#b58e81"), "wall_top": Color("#d6b4a7"), "wall_hi": Color("#ead0c5"),
+		"ink": Color("#1b101b"), "chasm": Color("#130d18"), "ledge": Color("#722d49"),
+		"floor": Color("#985b78"), "floor_dark": Color("#663b52"), "floor_hi": Color("#bc8195"),
+		"wall_face": Color("#422332"), "wall_top": Color("#70374b"), "wall_hi": Color("#b96776"),
 	},
-	# Region 6 (Twilight Sanctum)
+	# Region 6 (Tomb of the Gods — ash violet stone)
 	{
-		"ink": Color("#0b0811"), "chasm": Color("#120e1a"),
+		"ink": Color("#0b0811"), "chasm": Color("#120e1a"), "ledge": Color("#41344f"),
 		"floor": Color("#625275"), "floor_dark": Color("#403350"), "floor_hi": Color("#78668d"),
 		"wall_face": Color("#9f8eb3"), "wall_top": Color("#c4b5d6"), "wall_hi": Color("#ddd2ed"),
 	},
@@ -154,7 +342,21 @@ const REGION_PALETTES := [
 		"floor": Color("#060709"), "floor_dark": Color("#020203"), "floor_hi": Color("#1d202b"),
 		"wall_face": Color("#9ea4b2"), "wall_top": Color("#d4d8e2"), "wall_hi": Color("#eff2f9"),
 	},
+	# The gateway and Time Room keep the original unlit stone.
+	{
+		"ink": Color("#041b17"), "chasm": Color("#082c25"),
+		"floor": Color("#a9cdb9"), "floor_dark": Color("#83ab94"), "floor_hi": Color("#bddbc9"),
+		"wall_face": Color("#185b47"), "wall_top": Color("#36946b"), "wall_hi": Color("#83e6ad"),
+	},
+	{
+		"ink": Color("#080a0e"), "chasm": Color("#0f141c"),
+		"floor": Color("#5d6a7a"), "floor_dark": Color("#3b4552"), "floor_hi": Color("#758496"),
+		"wall_face": Color("#99a7b8"), "wall_top": Color("#c4d1e0"), "wall_hi": Color("#dfe9f5"),
+	},
 ]
+const MINT_STONE := 8
+const FORGED_IRON := 9
+const UNLIT_PALETTES := {1: MINT_STONE, 2: FORGED_IRON}
 
 static var _floor_cache: Dictionary = {}
 static var _floor_shadow_cache: Dictionary = {}
@@ -304,24 +506,49 @@ static func get_floor_shadow_atlas_rect(region_index: int, wall_mask_8bit: int,
 	var pal_idx := region_index if region_index >= 0 and region_index < REGION_PALETTES.size() else 0
 	# Adjacent slabs share a weathering patch. Never mark the edit-area threshold.
 	var wear := 0
-	if position.x >= 0 and mask < 16 and _pos_hash(position / 2, 79) % 5 == 0:
-		wear = 1 + (_pos_hash(position, 80) & 1)
+	if position.x >= 0 and mask < 16:
+		if pal_idx == 3:
+			wear = _pos_hash(position, 79) % 3
+		elif _pos_hash(position / 2, 79) % 5 == 0:
+			wear = 1 + (_pos_hash(position, 80) & 1)
 	var slot_key := 0x20000 | (wear << 8) | mask
 	var atlas := _get_or_create_atlas(pal_idx)
 	var slots: Dictionary = atlas["slots"]
 	if slots.has(slot_key):
 		return slots[slot_key]
 	var img := _build_floor_shadow_image(pal_idx, mask)
-	if wear:
+	if wear and pal_idx == 3:
+		_draw_sand_drift(img, mask, wear)
+	elif wear:
 		_weather_edge(img, pal_idx, mask, wear)
 	return _pack_tile_into_atlas(pal_idx, slot_key, img)
+
+
+static func _draw_sand_drift(img: Image, mask: int, wear: int) -> void:
+	var pal: Dictionary = REGION_PALETTES[3]
+	var edge := mask & -mask
+	var profile: Array = SAND_BANKS[wear - 1]
+	var sunlit := Color(pal.floor_hi, 0.32)
+	var shaded := Color(pal.floor_dark, 0.23)
+	var lip := Color(pal.floor_dark, 0.38)
+	for x in range(1, TILE_PX - 1):
+		var h := _pos_hash(Vector2i(x, wear), 87)
+		var depth: int = profile[x]
+		for y in range(2, depth + 1):
+			var p := Vector2i(x, y)
+			match edge:
+				2: p = Vector2i(TILE_PX - 1 - y, x)
+				4: p = Vector2i(x, TILE_PX - 1 - y)
+				8: p = Vector2i(y, x)
+			var crest := y == depth - 1 and (h & 6) != 0
+			img.set_pixelv(p, sunlit if crest else (lip if y == depth else shaded))
 
 
 static func _weather_edge(img: Image, pal_idx: int, mask: int, wear: int) -> void:
 	var palette: Dictionary = REGION_PALETTES[pal_idx]
 	var stone: Color = palette.floor_dark
 	var shade := stone.lerp(palette.ink, 0.46)
-	var moss := stone.lerp(Color("#657e45"), 0.32 if pal_idx in [1, 4] else 0.08)
+	var moss := stone.lerp(Color("#657e45"), 0.32 if pal_idx in [1, MINT_STONE] else 0.08)
 	var edge := mask & -mask
 	for x in range(2, 30):
 		var h := _pos_hash(Vector2i(x, wear), 18)
@@ -520,6 +747,13 @@ static func _build_floor_image(pal_idx: int, variant: int, tone_idx: int) -> Ima
 	var crack_col := Color("#010102") if is_obsidian else floor_dark.darkened(0.18)
 	var scuff_col := Color("#12141c") if is_obsidian else floor_dark.lerp(slab, 0.45)
 	var chip_col := Color("#191c25") if is_obsidian else floor_dark.lerp(slab, 0.20)
+	if pal_idx == 3:
+		# The buried joints still indicate the extent of each walkable cell.
+		slab = slab.lerp(floor_base, 0.65)
+		grid_col = slab.lerp(floor_dark, 0.33)
+		worn_grid = slab.lerp(floor_dark, 0.13)
+		hi_col = slab.lerp(floor_hi, 0.17)
+		crack_col = slab.lerp(floor_dark, 0.57)
 
 	var img := Image.create(TILE_PX, TILE_PX, false, Image.FORMAT_RGBA8)
 	img.fill(slab)
@@ -595,7 +829,53 @@ static func _build_floor_image(pal_idx: int, variant: int, tone_idx: int) -> Ima
 			img.set_pixel(15, 30, chip_col)
 			img.set_pixel(30, 12, scuff_col)
 
+	if pal_idx == 5 and variant in [2, 4, 5, 6]:
+		_draw_spore_flecks(img, variant, tone_idx, floor_dark, floor_hi)
+	# Variant 6 occupies one of the 16 floor buckets. Keep the original grout intact.
+	if variant == 6 and pal_idx == 4:
+		var ice := [slab.lerp(floor_dark, 0.48), slab.lerp(floor_dark, 0.23),
+			slab.lerp(floor_hi, 0.42), slab.lerp(Color("#b8def4"), 0.41)]
+		if tone_idx % 2 == 0:
+			_stamp_detail(img, Vector2i(4, 5), ICE_FISSURE, ice, tone_idx)
+		else:
+			_stamp_detail(img, Vector2i(7, 9), ICE_FORK, ice, tone_idx)
+	elif variant == 6 and pal_idx == 6:
+		var cut := [slab.lerp(floor_dark, 0.57), slab.lerp(floor_dark, 0.28), slab.lerp(floor_hi, 0.48)]
+		var carving := TOMB_WINGS if tone_idx < 2 else TOMB_ARCH
+		var origin := Vector2i(5, 7) if tone_idx % 2 == 0 else Vector2i(10, 12)
+		_stamp_detail(img, origin, carving, cut)
 	return img
+
+
+static func _stamp_detail(img: Image, origin: Vector2i, rows: Array, colors: Array, flip: int = 0) -> void:
+	for y in rows.size():
+		var row: String = rows[y]
+		for x in row.length():
+			if row[x] == ".":
+				continue
+			var p := origin + Vector2i(x, y)
+			if flip & 1:
+				p.x = TILE_PX - 1 - p.x
+			if flip & 2:
+				p.y = TILE_PX - 1 - p.y
+			img.set_pixelv(p, colors[int(row[x])])
+
+
+static func _draw_spore_flecks(img: Image, variant: int, tone_idx: int, dark: Color, bright: Color) -> void:
+	var start := Vector2i(2 + (variant * 9 + tone_idx * 7) % 14, 3 + (variant + tone_idx * 7) % 13)
+	for y in SPORE_FLECKS.size():
+		var row: String = SPORE_FLECKS[y]
+		for x in row.length():
+			if row[x] == ".":
+				continue
+			var p := start + Vector2i(x, y)
+			if (tone_idx & 1) != 0:
+				p.x = TILE_PX - 1 - p.x
+			if (tone_idx & 2) != 0:
+				p.y = TILE_PX - 1 - p.y
+			var index := int(row[x])
+			var tint := dark if index < 2 else bright
+			img.set_pixelv(p, img.get_pixelv(p).lerp(tint, SPORE_OPACITY[index]))
 
 
 static func _build_floor_shadow_image(pal_idx: int, mask: int) -> Image:
@@ -647,6 +927,22 @@ static func _build_floor_shadow_image(pal_idx: int, mask: int) -> Image:
 		img.set_pixel(0, 0, Color(ink.r, ink.g, ink.b, 0.64))
 		img.set_pixel(1, 0, Color(ink.r, ink.g, ink.b, 0.50))
 		img.set_pixel(0, 1, Color(ink.r, ink.g, ink.b, 0.48))
+
+	if pal_idx in LIT_REGIONS:
+		# Broader contact shadows, baked once into the cached shadow tiles.
+		for y in TILE_PX:
+			var vertical := 0.46 * pow(maxf(0.0, 1.0 - y / 10.0), 2.0) if wall_n else 0.0
+			if wall_s:
+				vertical += 0.23 * pow(maxf(0.0, 1.0 - (TILE_PX - 1 - y) / 5.0), 2.0)
+			for x in TILE_PX:
+				var shade := vertical
+				if wall_w and x < 6:
+					shade += 0.29 * pow(1.0 - x / 6.0, 2.0)
+				if wall_e and x >= TILE_PX - 5:
+					shade += 0.26 * pow(1.0 - (TILE_PX - 1 - x) / 5.0, 2.0)
+				if shade > 0.0:
+					var alpha := img.get_pixel(x, y).a
+					img.set_pixel(x, y, Color(ink, lerpf(alpha, 1.0, shade)))
 
 	# 1px crisp ink threshold where a normal floor meets a dark safe_area room,
 	# aligning the doorway flush with the adjacent walls' 1px ink outline.
@@ -858,7 +1154,45 @@ static func _build_wall_image(pal_idx: int, mask: int, variant: int) -> Image:
 			img.set_pixel(fissure[i], 20 + i, face.darkened(0.61))
 			img.set_pixel(fissure[i] + 1, 20 + i, face.lightened(0.10))
 		img.fill_rect(Rect2i(11, 19, 4, 2), face.darkened(0.4))
+	# Only the front course has room for fixtures. Never extend into a walkable cell.
+	if mask & 4:
+		if pal_idx == 2:
+			if variant == 1:
+				_stamp_detail(img, Vector2i(13, 19), RUSTED_RING, IRON)
+			elif variant == 5:
+				_stamp_detail(img, Vector2i(3, 19), RUSTED_CHAIN, IRON)
+		elif pal_idx == 5:
+			if variant == 2:
+				_stamp_detail(img, Vector2i(2, 20), WALL_VEINS, TISSUE)
+			elif variant == 6:
+				_stamp_detail(img, Vector2i(4, 20), WALL_GROWTH, TISSUE)
+	if SHOW_WALL_CRYSTALS and pal_idx == 4:
+		_draw_wall_crystals(img, mask, variant)
 	return img
+
+
+static func _draw_wall_crystals(img: Image, mask: int, variant: int) -> void:
+	var tall := mask == 4 and variant in [4, 6]
+	var side := mask in [2, 8] and variant == 1
+	var small := (mask == 4 and variant == 1) or (mask in [6, 12] and variant == 2)
+	if not (tall or small or side):
+		return
+	var pixels := TALL_CRYSTAL if tall else SMALL_CRYSTAL
+	var width: int = pixels[0].length()
+	var left := 11 if variant == 1 else 5
+	var top := FACE_TOP + (4 if tall else 1) - pixels.size()
+	for y in pixels.size():
+		for x in width:
+			var value: String = pixels[y][x]
+			if value == ".":
+				continue
+			var px := left + (width - 1 - x if variant == 6 else x)
+			var py := top + y
+			if side:
+				# Turn the cluster outwards so its base stays on the narrow ledge.
+				px = 12 - y if mask == 8 else 19 + y
+				py = 9 + x
+			img.set_pixel(px, py, CRYSTAL_COLORS[int(value)])
 
 
 static func _ruin_cliff_cid(x: int, fy: int, variant: int) -> int:
@@ -999,6 +1333,11 @@ static func _build_chasm_image(pal_idx: int, mask: int, variant: int, transparen
 	img.fill(Color(0.0, 0.0, 0.0, 0.0) if transparent_bg else chasm_base)
 
 	if north_ledge:
+		if pal.has("ledge") and not transparent_bg:
+			var ledge_color: Color = pal["ledge"]
+			for y in TILE_PX:
+				var fade := 0.7 * pow(1.0 - float(y) / TILE_PX, 2.4)
+				img.fill_rect(Rect2i(0, y, TILE_PX, 1), chasm_base.lerp(ledge_color, fade))
 		var v := variant & 7
 		var prof: Array = CHASM_DROP_PROFILES[v]
 		var deep_splits: Array = CHASM_DEEP_SPLITS[v]

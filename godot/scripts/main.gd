@@ -20,6 +20,7 @@ const CardCatalog = preload("res://scripts/card_catalog.gd")
 const DeckEditions = preload("res://scripts/deck_editions.gd")
 const DeckEditorRules = preload("res://scripts/deck_editor_rules.gd")
 const MapRules = preload("res://scripts/map_rules.gd")
+const GoldThread = preload("res://scripts/gold_thread.gd")
 const MapView = preload("res://scripts/map_view.gd")
 const TitleScreen = preload("res://scripts/title_screen.gd")
 const DefeatScreen = preload("res://scripts/defeat_screen.gd")
@@ -48,6 +49,8 @@ const BattleDropButtonScript = preload("res://scripts/battle_drop_button.gd")
 const BattleDropStyle = preload("res://scripts/battle_drop_style.gd")
 const BattleCardDragSourceScript = preload("res://scripts/battle_card_drag_source.gd")
 const CompactCardView = preload("res://scripts/compact_card_view.gd")
+const LegendaryArt = preload("res://scripts/legendary_card_art.gd")
+const EventArt = preload("res://scripts/event_card_art.gd")
 const SolitaireRules = preload("res://scripts/solitaire_rules.gd")
 const BattleSetup = preload("res://scripts/battle_setup.gd")
 const BattleBoardLayoutScript = preload("res://scripts/battle_board_layout.gd")
@@ -704,6 +707,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	elif auto_travel_active or map_travel_active:
 		return
+	elif key_event.keycode == KEY_BACKSPACE:
+		var room := GoldThread.room_at(run_state.map, run_state.position)
+		if not room.is_empty() and room.path.size() > 1:
+			_try_move(room.path[-2])
+			get_viewport().set_input_as_handled()
 	elif key_event.keycode == KEY_G:
 		_quick_pick_up_floor_items()
 		get_viewport().set_input_as_handled()
@@ -719,7 +727,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 
 func _sort_battle_hand() -> void:
-	if battle_turn_resolving or battle_draw_presentation.active \
+	if int(battle_state.get("pending_smuggle", 0)) > 0 or battle_turn_resolving or battle_draw_presentation.active \
 			or battle_play_queue.busy or not battle_play_queue.entries.is_empty():
 		return
 	selected_battle_hand_card_id = -1
@@ -1695,6 +1703,7 @@ func _refresh_map_after_turn() -> void:
 		_map_hud.hp.value = clampi(int(run_state["player_hp"]), 0, int(_map_hud.hp.max_value))
 		var low_hp := float(run_state["player_hp"]) <= float(run_state["max_hp"]) * 0.30
 		MapHudStyle.style_hp_fill_only(_map_hud.hp, map_hud_theme, low_hp)
+		_update_thread_health()
 		_map_hud.hp_text.text = "%d / %d" % [run_state["player_hp"], run_state["max_hp"]]
 	if RunEconomy.GOLD_ENABLED:
 		_map_hud.gold.text = "%d" % int(run_state["gold"])
@@ -2024,11 +2033,12 @@ func _on_map_tile_pressed(destination: Vector2i) -> void:
 		var room_has_click_action := current_room_type in ["stickerAltar", "tinkerer", "cardTransmuter",
 			"demolitionSite", "leapOfFaith", "wayfinder", "timeRoomGate", "timeReturnPortal",
 			"extractionShrine", "recoveryShrine", "vitalityShrine", "mindEyeShrine", "transformShrine",
-			"treasureChest", "blessing", "portal", "safePortal", "heal"]
+			"treasureChest", "blessing", "portal", "safePortal", "heal", "bossWell"]
 		if not room_has_click_action:
 			_quick_pick_up_floor_items()
 			return
 	if map_debug_controller.session.active and not MapRules.is_bump_tile(map_data, destination) \
+		and GoldThread.room_at(map_data, current).is_empty() and GoldThread.room_at(map_data, destination).is_empty() \
 		and maxi(absi(destination.x - current.x), absi(destination.y - current.y)) > 1 \
 		and MapRules.is_in_map_bounds_for(run_state["map"], destination):
 		map_debug_controller.teleport(self, destination)
@@ -2103,6 +2113,12 @@ func _try_move(destination: Vector2i, confirm_gate: bool = false, key: Key = KEY
 			return
 		_begin_map_travel(route)
 		return
+	if not GoldThread.move(map_data, origin, destination):
+		_bump_wall(destination - origin, false)
+		return
+	if key != KEY_NONE and GoldThread.can_pull(map_data, destination):
+		# Stop the same held arrow from immediately unrolling the completed loop.
+		_bump_key = key
 	if MapRules.room_type_at(map_data, destination) == "mercury":
 		if auto_travel_step_in_progress or map_travel_step_in_progress:
 			return
@@ -2258,7 +2274,9 @@ func _on_portal_pointer_changed(pressed: bool, tile: Vector2i) -> void:
 	if screen_name != "map" or auto_travel_active or map_travel_active or _inspection_touches.size() > 1:
 		return
 	var kind := MapRules.room_type_at(run_state.map, tile)
-	if (tile - Vector2i(run_state.position)).length_squared() <= 2 \
+	if tile == run_state.position and GoldThread.can_pull(run_state.map, tile):
+		_begin_portal_hold(KEY_NONE, tile)
+	elif (tile - Vector2i(run_state.position)).length_squared() <= 2 \
 			and (kind == "leapOfFaith" or _portal_available(run_state.map, tile, kind)):
 		_begin_portal_hold(KEY_NONE, tile)
 
@@ -2302,7 +2320,16 @@ func _tick_portal_hold(now_ms: int) -> void:
 		return
 	_cancel_portal_hold()
 	var room_type := MapRules.room_type_at(run_state.map, _portal_hold_tile)
-	if room_type == "leapOfFaith":
+	if room_type == GoldThread.TERRAIN and _portal_hold_tile == run_state.position:
+		var room := GoldThread.room_at(run_state.map, run_state.position)
+		if GoldThread.pull(run_state):
+			game_audio.effect("statue_break")
+			map_camera_center = Vector2(room.center) + Vector2(0.5, 0.5)
+			_save_run()
+			_refresh_map_after_turn()
+			if is_instance_valid(active_map_view):
+				active_map_view.play_thread_pull(room)
+	elif room_type == "leapOfFaith":
 		_activate_terrain(_portal_hold_tile, room_type)
 	elif _portal_available(run_state.map, _portal_hold_tile, room_type):
 		_enter_portal(room_type)
@@ -2318,7 +2345,9 @@ func _use_current_map_tile(key: Key = KEY_NONE) -> void:
 		return
 	var current: Vector2i = run_state["position"]
 	var map_data: Dictionary = run_state["map"]
-	if MapRules.room_type_at(map_data, current) in MapRules.BUMP_TERRAINS:
+	if key != KEY_NONE and GoldThread.can_pull(map_data, current):
+		_begin_portal_hold(key, current)
+	elif MapRules.room_type_at(map_data, current) in MapRules.BUMP_TERRAINS:
 		_bump_terrain(current, key)
 	elif key != KEY_NONE:
 		# Preserve the interaction shortcut only when its target is unambiguous.
@@ -2371,7 +2400,7 @@ func _activate_terrain(current: Vector2i, room_type: String) -> void:
 	if NonmodalTerrainRules.is_nonmodal_kind(room_type):
 		_try_execute_nonmodal_terrain(current)
 		return
-	if room_type == "heal":
+	if room_type in ["heal", "bossWell"]:
 		var altar: Dictionary = map_data.get("choice_altar_tiles", {}).get(current, {})
 		var hp := int(run_state.player_hp)
 		var maximum := int(run_state.max_hp)
@@ -2381,7 +2410,7 @@ func _activate_terrain(current: Vector2i, room_type: String) -> void:
 			run_state.player_hp = mini(maximum, hp + floori(maximum * 0.2))
 		else:
 			# A full bar of healing overflows by exactly the pre-heal HP.
-			if MapRules.is_gateway_tile(map_data, current):
+			if room_type == "heal" and MapRules.is_gateway_tile(map_data, current):
 				overflow = hp
 			var bonus := floori(overflow * 0.2)
 			run_state.well_bonus_hp = int(run_state.get("well_bonus_hp", 0)) + bonus
@@ -2550,6 +2579,8 @@ func _floor_deck_id_exists(deck_id: String) -> bool:
 
 
 func _is_live_map_enemy(position: Vector2i) -> bool:
+	if run_state.map.get("room_types", {}).get(position) == "gatewayBoss":
+		return true
 	return run_state["map"].get("enemy_positions", []).has(position) \
 		and not run_state.get("defeated_enemies", []).has(position)
 
@@ -2631,9 +2662,11 @@ func _deterministic_battle_seed(enemy_position: Vector2i, encounter_index: int) 
 
 func _prepare_map_encounter(enemy_position: Vector2i, encounter_rng: RandomNumberGenerator) -> Dictionary:
 	var encounter_index := int(run_state["map"].get("enemy_encounters", {}).get(enemy_position, 0))
+	var region := MapRules.region_index_at(enemy_position)
+	if MapRules.room_type_at(run_state.map, enemy_position) == "gatewayBoss":
+		encounter_index = MapRules.gateway_boss_encounter(run_state.map, enemy_position)
 	var battle_seed := _deterministic_battle_seed(enemy_position, encounter_index)
 	encounter_rng.seed = battle_seed ^ 0x5f3759df
-	var region := MapRules.region_index_at(enemy_position)
 	var encounter := EnemyCatalog.create_encounter(encounter_index, encounter_rng, region)
 	var prepared := BattleSetup.prepare_encounter(encounter, int(run_state.get("gods_lament_charges", 0)),
 		int(run_state.get("gate_next_battle_enemy_strength", 0)))
@@ -2650,6 +2683,9 @@ func _map_enemy_hover_rows(enemy_position: Vector2i) -> Array[Dictionary]:
 	if not _is_live_map_enemy(enemy_position):
 		return rows
 	var map_data: Dictionary = run_state["map"]
+	if MapRules.room_type_at(map_data, enemy_position) == "gatewayBoss" \
+			and MapRules.visible_gateway_boss(map_data, run_state.position) != enemy_position:
+		return rows
 	var enemy_memory: Dictionary = map_data.get("enemy_memory", {})
 	var is_remembered := MapRules.is_cell_seen_for_display(map_data, enemy_position) \
 		and enemy_memory.find_key(enemy_position) != null
@@ -2673,7 +2709,8 @@ func _start_battle_now(enemy_position: Vector2i) -> void:
 	battle_turn_resolving = false
 	run_state["encounter_position"] = enemy_position
 	run_state["battle_retreat_position"] = _find_battle_retreat_tile()
-	RegionExit.on_battle_started(run_state["map"], enemy_position)
+	if MapRules.room_type_at(run_state.map, enemy_position) != "gatewayBoss":
+		RegionExit.on_battle_started(run_state["map"], enemy_position)
 	_write_run_checkpoint()
 	var active_deck: Dictionary = {}
 	for deck in run_state.get("owned_decks", []):
@@ -2691,7 +2728,8 @@ func _start_battle_now(enemy_position: Vector2i) -> void:
 	var confiscations: Array = []
 	battle_state = BattleRules.start_battle(
 		run_state["deck"], int(run_state["player_hp"]), prepared["encounter"],
-		int(run_state["max_hp"]), active_editions, active_capacity, null, int(prepared["battle_seed"]), true, confiscations
+		int(run_state["max_hp"]), active_editions, active_capacity, null, int(prepared["battle_seed"]), true, confiscations,
+		run_state.get("inventory_cards", [])
 	)
 	if gate_debuff_stacks > 0:
 		for _stack in range(gate_debuff_stacks):
@@ -2737,8 +2775,8 @@ func _interact_with_closed_gate(gate_pos: Vector2i) -> void:
 	var map_data: Dictionary = run_state["map"]
 	if not MapRules.is_cell_seen_for_display(map_data, gate_pos, map_debug_controller.session.active):
 		return
-	if is_instance_valid(active_gate_hover_tooltip) and gate_hover_position == gate_pos:
-		var requirement := MapGateRules.single_kill_requirement(MapRules.gate_at(map_data, gate_pos))
+	if gate_hover_position == gate_pos:
+		var requirement := MapGateRules.single_requirement(MapRules.gate_at(map_data, gate_pos))
 		if not requirement.is_empty():
 			_on_gate_option_selected(gate_pos, requirement)
 			return
@@ -2761,7 +2799,7 @@ func _show_map_gate_hover_tooltip(gate_pos: Vector2i, anchor_rect: Rect2, pinned
 	var gate := MapRules.gate_at(run_state.get("map", {}), gate_pos)
 	if gate.is_empty() or bool(gate.get("opened", false)):
 		return
-	if is_instance_valid(active_gate_hover_tooltip):
+	if gate_hover_position != Vector2i(-1, -1):
 		if gate_hover_position == gate_pos and gate_hover_anchor == anchor_rect:
 			gate_hover_pinned = gate_hover_pinned or pinned
 			return
@@ -2769,6 +2807,15 @@ func _show_map_gate_hover_tooltip(gate_pos: Vector2i, anchor_rect: Rect2, pinned
 			return
 	_hide_gate_hover_tooltip()
 	_clear_map_deck_preview()
+	gate_hover_anchor = anchor_rect
+	gate_hover_position = gate_pos
+	gate_hover_pinned = pinned
+	var requirement := MapGateRules.single_requirement(gate)
+	if requirement.get("kind") == "gate_key":
+		# A key gate shows readiness on the door itself. Old saves still use the option panel.
+		if is_instance_valid(active_map_view):
+			active_map_view.set_gate_focus(gate_pos, MapGateRules.evaluate_option(run_state, requirement).ok)
+		return
 	var panel := _build_gate_panel(gate, gate_pos)
 	panel.z_index = 140
 	panel.mouse_exited.connect(_request_gate_hover_clear)
@@ -2788,9 +2835,6 @@ func _show_map_gate_hover_tooltip(gate_pos: Vector2i, anchor_rect: Rect2, pinned
 	y = clampf(y, margin, maxf(margin, viewport_size.y - margin - preferred_size.y))
 	panel.position = Vector2(roundf(x), roundf(y))
 	panel.size = preferred_size
-	gate_hover_anchor = anchor_rect
-	gate_hover_position = gate_pos
-	gate_hover_pinned = pinned
 	active_gate_hover_tooltip = panel
 
 
@@ -2811,12 +2855,14 @@ func _close_gate_hover_if_outside() -> void:
 
 
 func _hide_gate_hover_tooltip() -> void:
+	if is_instance_valid(active_map_view):
+		active_map_view.set_gate_focus(Vector2i(-1, -1))
+	gate_hover_anchor = Rect2()
+	gate_hover_position = Vector2i(-1, -1)
+	gate_hover_pinned = false
 	if is_instance_valid(active_gate_hover_tooltip):
 		var tooltip := active_gate_hover_tooltip
 		active_gate_hover_tooltip = null
-		gate_hover_anchor = Rect2()
-		gate_hover_position = Vector2i(-1, -1)
-		gate_hover_pinned = false
 		tooltip.hide()
 		tooltip.queue_free()
 
@@ -2839,7 +2885,7 @@ func _make_gate_glyph_control(icon_size: float) -> Control:
 
 
 func _build_gate_panel(gate: Dictionary, gate_pos: Vector2i) -> PanelContainer:
-	var requirement := MapGateRules.single_kill_requirement(gate)
+	var requirement := MapGateRules.single_requirement(gate)
 	var read_only := not requirement.is_empty()
 	var region := int(gate.get("region", MapRules.region_index_at(gate_pos)))
 	var panel := PanelContainer.new()
@@ -2982,7 +3028,7 @@ func _on_gate_option_selected(gate_pos: Vector2i, option: Dictionary) -> void:
 	if not MapRules.is_closed_gate_tile(map_data, gate_pos):
 		return
 	if not bool(MapGateRules.evaluate_option(run_state, option, MapRules.region_index_at(gate_pos)).get("ok", false)):
-		if option.get("kind") == "proof_kill_enemy":
+		if option.get("kind") in ["gate_key", "proof_kill_enemy"]:
 			_show_gate_panel_at(gate_pos)
 		else:
 			_show_gate_misfire()
@@ -3307,6 +3353,12 @@ func _battle_background() -> Control:
 		return felt
 	var city := TextureRect.new()
 	city.texture = BATTLE_BACKGROUNDS[region]
+	# Match the map's sand and ice without tinting the battle UI or enemy sprites.
+	match region:
+		3:
+			city.self_modulate = Color(1.21, 1.38, 0.92)
+		4:
+			city.self_modulate = Color(1.31, 0.94, 1.48)
 	city.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	city.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	# Wide artwork keeps the street at mid-screen while narrower views crop the sides.
@@ -3511,10 +3563,12 @@ func _show_battle(keep_draw_phase: bool = false) -> void:
 	)
 	var hand_cards: Array[Control] = []
 	var pending_play_card_id := int(battle_state.get("pending_play_card_id", -1))
-	for card in battle_state["hand"]:
+	var smuggling := int(battle_state.get("pending_smuggle", 0)) > 0
+	var visible_hand: Array = battle_state.smuggle_pool if smuggling else battle_state.hand
+	for card in visible_hand:
 		if int(card.get("id", -1)) == pending_play_card_id:
 			continue
-		var card_widget := _card_widget(card)
+		var card_widget := _card_widget(card, true, true, true, not smuggling)
 		battle_draw_presentation.prepare_hand_widget(int(card.get("id", -1)), card_widget)
 		battle_hand_card_widgets[int(card.get("id", -1))] = card_widget
 		hand_cards.append(card_widget)
@@ -3543,6 +3597,7 @@ func _show_battle(keep_draw_phase: bool = false) -> void:
 		end_button.text = "턴 진행 중"
 	end_button.tooltip_text = ""
 	end_button.disabled = battle_play_queue.busy or not battle_play_queue.entries.is_empty() or battle_turn_resolving or battle_draw_presentation.active or int(battle_state.get("pending_draws", 0)) > 0 \
+		or smuggling \
 		or int(battle_state.get("pending_pile_draw_count", 0)) > 0 \
 		or int(battle_state.get("pending_discard_count", 0)) > 0 \
 		or int(battle_state.get("pending_play_card_id", -1)) >= 0 \
@@ -3601,8 +3656,8 @@ func _add_battle_choice_focus() -> void:
 		for index in range(battle_pile_widgets.size()):
 			if BattleRules.can_draw_from_file(battle_state, index):
 				focus_controls.append(battle_pile_widgets[index])
-	elif pending_discards > 0:
-		prompt = "버릴 카드를 선택하세요. (남은 %d장)" % pending_discards
+	elif pending_discards > 0 or int(battle_state.get("pending_smuggle", 0)) > 0:
+		prompt = "버릴 카드를 선택하세요. (남은 %d장)" % pending_discards if pending_discards > 0 else "가져올 카드를 선택하세요."
 		prompt_above_focus = true
 		for card_id in battle_hand_card_widgets:
 			var widget: Control = battle_hand_card_widgets[card_id]
@@ -4080,12 +4135,20 @@ func _card_widget(card: Dictionary, interactive: bool = true, sticker_tooltips: 
 		panel.set_meta("card_use_queued", true)
 	if interactive and screen_name == "battle":
 		panel.gui_input.connect(_on_battle_card_gui_input.bind(int(card.get("id", -1))))
-	var body := Control.new()
+	var sky := LegendaryArt.texture_for(card)
+	var title_color := LegendaryArt.TITLE if sky else Color.WHITE
+	var body: Control
+	if EventArt.applies_to(card):
+		body = EventArt.new(card)
+	elif sky:
+		body = LegendaryArt.background(sky)
+	else:
+		body = Control.new()
 	body.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	body.mouse_filter = Control.MOUSE_FILTER_PASS
 	panel.add_child(body)
 	var header_panel := CompactCardView.RoleMark.new(card, CompactCardView.RoleMark.FULL_WIDTH, 4.0)
-	header_panel.custom_minimum_size.y = 37
+	header_panel.custom_minimum_size.y = CardVisualScale.HEADER_HEIGHT
 	header_panel.anchor_left = 0.0
 	header_panel.anchor_top = 0.0
 	header_panel.anchor_right = 1.0
@@ -4093,17 +4156,17 @@ func _card_widget(card: Dictionary, interactive: bool = true, sticker_tooltips: 
 	header_panel.offset_left = 0.0
 	header_panel.offset_top = 0.0
 	header_panel.offset_right = 0.0
-	header_panel.offset_bottom = 37.0
+	header_panel.offset_bottom = CardVisualScale.HEADER_HEIGHT
 	header_panel.mouse_filter = Control.MOUSE_FILTER_PASS
 	header_panel.add_theme_stylebox_override("panel", _card_header_style(card))
 	var cost: Label
 	if card.has("cost") and CardUse.is_playable(card):
 		var shown_cost = BattleRules.effective_card_cost(battle_state, card) \
 			if screen_name == "battle" and use_battle_context else CardStickers.card_energy_cost(card)
-		cost = _label(str(shown_cost), 22, Color.WHITE)
+		cost = _label(str(shown_cost), 22, title_color)
 		cost.add_theme_font_override("font", battle_card_cost_font)
 		cost.mouse_filter = Control.MOUSE_FILTER_PASS
-	var title := _label(str(card.get("name", "카드")), CardTypefaces.NAME_SIZE, Color.WHITE)
+	var title := _label(str(card.get("name", "카드")), CardTypefaces.NAME_SIZE, title_color)
 	title.add_theme_font_override("font", battle_card_name_font)
 	header_panel.add_title(title, cost, panel.custom_minimum_size.x - 4.0, CardTypefaces.NAME_SIZE)
 	body.add_child(header_panel)
@@ -4118,11 +4181,11 @@ func _card_widget(card: Dictionary, interactive: bool = true, sticker_tooltips: 
 	description.add_theme_font_size_override("italics_font_size", 14)
 	description.add_theme_font_size_override("bold_italics_font_size", 14)
 	description.add_theme_font_override("bold_font", battle_card_emphasis_font)
-	description.add_theme_color_override("default_color", Color("#292b28"))
+	description.add_theme_color_override("default_color", LegendaryArt.TEXT if sky else Color("#292b28"))
 	description.language = "ko"
 	description.add_theme_constant_override("line_separation", 3)
 	var marked_description := _card_description(card, use_battle_context)
-	description.text = CardDescriptionText.for_card(marked_description)
+	description.text = CardDescriptionText.for_card(marked_description, sky != null)
 	for font_key in ["normal_font_size", "bold_font_size", "italics_font_size", "bold_italics_font_size"]:
 		description.add_theme_font_size_override(font_key, CardTypefaces.BODY_SIZE)
 	description.set_meta("card_description_bbcode", description.text)
@@ -4297,9 +4360,28 @@ func _on_battle_card_gui_input(event: InputEvent, card_id: int) -> void:
 	var mouse_event := event as InputEventMouseButton
 	if mouse_event == null or mouse_event.button_index != MOUSE_BUTTON_LEFT or not mouse_event.pressed:
 		return
-	if int(battle_state.get("pending_discard_count", 0)) > 0:
+	if int(battle_state.get("pending_smuggle", 0)) > 0:
+		get_viewport().set_input_as_handled()
+		_take_smuggled_card(card_id)
+	elif int(battle_state.get("pending_discard_count", 0)) > 0:
 		get_viewport().set_input_as_handled()
 		_discard_for_pending_play(card_id)
+
+
+func _take_smuggled_card(card_id: int) -> void:
+	if battle_turn_resolving or battle_draw_presentation.active:
+		return
+	var play_view := {}
+	var resolved := BattleRules.choose_smuggled_card(battle_state, card_id, play_view)
+	if is_same(resolved, battle_state):
+		return
+	var origins := battle_draw_presentation.capture_origins(self)
+	var widget: Control = battle_hand_card_widgets.get(card_id)
+	if is_instance_valid(widget) and resolved.pending_smuggle == 0:
+		origins[card_id] = widget.get_global_rect()
+	_present_dice(play_view, resolved)
+	game_audio.effect("pickup")
+	battle_draw_presentation.apply_state(self, resolved, origins)
 
 
 func _card_can_target_enemy(card: Dictionary) -> bool:
@@ -4335,8 +4417,8 @@ func _is_valid_battle_drop(payload: Dictionary, drop_kind: String, target_index:
 		var enemies: Array = battle_state.get("enemies", [])
 		if target_index < 0 or target_index >= enemies.size() or int(enemies[target_index].get("hp", 0)) <= 0:
 			return false
-		if str(card.get("effect", "")) == "death_sentence":
-			return BattleRules.can_execute_enemy(battle_state, target_index)
+		if card.get("effect") in CardUse.EXECUTION_EFFECTS:
+			return BattleRules.can_execute_enemy(battle_state, target_index, card.effect)
 		# Releasing any playable card on an enemy completes the drag-to-use gesture.
 		return true
 	return false
@@ -4377,7 +4459,7 @@ func _update_battle_drag_card_damage_preview(card_id: int, enemy_index: int) -> 
 		preview_text = BattleCardPreview.describe(card, _card_description(card, false), battle_state, enemy_index)
 	else:
 		preview_text = _card_description(card, true)
-	description.text = CardDescriptionText.for_card(preview_text)
+	description.text = CardDescriptionText.for_card(preview_text, card.get("rarity") == "legendary")
 	description.set_meta("card_description_bbcode", description.text)
 
 
@@ -4481,7 +4563,7 @@ func _end_turn() -> void:
 		battle_temporary_stars_hidden_for_turn = {"session": battle_session_generation,
 			"turn": int(battle_state.get("turn", 0))}
 		if is_instance_valid(active_battle_stars_container):
-			active_battle_stars_container.configure(0, int(battle_state.get("stars", 0)))
+			active_battle_stars_container.configure(0, _remaining_stars_at_turn_end())
 	selected_source = {}
 	selected_battle_hand_card_id = -1
 	battle_turn_presentation.present(self, battle_state, next_state, draw_view, turn_view)
@@ -4514,17 +4596,23 @@ func _finish_battle_win() -> void:
 	var position: Vector2i = run_state["encounter_position"]
 	if not run_state["defeated_enemies"].has(position):
 		_record_battle_stats()
+		RunSave.apply_egg_updates(run_state, battle_state)
+		CardCatalog.EventRules.commit_victory(run_state, battle_state)
+		DeckStorageService.drop_extracted_cards(run_state, battle_state.get("extracted_card_ids", {}), position)
 		run_state["defeated_enemies"].append(position)
 		run_state["region_battle_wins"] = int(run_state.get("region_battle_wins", 0)) + 1
 		var enemy_counts: Dictionary = run_state.get("defeated_enemy_counts", {})
 		for e in battle_state.get("enemies", []):
-			if e is Dictionary:
+			if e is Dictionary and not (e.get("statue", false) and e.hp > 0):
 				var ename := str((e as Dictionary).get("name", ""))
 				if not ename.is_empty():
 					enemy_counts[ename] = int(enemy_counts.get(ename, 0)) + 1
 		run_state["defeated_enemy_counts"] = enemy_counts
-		MapRules.mark_enemy_defeated(run_state["map"], position)
-		RegionExit.on_victory(run_state, position)
+		if MapRules.room_type_at(run_state.map, position) == "gatewayBoss":
+			run_state.map.room_types[position] = "empty"
+		else:
+			MapRules.mark_enemy_defeated(run_state["map"], position)
+			RegionExit.on_victory(run_state, position)
 		run_state["player_hp"] = int(battle_state["player_hp"])
 	run_state.erase("encounter_position")
 	run_state.erase("battle_retreat_position")
@@ -5015,21 +5103,21 @@ func _bind_battle_player_effects(player_panel: Control) -> void:
 	var effects := TooltipBindings.collect_effects(player_panel)
 	var future_draws := int(battle_state.get("pending_foresight_draws", 0))
 	if future_draws > 0:
-		effects.append({"kind": "status", "payload": {"name": "예지", "icon_id": "rule",
+		effects.append({"kind": "status", "payload": {"name": "예지", "icon_id": "foresight",
 			"description": "다음 턴 시작 시 카드를 %d장 뽑습니다." % future_draws}})
 	var future_battery := int(battle_state.get("pending_battery_energy", 0))
 	if future_battery > 0:
-		effects.append({"kind": "status", "payload": {"name": "축전지", "icon_id": "rule",
+		effects.append({"kind": "status", "payload": {"name": "축전지", "icon_id": "battery",
 			"description": "다음 턴 시작 시 에너지를 %d 얻습니다." % future_battery}})
 	var extra_turns := int(battle_state.get("pending_extra_turns", 0))
 	if extra_turns > 0:
-		effects.append({"kind": "status", "payload": {"name": "호롤로지움", "icon_id": "rule",
+		effects.append({"kind": "status", "payload": {"name": "호롤로지움", "icon_id": "horologium",
 			"description": "이 턴이 끝나면 추가 턴을 %d번 얻습니다." % extra_turns}})
 	for pending in battle_state.get("pending_iron_song", []):
-		effects.append({"kind": "status", "payload": {"name": pending.get("name", "철의 노래"), "icon_id": "rule",
+		effects.append({"kind": "status", "payload": {"name": pending.get("name", "철의 노래"), "icon_id": "iron_song",
 			"description": "앞으로 %d번의 내 턴 시작 시 기본 방어를 %d 얻습니다." % [pending.get("turns", 0), pending.get("amount", 0)]}})
 	for pending in battle_state.get("pending_radiance", []):
-		effects.append({"kind": "status", "payload": {"name": "광행시간", "icon_id": "rule",
+		effects.append({"kind": "status", "payload": {"name": "광행시간", "icon_id": "light_time",
 			"description": "%d턴 뒤 턴 시작 시 광채 %d장을 얻습니다." % [pending.get("turns", 0), pending.get("count", 0)]}})
 	TooltipBindings.bind_effects(avatar, effects)
 
@@ -5053,15 +5141,21 @@ func _add_battle_resources(overlay: Control) -> void:
 	active_battle_energy_orb = energy
 
 	var temporary_count := int(battle_state.get("temporary_solitaire_actions", 0))
+	var permanent_count := int(battle_state.get("stars", 0))
 	if int(battle_temporary_stars_hidden_for_turn.get("session", -1)) == battle_session_generation \
 			and int(battle_temporary_stars_hidden_for_turn.get("turn", -1)) == int(battle_state.get("turn", 0)):
 		temporary_count = 0
+		permanent_count = _remaining_stars_at_turn_end()
 	var stars := BattleStarCounter.new()
 	stars.size = Vector2(BattleStarCounter.COUNTER_WIDTH, 30)
 	stars.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	stars.configure(temporary_count, int(battle_state.get("stars", 0)))
+	stars.configure(temporary_count, permanent_count)
 	active_battle_stars_container = stars
 	overlay.add_child(stars)
+
+
+func _remaining_stars_at_turn_end() -> int:
+	return 0 if battle_state.get("deck_editions", []).has("starBarrier") else int(battle_state.get("stars", 0))
 
 
 func _section_label(text: String, color: Color) -> Label:
@@ -5125,6 +5219,15 @@ func _button(text: String, callback: Callable, minimum_size: Vector2 = Vector2(1
 	return button
 
 
+func _update_thread_health() -> void:
+	var loss := GoldThread.cost(GoldThread.room_at(run_state.map, run_state.position))
+	var bar: ProgressBar = _map_hud.hp
+	var gold: ColorRect = _map_hud.thread_loss
+	gold.visible = loss > 0
+	gold.anchor_left = maxf(0.0, bar.value - loss) / bar.max_value
+	gold.anchor_right = bar.value / bar.max_value
+
+
 func _attach_map_health(run_stats: VBoxContainer, tid: String, activate_debug: Callable) -> void:
 	# The tween is bound to the bar. Move it out of the retired HUD before it is freed.
 	if _well_animation_active():
@@ -5147,6 +5250,11 @@ func _attach_map_health(run_stats: VBoxContainer, tid: String, activate_debug: C
 	health_bar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	health_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	health_overlay.add_child(health_bar)
+	var thread_loss := ColorRect.new()
+	thread_loss.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	thread_loss.color = Color("#edbf54")
+	thread_loss.anchor_bottom = 1.0
+	health_bar.add_child(thread_loss)
 	var health_label := _label("%d / %d" % [run_state["player_hp"], run_state["max_hp"]], 15, Color.WHITE)
 	health_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	health_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -5157,7 +5265,8 @@ func _attach_map_health(run_stats: VBoxContainer, tid: String, activate_debug: C
 	var low_hp_now := float(run_state["player_hp"]) <= float(run_state["max_hp"]) * 0.30
 	MapHudStyle.style_hp_panel(health_panel, health_bar, health_label, tid, health_width, low_hp_now, map_health_font)
 	run_stats.add_child(health_panel)
-	_map_hud = {"hp": health_bar, "hp_text": health_label, "layout_key": _map_layout_key()}
+	_map_hud = {"hp": health_bar, "hp_text": health_label, "thread_loss": thread_loss, "layout_key": _map_layout_key()}
+	_update_thread_health()
 	if not RunEconomy.GOLD_ENABLED:
 		health_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 		health_panel.gui_input.connect(activate_debug)
@@ -5352,9 +5461,10 @@ func _tile_style(background: Color, outline: Color) -> StyleBoxFlat:
 
 func _card_style(card: Dictionary, highlighted := false) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
-	style.bg_color = COLOR_CARD
+	style.bg_color = CompactCardView.paper_color_for(card, COLOR_CARD)
 	var high_rarity: bool = card.get("rarity", "") in ["rare", "legendary"]
-	style.border_color = CompactCardView.rarity_frame_color(card) if high_rarity else Color("#111111")
+	var colored_frame := high_rarity or EventArt.applies_to(card)
+	style.border_color = CompactCardView.rarity_frame_color(card) if colored_frame else Color("#111111")
 	var border_width := 2 if high_rarity else 1
 	if highlighted:
 		style.border_color = COLOR_GOLD
@@ -5371,9 +5481,8 @@ func _card_style(card: Dictionary, highlighted := false) -> StyleBoxFlat:
 
 
 func _card_header_style(card: Dictionary) -> StyleBoxFlat:
-	var rarity := str(card.get("rarity", "starter"))
 	var style := StyleBoxFlat.new()
-	style.bg_color = CompactCardView.rarity_band_color(rarity, CompactCardView.is_native_token(card))
+	style.bg_color = CompactCardView.band_color_for(card)
 	style.set_border_width_all(0)
 	style.corner_radius_top_left = 4
 	style.corner_radius_top_right = 4

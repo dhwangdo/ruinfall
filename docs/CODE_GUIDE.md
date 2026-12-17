@@ -4,7 +4,7 @@
 
 ## 주요 위치
 
-`enemy_catalog.gd`의 조합 번호는 저장된 지도와 게이트 처치 조건에 쓰인다. 각 지역의 조합 번호 목록은 후보 순서별로 자기 자신을 건너뛴 5개 조합을 한 줄에 배치한다. 후보를 바꿀 때는 기존 번호의 편성을 유지하고 신규 번호를 배정한다. `map_rules.gd`는 0부터 시작하는 조우 풀 인덱스를 전달하고, 전투 생성에는 실제 지역 번호를 사용한다. `enemy_pattern_latest_probe.gd`에서 조합 분포, 배율, 첫 행동과 성장 패턴을 검사한다.
+`enemy_catalog.gd`의 조합 번호는 저장된 지도에 쓰인다. 각 지역의 조합 번호 목록은 후보 순서별로 자기 자신을 건너뛴 5개 조합을 한 줄에 배치한다. 후보를 바꿀 때는 기존 번호의 편성을 유지하고 신규 번호를 배정한다. `map_rules.gd`는 0부터 시작하는 조우 풀 인덱스를 전달하고, 전투 생성에는 실제 지역 번호를 사용한다. `enemy_pattern_latest_probe.gd`에서 조합 분포, 배율, 첫 행동과 성장 패턴을 검사한다.
 
 3지역 고정 편성은 11·13·138~141, 조합은 142~171이다. `enemy_pattern_latest_probe.gd`는 보물 항아리의 선택 처치, 분신 보충과 소멸, 동료 효과, 1~3지역의 첫 3턴 디버프 부여량과 마법 저항 0~2에서 첫 1~12턴 누적량도 검사한다. 디버프 수치를 조정할 때는 이 검사의 기대값을 함께 검토한다.
 
@@ -31,7 +31,11 @@ map_rules.gd는 지도 상태와 생성·이동 규칙의 중심이다. map_gene
 
 `region_exit_rules.gd`는 지역별 진행과 개방 상태를 기록한다. `main.gd`는 전투 시작 체크포인트 직전에 문을 닫고 승리 저장 직전에 진행 타일을 갱신한다. 지역 포탈 세 개는 같은 개방 상태를 공유하며 카드 보상을 생성하지 않는다. 포탈과 신뢰의 도약은 인접한 칸에서 방향키나 대상을 1초 동안 누르면 작동한다. `map_view.gd`의 `portal_pointer_changed` 신호는 대상 좌표를 전달한다. `main.gd`의 `_tick_portal_hold()`는 출발 칸과 대상 칸을 구분해 유지 시간을 검사한다. `map_view.gd`의 `set_portal_progress()`는 캐릭터 위의 바와 지도 흔들림을 제어한다. 포탈은 `map_tile_appearance.gd`에서 원본 그림의 밝은 버전과 빛 번짐을 캐싱해 대상 칸에만 겹쳐 그린다. 고리와 입자는 신뢰의 도약에만 쓴다. 충전음은 `game_audio.gd`에서 재생 ID를 보관해 홀드 종료 시 그 소리만 끈다. 시간의 방 입구는 충돌 즉시 작동하고 귀환 포탈은 한 줄짜리 방의 맨 위에 둔다. 파괴소도 같은 지역 개방 상태를 사용해 미리보기와 실행 여부를 정한다. 파괴소는 사용 준비가 된 동안 승리 문양을 숨긴다. 파괴소 아래 세 칸과 포탈 진행 칸은 자유 편집 구역 바닥 텍스처를 재사용한다. `map_tile_appearance.gd`는 포탈의 회색 버전과 포탈·게이트·전투 승리 결과창이 공유하는 승리 문양을 그린다. 포탈 바로 아래 가로 세 칸에 승리 문양을 표시한다. 게이트 툴팁은 적 그림 옆에 필요한 수만큼 문양을 배치한다. 네이티브 터치의 길게 누르기는 지도와 카드의 기존 미리보기를 호출하고 드래그·멀티터치가 시작되면 취소된다. 승리 결과창은 검은 배경 위에 금색 문양과 느낌표를 나란히 표시한다. `region_exit_probe.gd`는 전투 시작, 저장 왕복, 보상이 생기지 않는지와 마지막 조우 뒤 개방을 검사한다.
 
-포탈로 이동하는 마름모 관문은 `gateway_centers`에 중심을 기록한다. 중앙 3×3의 편집 판정과 바닥·자물쇠 표시는 `safe_area_bounds`를 공유한다. 관문과 연결된 8칸 폭의 낭떠러지는 일반 지도 시야와 렌더링을 쓴다. `gateway_tile_regions`는 관문과 연결된 낭떠러지를 찾아 지도 표시 범위를 나눈다.
+두 마름모 섬의 중간을 기준으로 `gateway_floor`에서 관문 모양을 판정한다. `gateway_centers`에는 왼쪽 섬 중심을 기록한다. 입구와 중심의 가로 간격은 새 관문이 2칸, 기존 단일 섬이 3칸이다. 중앙 3×3의 편집 판정과 바닥·자물쇠 표시는 `safe_area_bounds`를 공유한다. 관문과 연결된 8칸 폭의 낭떠러지는 일반 지도 시야와 렌더링을 쓴다. `gateway_tile_regions`는 관문과 연결된 낭떠러지를 찾아 지도 표시 범위를 나눈다.
+
+`EnemyCatalog.GATEWAY_BOSSES`에 등록한 지역만 다리에 `gatewayBoss`, 오른쪽 섬에 `bossWell`을 둔다. 보스는 추적하는 지도 적 목록에 넣지 않는다. `MapRules.visible_gateway_boss`로 관문 안에서만 보스 칸을 공개한다. 지도와 전투 모두 `MapRules.gateway_boss_encounter`에서 지도 시드와 위치로 같은 편성을 결정한다. 승리하면 해당 칸을 비우고 지역 출구 진행은 건드리지 않는다. `gateway_boss_probe.gd`로 패턴, 이동, 전투 복원, 승리 후 통행과 우물을 검사한다.
+
+3지역 관문 조우는 쌍왕(175), 황금 갑주(176), 좌초한 레비아탄(177)이다. `battle_rules.gd`에서 쌍왕 한쪽이 죽으면 남은 쪽의 `twin_rest`를 제거하고 다음 행동을 유지한다. 밀치기는 턴 종료 피해를 처리한 뒤 사라지기 직전의 적 방어를 `EnemyCatalog.attack_base_damage`에 전달한다. 레비아탄의 체력 손실은 플레이어가 가한 피해에 포함하지 않는다. `region_three_boss_probe.gd`로 교대와 단독 행동, 밀치기 예고와 실제 피해, 추가 턴과 공격 없는 승리를 검사한다.
 
 `map_rules.gd`의 `is_bump_tile()`은 지형 본체의 통행을 막고 바닥 표시와 시야는 유지한다. `can_block_floor()`는 적과 먼저 배치한 시설을 제외한 주변 바닥이 상하좌우로 이어지는지 검사한다. `map_travel.gd`는 멀리서 누른 시설로 가는 경로의 마지막 한 걸음을 제외한다. `run_save.gd`는 예전 지도에서 길이 막히거나 바닥 물건과 겹치는 등의 예외를 `legacy_floor_terrain`에 보관해 해당 칸의 기존 사용법을 유지한다. `terrain_collision_probe.gd`는 도약 홀드와 취소, 연속 입력, 옛 통로, 번개 피해와 패배를 검사한다.
 
@@ -44,6 +48,8 @@ map_cooperative_generation_probe.gd는 동기/분할 생성의 지형·적·물�
 시간의 방은 special_terrain_controller.gd에서 무료로 입장하고 첫 입장에만 미래 덱을 생성한다. 분리된 지도와 바닥 보상은 왕복 뒤 복원한다. 25택 1의 방은 map_rules.gd에서 단일 입구가 있는 별실로 조각한다. card_catalog.gd는 특별·희귀 풀("mixed")에서 균등 추첨하고, deck_storage_service.gd는 기존 선택 그룹 규칙으로 카드 한 장을 줍는 즉시 같은 방의 나머지를 없앤다. rare_setpieces_probe.gd는 두 지형의 배치, 카드 획득, 관문 개방 및 저장 왕복을 검사한다. 양자택일의 방도 같은 선택 그룹을 사용한다. 수은 피해는 main.gd에서 이동 시 적용하고 map_travel.gd에서 자동 경로를 제한한다. side_rooms_probe.gd가 두 방의 보상과 이동을 검사한다.
 
 map_generation_rules.gd가 탐험 시드로 희귀 이벤트별 지역을 지정한다. map_rules.gd는 변환기 자리를 먼저 확보하고 두 별실을 모두 배치하면 변환기를 지운다. nonmodal_terrain_probe.gd가 지역별 두 종류와 탐험별 희귀 지형 수를 검사한다. mirror_room.gd는 실제 바닥 정보에서 반사상을 계산하고 복제에 성공했을 때만 새 ID를 부여하고 map.mirror_rooms의 해당 방을 사용 완료로 표시한다. mirror_room_probe.gd가 겹친 물건, 용량, 복제본의 독립성, 저장 복원을 검사한다.
+
+`gold_thread.gd`는 `map.gold_thread_rooms`에 중심 좌표별로 실타래, 입구, 매듭 배치, 희귀 카드 추첨 결과와 진행 중 경로를 보관한다. `map_rules.gd`의 별실 생성과 지역 병합을 거치며, 정산하면 방 기록과 전용 바닥 표식을 지운다. `map_travel.gd`의 직선 이동과 직접 이동은 같은 경로 검사를 쓴다. `gold_thread_art.gd`는 지역 기본 바닥 타일 위에 실과 `thread_details.png`의 음각 표식, 실타래를 그린다. 고리를 닫으면 안쪽 표식만 색이 든다. `main.gd`는 체력 바의 금색 구간을 갱신한다. 저장 데이터의 `eye`는 붉은 마법진을 가리킨다. 보상은 당기기를 완료할 때만 `floor_cards`에 추가한다. `gold_thread_probe.gd`가 배치, 확정 전 줍기 차단, 되감기, 비용, 길게 누르기 취소와 확정, 저장 복원 및 중복 수령 방지를 검사한다.
 
 map_rules.gd의 reveal_visible은 실제 시야를 directly_seen에 누적하며 원격 공개 seen과 구분한다. map_deck_preview_data.gd는 이 기록으로 덱 내용을 제한한다. 일반 지역의 배치 태그는 floorDeckSpawn, 배치 우선순위는 map_rules.gd의 _place_post_enemy_features에서 전투 깊이와 인접 성분 수로 계산한다. 바닥 덱 생성은 floor_deck_generation.gd, 미리보기 창은 map_deck_preview.gd다. 옛 deckVault 키를 읽거나 금고를 배치하는 경로는 제거했다.
 
@@ -59,7 +65,7 @@ map_rules.gd의 reveal_visible은 실제 시야를 directly_seen에 누적하며
 
 battle_setup.gd가 전투 상태를 만들고, solitaire_rules.gd가 파일 적재·이동·별 비용·최대 7장 규칙을, battle_rules.gd가 카드 사용과 적 턴을 처리한다. `레오`·`연사`·`메아리`의 다중 발동은 `_resolve_card_play()`의 단일 반복 루프에서 카드 전체 효과를 회차별로 실행하며, 지정 대상이 죽으면 `_retarget_random_living_enemy()`로 살아 있는 무작위 적을 다시 고른다(`multi_cast_probe.gd`). `BattleRules.effective_card_cost()`에서 `odin_spear`(오딘의 창)와 `law_research`(법학 연구)의 비용 할인은 의도적으로 0 미만까지 내려가 사용 시 에너지를 회복할 수 있으며, `landslide`와 일반 전투 비용 할인(`battle_cost_discount`)은 0으로 하한을 둔다. battle_status_rules.gd는 디버프·마법 저항, battle_dice_rules.gd는 주사위, battle_play_queue.gd와 battle_play_queue_view.gd는 사용 예약과 표시를 관리한다. battle_turn_presentation.gd와 나머지 battle_*_presentation/view/layout 스크립트는 규칙 결과를 화면에 연출한다.
 
-`battle_card_preview.gd`와 `card_description_formatter.gd`는 전투 상태를 읽어 카드 설명과 대상별 공격 미리보기를 만든다. 청동 철퇴는 큰 카드에 재련 후 추가 공격을 문장으로 표시하며, `card_preview.gd`는 `format_compact`로 축약 표기를 유지한다. 애니메이션 툴팁 기능은 임시로 비활성화했고 설정에서 제거했다(`card_mechanic_preview.gd`는 런타임에서 호출하지 않으며 `card_consistency_probe.gd`에서만 검사한다). `map_deck_preview_probe.gd`는 지도 미리보기의 카드와 화면 폭을 확인한다. `stale_attack_preview_probe.gd`는 같은 카드의 미리보기가 상태 변경 뒤에도 현재 값을 읽는지 확인한다. 거인 에디션은 `battle_rules.gd`에서 실제 카드 비용을 지불한 뒤 에너지를 반환하고, `battle_status_rules.gd`의 `begin_turn`에서 사용 여부를 초기화한다. `battle_editions_rework_probe.gd`는 전투 시작 기본 별 0개, 턴당 임시 별 2개, 에디션 보너스와 턴 초기화를 확인한다.
+`battle_card_preview.gd`와 `card_description_formatter.gd`는 전투 상태를 읽어 카드 설명과 대상별 공격 미리보기를 만든다. 청동 철퇴는 큰 카드에 재련 후 추가 공격을 문장으로 표시하며, `card_preview.gd`는 `format_compact`로 축약 표기를 유지한다. 애니메이션 툴팁 기능은 임시로 비활성화했고 설정에서 제거했다(`card_mechanic_preview.gd`는 런타임에서 호출하지 않으며 `card_consistency_probe.gd`에서만 검사한다). `map_deck_preview_probe.gd`는 지도 미리보기의 카드와 화면 폭을 확인한다. `stale_attack_preview_probe.gd`는 같은 카드의 미리보기가 상태 변경 뒤에도 현재 값을 읽는지 확인한다. `battle_rules.gd`의 `_begin_eclipse_draw`는 파일을 선택할 때 기존 `pending_draws`를 사용한다. 마지막 선택 후 첫 손패는 `_finish_opening_draw`에서, 일반 턴은 `_complete_turn_draw`에서 나머지 효과를 처리한다. `_finish_opening_draw`는 오프닝 롤, 큰 주머니, 아르카나 순으로 첫 손패의 주사위 효과를 적용한다. `dice_cards_probe.gd`는 에디션 조합별 보유 수, 한도 초과 처리와 첫 드로우 연출 기록을 확인한다. `battle_editions_rework_probe.gd`는 전투 시작 기본 별 0개, 턴당 임시 별 2개, 에디션 보너스와 턴 초기화를 확인한다.
 
 카드 정의와 표현은 card_catalog.gd, card_description_formatter.gd, card_description_text.gd, card_keywords.gd, card_preview.gd, compact_card_view.gd 등에 나뉘어 있다. 카드·키워드 툴팁과 터치 길게 누르기 미리보기는 `card_tooltip_controller.gd`, `card_info_tooltip.gd`, `tooltip_bindings.gd`, `card_hover_preview.gd`가 담당하며 `touch_tooltip_probe.gd`가 검사한다. 적 정의는 enemy_catalog.gd, 지도 타일 그림은 enemy_tile_art.gd, 전투 적 표현은 battle_enemy_view.gd 및 battle_enemy_portrait.gd에서 찾는다.
 
@@ -69,7 +75,7 @@ battle_setup.gd가 전투 상태를 만들고, solitaire_rules.gd가 파일 적�
 
 deck_card_sampling.gd의 roll_special_count는 일반 자리 N칸에 대해 round(1.33N)개의 가방에 특별 카드를 40%만큼 확률 반올림해 넣고 N번 복원 없이 뽑는다. card_catalog.gd는 일반 바닥 덱에 기초 카드를 넣지 않는다. deck_filler_bag_probe.gd는 0칸·작은 덱, 평균, 유한 모집단 분산과 반올림 분산, 시드 재현성을 검사한다.
 
-deck_editions.gd가 에디션 이름·등급·설명을 관리한다. card_catalog.gd가 카드 풀과 덱 생성을 담당하고, deck_generation_model.gd와 assets/data/deck_maxent.json이 지역별 덱 분포를 정의한다. deck_card_sampling.gd는 기초·특별 종류 수 추첨, 기초 공격/수비 종류 수 균형, 종류별 사본 가방을 맡는다. roll_kind_count는 특별 카드의 종류 수를 최종 용량의 ⅕로 잡고, 소수 부분만 확률적으로 반올림한 뒤 장수와 후보 수로 제한한다. BAG_MULTIPLIER(1.33)는 일반 자리와 사본 가방에 함께 쓰인다. _append_extra_copies는 종류별 한 장을 확보한 뒤 균등 배분으로 남은 사본을 가방에 넣고, _draw_card_copies는 복원 없이 뽑아 정해진 장수를 채운다. 기초의 basic_role은 카드 사용 방식(use_mode)과 독립된 분류다. 생성 제약을 편집 규칙으로 강제하지 않는다. 덱 편집과 획득·이동은 deck_editor_rules.gd, deck_storage_service.gd, deck_editor_view.gd, deck_case_drop_area.gd, deck_case_heading.gd에서 확인한다. 일반 타일의 제거 예약 시각 효과는 `pending_removal_effect.gd`와 `shaders/pending_removal_filter.gdshader`가, 추출권 시각 표현은 `consumable_ticket_visual.gd`가 맡는다.
+deck_editions.gd가 에디션 이름·등급·설명을 관리한다. UPGRADES는 같은 이름의 두 티어를 연결한다. 일반 추첨은 이미 뽑은 이름을 제외한다. deck_generation_model.gd와 build_deck_maxent.py는 이름별로 한 티어만 선택해 가능한 예산과 용량 조합을 계산한다. 에디션 목록을 바꾸면 덱 생성 표를 다시 만들고 deck_generation_editions_probe.gd로 확인한다. card_catalog.gd가 카드 풀과 덱 생성을 담당하고, deck_generation_model.gd와 assets/data/deck_maxent.json이 지역별 덱 분포를 정의한다. deck_card_sampling.gd는 기초·특별 종류 수 추첨, 기초 공격/수비 종류 수 균형, 종류별 사본 가방을 맡는다. roll_kind_count는 특별 카드의 종류 수를 최종 용량의 ⅕로 잡고, 소수 부분만 확률적으로 반올림한 뒤 장수와 후보 수로 제한한다. BAG_MULTIPLIER(1.33)는 일반 자리와 사본 가방에 함께 쓰인다. _append_extra_copies는 종류별 한 장을 확보한 뒤 균등 배분으로 남은 사본을 가방에 넣고, _draw_card_copies는 복원 없이 뽑아 정해진 장수를 채운다. 기초의 basic_role은 카드 사용 방식(use_mode)과 독립된 분류다. 생성 제약을 편집 규칙으로 강제하지 않는다. 덱 편집과 획득·이동은 deck_editor_rules.gd, deck_storage_service.gd, deck_editor_view.gd, deck_case_drop_area.gd, deck_case_heading.gd에서 확인한다. 일반 타일의 제거 예약 시각 효과는 `pending_removal_effect.gd`와 `shaders/pending_removal_filter.gdshader`가, 추출권 시각 표현은 `consumable_ticket_visual.gd`가 맡는다.
 
 같은 후보군 안에서는 카드를 균등하게 뽑는다. `special_card_deck_weights_probe.gd`는 발견 덱의 역할별 추첨 비율과 역할 내 균등 추첨, 지도 카드의 균등 추첨을 검사한다. `deck_generation_model.gd`의 `editions_for`는 등급 가중 추첨에서 예산을 전부 쓰고 덱과 호환되는 조합을 선택한다. 반복 추첨이 실패하면 후보를 섞어 호환 조합을 탐색한다.
 
@@ -87,7 +93,7 @@ map_deck_preview.gd는 DeckCardView.create(deck, false)로 일반 빈 슬롯만 
 
 `deck_startup_probe.gd`는 기초 연격·수비·베기·회피의 효과, 빈 파일 이동, 비용 할인 후 정렬을 검사한다. 실제 새 탐험 시작 함수를 호출해 용량 20의 덱 하나, 기초 10장과 태양의 파편 2장, 공격 2종·수비 2종, 체력 70, 카드 띠 색상, 비탄 미지급과 이전 저장의 비탄 횟수 초기화를 확인한다. 이 검사는 저장 함수와 화면 표시를 대체한다. 해당 테스트는 이전 저장의 카드 수치 갱신과 무쇠 난동 제거도 확인한다.
 
-`main.gd`와 `run_save.gd`가 `user://run_state.save` 자동 저장과 이어하기를 담당한다. `title_screen.gd`는 검은 바탕에 별 네 개를 그린다. 하강 중 잠시 별이 사라진 뒤 `MapView.draw_stars()`로 1지역 밀도의 별빛을 그린다. F5로 다시 불러올 때만 제목을 건너뛴다. 적 타일에 들어가기 전 지도 위치를 저장하고, 전투를 시작할 때 적 좌표와 직전 타일을 저장한다. 진행 중이던 조우의 저장을 불러오면 직전 지도 타일에서 탐험을 재개한다. 안전 구역 우물의 누적 증가분은 `well_bonus_hp`에 저장하고 불러올 때 시작 최대 체력에 더한다. `run_save.gd`는 불러올 때 저장된 지도의 버전과 `MapRules.MAP_VERSION`을 비교하고, 유효한 저장의 카드와 덱 ID 및 시야 상태를 보정한다. 특수 지형, 바닥 카드·덱, 지도 위치 등 진행 상태를 바꾸는 기능은 저장·복원 경로도 함께 확인한다. 설정은 `user://settings.cfg`에 저장한다. 탐험 실패 화면은 기존 5지역 밀도의 별 배경을 유지한다. `title_screen_probe.gd`는 별도 저장 파일로 시작, 이어하기, 패배 후 저장 삭제와 다시 시작을 검증한다. `settings_layout_probe.gd`가 설정 창 크기와 단축키 탭 전환을 확인한다. 단축키 표시는 `run_shortcuts.gd`가 제공한다. R을 길게 누르거나 `포기하기` 버튼을 길게 누르면 현재 런 저장을 지우고 페이드 전환과 함께 제목 화면으로 돌아가며, F5는 마지막 저장점을 불러온다. 전투 화면 우상단에도 `포기하기` 버튼과 진행도 바가 배치되며, 버튼이 없는 다른 런 화면에서 R을 누를 때도 임시 진행도 바를 표시한다. 지도에서 E·>·Enter로 상호작용하고 휠·핀치로 확대한다.
+`main.gd`와 `run_save.gd`가 `user://run_state.save` 자동 저장과 이어하기를 담당한다. `title_screen.gd`는 검은 바탕에 별 네 개를 그린다. 하강 중 잠시 별이 사라진 뒤 `MapView.draw_stars()`로 1지역 밀도의 별빛을 그린다. F5로 다시 불러올 때만 제목을 건너뛴다. 적 타일에 들어가기 전 지도 위치를 저장하고, 전투를 시작할 때 적 좌표와 직전 타일을 저장한다. 진행 중이던 조우의 저장을 불러오면 직전 지도 타일에서 탐험을 재개한다. 왼쪽 섬 우물의 누적 증가분은 `well_bonus_hp`에 저장하고 불러올 때 시작 최대 체력에 더한다. `run_save.gd`는 불러올 때 저장된 지도의 버전과 `MapRules.MAP_VERSION`을 비교하고, 유효한 저장의 카드와 덱 ID 및 시야 상태를 보정한다. 특수 지형, 바닥 카드·덱, 지도 위치 등 진행 상태를 바꾸는 기능은 저장·복원 경로도 함께 확인한다. 설정은 `user://settings.cfg`에 저장한다. 탐험 실패 화면은 기존 5지역 밀도의 별 배경을 유지한다. `title_screen_probe.gd`는 별도 저장 파일로 시작, 이어하기, 패배 후 저장 삭제와 다시 시작을 검증한다. `settings_layout_probe.gd`가 설정 창 크기와 단축키 탭 전환을 확인한다. 단축키 표시는 `run_shortcuts.gd`가 제공한다. R을 길게 누르거나 `포기하기` 버튼을 길게 누르면 현재 런 저장을 지우고 페이드 전환과 함께 제목 화면으로 돌아가며, F5는 마지막 저장점을 불러온다. 전투 화면 우상단에도 `포기하기` 버튼과 진행도 바가 배치되며, 버튼이 없는 다른 런 화면에서 R을 누를 때도 임시 진행도 바를 표시한다. 지도에서 E·>·Enter로 상호작용하고 휠·핀치로 확대한다.
 
 `game_audio.gd`는 `main.gd`의 내부 자식으로 배경 음악과 효과음 플레이어를 두어 화면을 다시 그릴 때도 재생을 유지한다. `settings.cfg`의 `audio` 섹션에 `music`(기본 70)과 `effects`(기본 80)를 저장한다. `game_audio_probe.gd`는 [배경 음악 11곡](MUSIC.md)과 효과음 45개의 로딩과 반복 여부, 전투 음악 교대와 안전구역 입장·퇴장 시 곡 전환, 오디오 출력과 음소거를 검사한다. `combat_feedback_probe.gd`는 완전 방어와 일부 방어 시의 소리, 디버프 부여와 마법 저항 차단음, 연타 시 붉은 화면 효과가 겹치지 않는지, 강철의 폭풍의 피격음과 색 변화, 돌진 중 체력 수치와 턴 표시, 턴 전환과 사망·승리 효과음을 확인한다.
 
@@ -97,7 +103,22 @@ map_deck_preview.gd는 DeckCardView.create(deck, false)로 일반 빈 슬롯만 
 
 ## 화면·자산
 
-전투 배경은 `main.gd`의 `_battle_background()`가 조우 좌표의 지역 번호로 선택한다. 1~7지역은 파묻힌 도시를 그린 `godot/assets/battle/region_1.png`부터 `region_7.png`까지의 512×224 픽셀 그림을 사용한다. 화면 비율에 따라 가장자리를 자르므로 주요 건물은 중앙에 둔다. 0지역과 지역을 알 수 없는 전투는 기존 녹색 배경을 사용한다. `battle_enemy_spacing_probe.gd`에서 각 지역의 배경과 전투 대상 클릭을 확인한다.
+### 이벤트 카드 그림과 배색
+
+기준은 [신의 심장 원화](../godot/assets/cards/event/god_heart.svg)와 [이벤트 카드 표시 코드](../godot/scripts/event_card_art.gd)다. 새 이벤트 카드의 이름·효과·획득 방법이 정해지면 다음 순서로 작업한다.
+
+1. 카드와 획득 경로를 구현하고 고유한 `effect`를 정한다. 표시용 분류는 `EventArt.ILLUSTRATIONS`에서 이 ID를 조회한다. 신의 심장은 내부 등급 `special`을 유지한다. 그림을 넣기 위해 희귀도, 추첨 풀, 저장 형식을 바꿀 필요가 없다. 여러 카드가 같은 효과 ID를 공유할 때는 해당 카드 전체에 이 그림이 적용되는지 확인한다.
+2. `godot/assets/cards/event/<effect>.svg`에 카드 소재를 대표하는 현실적인 정물 하나를 그린다. 투명한 바탕에 흰 선과 면만 쓰고 명암, 빗금, 별·광선·후광 같은 장식을 생략한다. 사물을 왼쪽으로 치우치게 크게 배치해 가장자리 일부를 자연스럽게 자른다. 본문이 읽히도록 선 사이에 여백을 둔다. SVG는 `viewBox="0 0 148 170"`, 크기는 296×340이다. 신의 심장의 최종 크기와 위치는 원본 SVG에 반영돼 있다.
+3. `event_card_art.gd`의 `ILLUSTRATIONS`에 `"<effect>": preload("res://assets/cards/event/<effect>.svg"),`를 추가한다. 실제 그림의 색과 불투명도는 공통 코드가 적용한다. 큰 카드는 감청색 띠와 흰 제목·비용, 옅은 청회색 바탕, 기존 검은 본문과 키워드 강조색을 사용한다. 82×82 간소화 카드는 같은 배색으로 비용과 이름만 표시한다. 수량 표시는 유지한다.
+4. Godot에서 SVG를 가져오고 `.svg.import`도 함께 관리한다. `godot/tests/event_card_art_probe.gd`는 신의 심장과 열쇠, `DEBUG_EVENT_CARDS`에 등록한 카드의 큰 카드·드래그 복사본·간소화 카드·묶음을 검사한다. 그래픽 모드에서 `--script res://tests/event_card_art_probe.gd -- --capture`로 실행하면 `work/event_cards_preview.png`에 기준 화면을 저장한다. 새 카드도 실제 `main.gd`의 `_card_widget()`과 `CompactCardView.create()`로 확인한다.
+
+알의 `value`는 덮인 채로 마친 누적 턴 수다. `battle_rules.gd`의 `_incubate_eggs()`가 전투 중 카드 ID별로 진행도를 기록한다. 승리할 때 `RunSave.apply_egg_updates()`가 진짜 버리기의 추출보다 먼저 덱과 인벤토리 원본에 반영한다. 임시 부화 결과는 `CardCatalog.hatch_egg()`에서 전투 시드와 카드 ID로 결정한다.
+
+`event_card_rules.gd`는 사냥 일지의 처치 기록과 만화경의 효과 조합을 관리한다. 만화경은 `roll_facets()`에서 중복을 허용해 다섯 번 뽑는다. 파일 이동 시 `reroll_on_move()`를 호출한다. 승리 시 `commit_victory()`는 원본 ID로 처치 기록과 조합만 반영한다. 밀수 선택 중에는 `pending_smuggle`이 남은 선택 수이며, 손패 자리에 `smuggle_pool`을 보여준다. [카드 효과와 저장 검사](../godot/tests/event_cards_probe.gd) · [밀수 입력 검사](../godot/tests/smuggle_input_probe.gd)
+
+### 공통 화면 요소
+
+전투 배경은 `main.gd`의 `_battle_background()`가 조우 좌표의 지역 번호로 선택한다. 1~7지역은 `godot/assets/battle/region_1.png`부터 `region_7.png`까지의 512×224 픽셀 그림을 사용한다. 화면 비율에 따라 가장자리가 잘리므로 주요 실루엣은 중앙 부근에 두고, 파일 네 개를 채운 상태에서 가려지는 범위를 확인한다. 별과 에너지 수치가 놓이는 왼쪽 위와 오른쪽 아래는 어둡게 유지한다. 0지역과 지역을 알 수 없는 전투는 기존 녹색 배경을 사용한다. `battle_enemy_spacing_probe.gd`에서 각 지역의 배경과 전투 대상 클릭을 확인한다.
 
 `battle_enemy_intent.gd`에서 행동 예고의 아이콘, 효과명, 수치, 부여·감소 문구를 구성한다. `battle_enemy_view.gd`는 공격과 효과가 한 줄에 들어가지 않으면 세로로 배치하고, 적이 행동할 때 처리한 효과만 숨긴다. `battle_indicator_badge.gd`는 주사위를 제외한 상태 수치를 아이콘 아래에 표시한다. 적의 체력바 아래에는 한 줄에 상태 네 개까지 배치한다.
 
@@ -111,7 +132,7 @@ map_deck_preview.gd는 DeckCardView.create(deck, false)로 일반 빈 슬롯만 
 
 ## 확인 방법과 주의
 
-영구 소멸 카드 정의는 card_catalog.gd의 PERMANENT_CARDS에 있다. build_permanent_deck_counts.py는 덱 점수 상한 안에서 티어별 목표 평균을 맞추고, 1지역은 총 장수의 표준편차와 4장 이상일 확률도 맞춘다. 분포를 permanent_deck_counts.json에 저장한다. deck_generation_model.gd는 점수 추첨에서 희귀 슬롯을 마지막에 처리한다. 영구 소멸 카드 비용과 희귀 슬롯의 최소 비용을 상한 안에서 감당할 수 있으면 희귀 슬롯을 고정한 채 남은 구성만 다시 뽑는다. permanent_cards_probe.gd는 실제 바닥 덱의 희귀 슬롯과 영구 소멸 카드 통계, 소비 점수·상한, 지도 바닥 카드 배치, 전투 효과를 확인한다.
+영구 소멸 카드 정의는 `card_catalog.gd`의 `PERMANENT_CARDS`에 있다. 바닥 덱과 시간의 방 미래 덱은 `roll_region_shape`에서 `GenerationModel.roll`을 호출한다. 영구 소멸 카드 배정과 점수 재추첨을 수행하는 `roll_with_permanents` 및 분포표 `permanent_deck_counts.json`은 보존하되 발견 덱 생성에는 사용하지 않는다. `permanent_cards_probe.gd`는 실제 바닥 덱의 영구 소멸 등급 제외, 희귀 슬롯 분포, 소비 점수와 상한, 지도 낱장 배치, 전투 효과를 확인한다.
 
 godot/tests/에는 독립 실행 probe가 있다. probe 파일 수나 과거 일괄 실행 결과를 현재 전체 통과 여부로 간주하지 않는다. 관련 코드와 해당 probe의 기대값을 먼저 대조하고 작업별 실행 결과를 기록한다. 이 문서는 전체 probe의 통과를 보증하지 않는다.
 
@@ -119,7 +140,9 @@ godot/tests/에는 독립 실행 probe가 있다. probe 파일 수나 과거 일
 
 실행과 내보내기 절차는 [Godot 실행 안내](../godot/README.md)를 참고한다. 배포 워크플로는 Godot 4.7.2로 프로젝트를 가져온 뒤 `res://scripts/main.gd`를 `--check-only`로 검사한다. 개별 probe는 `godot --headless --path godot --script res://tests/<이름>_probe.gd`로 실행한다.
 
-새 게이트를 만들 때 `map_rules.gd`는 게이트로 대체되는 칸을 빼고 인카운터를 센다. `map_gate_rules.gd`는 필요 처치 수만큼 등장하는 적을 후보로 삼고, 지도 생성기는 같은 지역에서 각 적을 한 번만 지정한다. 후보가 부족하면 남는 게이트 자리에 인카운터를 유지한다. `main.gd`는 게이트 툴팁이 떠 있을 때 같은 게이트에 대한 클릭이나 이동키를 개방 입력으로 처리한다. `map_travel.gd`는 닫힌 게이트를 통과 경로에서 제외한다. `map_gate_probe.gd`와 `gate_region_proof_probe.gd`는 조건 충족 가능 여부, 대상 중복, 개방과 통과를 각각 검사한다.
+지역 생성 마지막에 `map_rules.gd`의 `_place_gate_keys()`가 빈 바닥 두 칸에 열쇠를 배정한다. `card_catalog.gd`의 `create_gate_key()`는 일반 추첨 풀과 별도로 영구 소멸 카드를 만든다. `battle_rules.gd`의 `can_execute_enemy()`는 열쇠에 현재 체력 상한 `GATE_KEY_HP_LIMIT`을 적용하고 사형 선고와 기요틴에는 최대 체력의 절반을 적용한다. `gate_key_probe.gd`는 1~7지역 배치와 중복 생성 방지, 거울 복제, 인벤토리와 덱, 처치와 소모 조건, 이전 저장의 대상 지정 방식을 확인한다.
+
+`map_gate_rules.gd`의 `create_gate()`는 새 게이트에 열쇠 한 장을 요구한다. `main.gd`는 선택한 문을 다시 클릭하거나 문 쪽 방향키를 누르면 개방 입력으로 처리한다. 열쇠를 쓰는 문은 `map_view.gd`의 `set_gate_focus()`로 `runed_door.png`의 밝기만 바꾸며, 예전 게이트만 기존 패널을 띄운다. `map_travel.gd`는 닫힌 게이트를 통과 경로에서 제외한다. 문 앞에서 비용을 다시 확인해 인벤토리나 소지 덱에서 열쇠 한 장을 제거한다. 활성 덱은 저장용 사본도 함께 갱신한다. 이전 저장의 처치 조건과 선택식 게이트도 계속 지원한다. `map_gate_probe.gd`와 `gate_region_proof_probe.gd`는 배치와 연결성, 비용, 개방, 통과를 검사한다.
 
 deck_card_view.gd는 현재 덱 카드 목록을 표시한다. `legacy_cleanup_generation_probe.gd`는 두 시드×세 지역의 지형·적·게이트·골드·바닥 덱 배치를 현행 기준 해시와 대조한다.
 

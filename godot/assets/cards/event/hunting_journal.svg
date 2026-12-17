@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="296" height="340" viewBox="0 0 148 170">
+  <g transform="translate(-13 25) rotate(-13 54 70)" stroke="white" fill="none" stroke-linejoin="round" stroke-linecap="round">
+    <g stroke-width="1.9">
+      <path d="M105 2L12 0Q1 0 0 11L-1 139Q-1 148 10 149H114V11L105 2ZM105 2V135L11 134Q0 134 0 141"/>
+      <path d="M15 1L14 134M4 144Q8 140 18 141L45 141M63 142L111 143M47 138L48 164L54 158L62 164L61 138"/>
+      <path d="M-3 81Q54 76 107 80L115 87V100L106 93Q49 89-3 94Z"/>
+      <rect x="65" y="76" width="25" height="19" rx="3"/>
+      <path d="M63 80H61L60 93H64M89 85H79"/>
+    </g>
+    <g stroke-width="1.05">
+      <path d="M20 6L100 8L99 73M99 99L100 129L20 128M4 47L15 45M3 51L14 49M2 115L12 112M1 119L13 116M9 138H43M68 139L104 140"/>
+      <path d="M80 7L100 27M86 7L100 21M79 129L99 109M84 129L100 114M22 11L22 70M21 99L21 122" />
+      <path d="M24 84L56 83M96 85H105M108 45V75M110 105V132" stroke-dasharray="3 3"/>
+      <circle cx="45" cy="86" r="1.4"/><circle cx="54" cy="86" r="1.4"/>
+    </g>
+    <path fill="white" stroke="none" d="M35 25L39 30L38 56L35 52ZM45 23L49 31L48 55L45 51ZM55 23L59 27L58 54L55 51ZM65 24L69 28L68 52L65 49ZM29 50L77 27L71 34L27 54ZM21 100L32 101L23 114ZM93 127L97 122V127Z"/>
+  </g>
+</svg>

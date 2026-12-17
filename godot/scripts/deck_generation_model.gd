@@ -33,36 +33,31 @@ static func _prepare() -> void:
 	for row in data.regions:
 		_fits[int(row.region)] = row
 	_prepared = true
-	# Track reachable (gambit, fantastic, bound_count) tuples per score via DP instead of 2^N bitmask enumeration.
-	var reachable: Dictionary = {0: {0: true}}
-	for id in Editions.IDS:
-		var pts := int(Editions.SCORES[id])
-		var add_gambit := 1 if id == "gambit" else 0
-		var add_fantastic := 1 if id == "fantastic" else 0
-		var add_bound := 1 if id in Editions.LEGEND_SLOTS else 0
-		var next_reachable: Dictionary = {}
-		for score_key in reachable:
-			next_reachable[score_key] = reachable[score_key].duplicate()
-		for score_key in reachable:
-			var next_score := int(score_key) + pts
-			if not next_reachable.has(next_score):
-				next_reachable[next_score] = {}
-			var dest: Dictionary = next_reachable[next_score]
-			for packed in reachable[score_key]:
-				var p := int(packed)
-				var g := (p >> 4) & 1
-				var f := (p >> 3) & 1
-				var b := p & 7
-				var np := ((g | add_gambit) << 4) | ((f | add_fantastic) << 3) | (b + add_bound)
-				dest[np] = true
-		reachable = next_reachable
-	_patterns.clear()
-	for score_key in reachable:
-		var list: Array = []
-		for packed in reachable[score_key]:
-			var p := int(packed)
-			list.append([(p >> 4) & 1, (p >> 3) & 1, p & 7])
-		_patterns[int(score_key)] = list
+	# Store one exact pack per reachable budget and capacity combination.
+	# Descending scores ensure that only one tier of a family can be added.
+	var empty: Array[String] = []
+	_patterns = {0: {0: empty}}
+	for base in Editions.IDS:
+		if Editions.family(base) != base:
+			continue
+		var choices := [base]
+		if Editions.UPGRADES.has(base):
+			choices.append(Editions.UPGRADES[base])
+		var modifier := 1 if base == "gambit" else (2 if base == "fantastic" else 0)
+		var scores := _patterns.keys()
+		scores.sort()
+		scores.reverse()
+		for score_key in scores:
+			for id in choices:
+				var next_score := int(score_key) + int(Editions.SCORES[id])
+				if not _patterns.has(next_score):
+					_patterns[next_score] = {}
+				for mask in _patterns[score_key]:
+					var key := int(mask) | modifier
+					if not _patterns[next_score].has(key):
+						var pack: Array[String] = _patterns[score_key][mask].duplicate()
+						pack.append(id)
+						_patterns[next_score][key] = pack
 
 
 static func score(v: Array) -> int:
@@ -73,23 +68,13 @@ static func score(v: Array) -> int:
 
 
 static func final_capacity(v: Array, editions: Array) -> int:
-	var capacity := 20 + 5 * int(v[0]) - (20 if editions.has("gambit") else 0)
+	var capacity := 20 + 5 * int(v[0]) - (20 if Editions.tier(editions, "gambit") > 0 else 0)
 	return floori(capacity * 0.8) if editions.has("fantastic") else capacity
 
 
 static func compatible(v: Array, editions: Array, permanent_count := 0) -> bool:
 	var capacity := final_capacity(v, editions)
-	var bound_count := Editions.bound_count(editions)
-	return capacity > 0 and int(v[1]) + int(v[2]) + bound_count + 2 + permanent_count <= capacity \
-		and int(v[4]) <= (capacity - int(v[2]) - 2 - permanent_count if CardStickers.ENABLED else 0)
-
-
-static func _pattern_compatible(v: Array, pattern: Array, permanent_count := 0) -> bool:
-	var capacity := 20 + 5 * int(v[0]) - 20 * int(pattern[0])
-	if int(pattern[1]) > 0:
-		capacity = floori(capacity * 0.8)
-	var bound_count := int(pattern[2])
-	return capacity > 0 and int(v[1]) + int(v[2]) + bound_count + 2 + permanent_count <= capacity \
+	return capacity > 0 and int(v[1]) + int(v[2]) + 2 + permanent_count <= capacity \
 		and int(v[4]) <= (capacity - int(v[2]) - 2 - permanent_count if CardStickers.ENABLED else 0)
 
 
@@ -97,8 +82,8 @@ static func valid(v: Array, permanent_count := 0) -> bool:
 	for n in v:
 		if n < 0:
 			return false
-	for pattern in _patterns.get(int(v[3]), []):
-		if _pattern_compatible(v, pattern, permanent_count):
+	for pattern in _patterns.get(int(v[3]), {}).values():
+		if compatible(v, pattern, permanent_count):
 			return true
 	return false
 
@@ -124,9 +109,7 @@ static func _fallback_roll(region: int, random: RandomNumberGenerator) -> Dictio
 	for weight in VALUES:
 		squared_weights += weight * weight
 	var variance := pow(6.0 + 2.0 * (r - 1), 2) / squared_weights
-	var edition_total := 0
-	for id in Editions.IDS:
-		edition_total += int(Editions.SCORES[id])
+	var edition_total := int(_patterns.keys().max())
 	var means := [0.7 + r / 2.0, 0.5625 + 0.375 * r, 0.1875 + 0.125 * r,
 		minf(float(edition_total - 1), 0.3 * r), 0.25 + r / 4.0 if CardStickers.ENABLED else 0.0]
 	var v: Array = []
@@ -405,31 +388,7 @@ static func editions_for(shape: Dictionary, random: RandomNumberGenerator) -> Ar
 			points += int(Editions.SCORES[id])
 		if points == int(shape.z) and compatible(v, ids, permanent_count):
 			return ids
-	var shuffled: Array[String] = Editions.IDS.duplicate()
-	for i in range(shuffled.size() - 1, 0, -1):
-		var j := random.randi_range(0, i)
-		var tmp := shuffled[i]
-		shuffled[i] = shuffled[j]
-		shuffled[j] = tmp
-	var found: Array[String] = []
-	if _find_compatible_pack(shuffled, 0, int(shape.z), v, [], found, permanent_count):
-		return found
+	for pack in _patterns.get(int(shape.z), {}).values():
+		if compatible(v, pack, permanent_count):
+			return pack.duplicate()
 	return []
-
-
-static func _find_compatible_pack(ids: Array[String], index: int, remaining: int, v: Array, current: Array[String], result: Array[String], permanent_count: int) -> bool:
-	if remaining == 0:
-		if compatible(v, current, permanent_count):
-			result.assign(current)
-			return true
-		return false
-	if remaining < 0 or index >= ids.size():
-		return false
-	var id := ids[index]
-	var pts := int(Editions.SCORES[id])
-	if pts <= remaining:
-		current.append(id)
-		if _find_compatible_pack(ids, index + 1, remaining - pts, v, current, result, permanent_count):
-			return true
-		current.pop_back()
-	return _find_compatible_pack(ids, index + 1, remaining, v, current, result, permanent_count)

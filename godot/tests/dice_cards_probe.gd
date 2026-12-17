@@ -46,6 +46,7 @@ func play_effect(s: Dictionary, effect: String, forged: bool = false) -> Diction
 
 func _initialize() -> void:
 	_check_required_dice()
+	_check_opening_editions()
 	# 1. Verify all 4 editions exist with exact scores and descriptions
 	assert(Editions.SCORES["ace"] == 1 and Editions.NAMES["ace"] == "에이스")
 	assert(Editions.SCORES["openingRoll"] == 1 and Editions.NAMES["openingRoll"] == "오프닝 롤")
@@ -71,7 +72,7 @@ func _initialize() -> void:
 
 	# 4. Big Pocket raises the capacity to 10.
 	s = make_state(["bigPocket"])
-	assert(DiceRules.capacity(s) == 10)
+	assert(DiceRules.capacity(s) == 10 and s.dice.size() == 3)
 	s["dice"] = [2, 4, 6, 8, 10, 12, 13, 15, 17]
 	var gained := DiceRules.gain_die(s, 14)
 	assert(bool(gained["gained"]) and s["dice"].size() == 10)
@@ -79,6 +80,7 @@ func _initialize() -> void:
 
 	# 5. Arcana drops lowest die when full
 	s = make_state(["arcana"])
+	assert(s.dice.size() == 5)
 	s["dice"] = [3, 8, 10, 12, 15, 17]
 	var arc_res := DiceRules.gain_die(s, 14)
 	assert(bool(arc_res["gained"]) and int(arc_res["discarded_lowest"]) == 3)
@@ -350,7 +352,7 @@ func _initialize() -> void:
 			assert(s.dice_random_state == reference.state, "Each active copy adds exactly one roll")
 			s = play_effect(s, "dice_rig_fate")
 
-	# 12. 금과 은, 올인 (1코, 무작위 적), 기연 (0코), 메아리
+	# 12. 금과 은, 올인 (1코, 무작위 적), 메아리
 	s = make_state()
 	s["dice"] = [5, 6, 7, 8, 9] # Five dice leave only one slot free.
 	s = play_effect(s, "dice_gold_and_silver")
@@ -369,13 +371,7 @@ func _initialize() -> void:
 	var total_hp_left := int(s["enemies"][0]["hp"]) + int(s["enemies"][1]["hp"])
 	assert(s["energy"] == 0 and total_hp_left == 1000 - 78 and s["dice"].is_empty() and not bool(s["double_next_attack_damage"]))
 
-	# 기연 (0코, 19+ -> random legendary token, no exhaust)
-	s = make_state()
-	s["energy"] = 0
-	s["dice"] = [19]
-	s = play_effect(s, "dice_serendipity")
-	assert(s["energy"] == 0 and s["dice"].is_empty() and s["hand"].size() == 1 and bool(s["hand"][0].get("token", false)))
-	assert(str(s["hand"][0].get("rarity", "")) == "legendary" and s["exhausted"].is_empty())
+	assert(not Catalog.RARE_CARDS.any(func(c): return c.effect == "dice_serendipity"))
 
 	# 메아리 (20 -> next card triggers 3 times, expires at turn end)
 	s = make_state()
@@ -399,10 +395,31 @@ func _initialize() -> void:
 	quit()
 
 
+func _check_opening_editions() -> void:
+	var enemy := {"hp": 100, "actions": [{"damage": 0}]}
+	var editions := ["arcana", "bigPocket", "openingRoll"]
+	var pending := Rules.start_battle([], 70, enemy, 70, editions, 10, null, 12345, true)
+	assert(pending.dice.is_empty())
+	var trace := {}
+	var opened := Rules.draw_opening_hand(pending, trace)
+	assert(trace.dice_rolls.size() == 11 and opened.dice.size() == 10)
+	var expected: Array = trace.dice_rolls.duplicate()
+	expected.erase(expected.slice(0, 3).min())
+	assert(opened.dice == expected)
+	assert(Rules.draw_opening_hand(opened, trace).dice == expected and trace.dice_rolls.size() == 11)
+	assert(Rules.end_turn(opened).dice == expected)
+	var immediate := Rules.start_battle([], 70, enemy, 70, ["bigPocket", "arcana"], 10, null, 12345)
+	assert(immediate.dice == trace.dice_rolls.slice(0, 8))
+	var capped := Rules.start_battle([], 70, enemy, 70, ["openingRoll", "arcana"], 10, null, 12345)
+	expected.resize(7)
+	expected.erase(expected.min())
+	assert(capped.dice == expected and capped.dice.size() == 6)
+
+
 func _check_required_dice() -> void:
 	for test in [
 		["dice_palm_reading", [9]], ["dice_collapse_ray", [14]], ["dice_godsend", [15]],
-		["dice_critical", [16]], ["dice_catastrophe", [17]], ["dice_serendipity", [18]],
+		["dice_critical", [16]], ["dice_catastrophe", [17]],
 		["dice_echo", [19]], ["dice_fusion", [20]], ["dice_fusion", [12, 9]], ["dice_polarize", [20]],
 	]:
 		var before := make_state()

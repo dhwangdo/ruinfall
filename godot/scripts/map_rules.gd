@@ -2,6 +2,7 @@ extends RefCounted
 class_name PortMapRules
 
 const RunEconomy = preload("res://scripts/run_economy.gd")
+const GoldThread = preload("res://scripts/gold_thread.gd")
 const CardStickers = preload("res://scripts/stickers.gd")
 const WIDTH := 212
 const REGION_COUNT := 8
@@ -14,7 +15,7 @@ const REGION_ONE_START := Vector2i(START.x, REGION_STRIDE)
 const APPEARANCE_MIRROR := REGION_ONE_START + Vector2i.RIGHT
 const HEART_STATUE_HITS := 33
 const HOLD_TERRAINS := ["portal", "safePortal", "timeReturnPortal", "leapOfFaith"]
-const BUMP_TERRAINS := HOLD_TERRAINS + ["appearanceMirror", "heartStatue", "heal", "wayfinder",
+const BUMP_TERRAINS := HOLD_TERRAINS + ["appearanceMirror", "heartStatue", "heal", "bossWell", "wayfinder",
 	"cardTransmuter", "demolitionSite", "timeRoomGate"]
 const REGION_EXIT_ROOM_SIDE := 5
 const REGION_EXIT_MIN_X_GAP := 40
@@ -24,6 +25,7 @@ const TIME_ROOM_LENGTH := REGION_COUNT - 1
 const MAP_VERSION := 38
 const MIN_REGION_GATE_COUNT := 4
 const MAX_REGION_GATE_COUNT := 6
+const REGION_KEY_COUNT := 2
 const ENEMY_MIN_MANHATTAN_DIST := 4
 const START_COMPONENT_MIN_TILES := 42
 const START_COMPONENT_MAX_TILES := 96
@@ -102,6 +104,7 @@ static func create_empty_map(seed_value: int) -> Dictionary:
 		"consumed_choice_altars": {},
 		"service_slot_tiles": {},
 		"mirror_rooms": {},
+		"gold_thread_rooms": {},
 		"generated_regions": {},
 		"seen": {},
 		"visible_now": {},
@@ -139,7 +142,7 @@ static func merge_region_chunk(target_map: Dictionary, chunk: Dictionary, region
 	for dict_key in ["walkable", "chasms", "room_types", "protected_cells", "gold_piles",
 			"gates", "enemy_encounters", "region_exit_rooms", "region_exit_progress", "gateway_centers", "safe_area_entries",
 			"safe_portals", "region_zero_vault_presets",
-			"choice_altar_tiles", "service_slot_tiles", "mirror_rooms"]:
+			"choice_altar_tiles", "service_slot_tiles", "mirror_rooms", "gold_thread_rooms"]:
 		if not target_map.has(dict_key):
 			target_map[dict_key] = {}
 		var dst: Dictionary = target_map[dict_key]
@@ -284,36 +287,13 @@ static func generate_region(map_data: Dictionary, region_index: int, map_seed: i
 					if map_data["walkable"].has(cell):
 						region_cells[cell] = true
 		gate_positions = _select_non_bridge_gate_positions(region_cells, enemy_cells, region_index, map_seed)
-	if gate_positions.is_empty():
-		for enemy_position in enemy_cells:
-			map_data["enemy_positions"].append(enemy_position)
-			map_data["enemy_encounters"][enemy_position] = seeded_region_encounter(enemy_position, map_seed)
-	else:
-		var gates_dict: Dictionary = map_data["gates"]
-		var region_encounters := {}
-		var encounter_counts := {}
-		for enemy_position in enemy_cells:
-			var encounter_id := seeded_region_encounter(enemy_position, map_seed)
-			region_encounters[enemy_position] = encounter_id
-			if not gate_positions.has(enemy_position):
-				encounter_counts[encounter_id] = int(encounter_counts.get(encounter_id, 0)) + 1
-		var kill_options := MapGateRules.kill_options_for_encounters(encounter_counts)
-		var candidate_cells := gate_positions.keys()
-		while kill_options.size() < gate_positions.size():
-			var restored: Vector2i = candidate_cells.pop_back()
-			gate_positions.erase(restored)
-			var encounter_id: int = region_encounters[restored]
-			encounter_counts[encounter_id] = int(encounter_counts.get(encounter_id, 0)) + 1
-			kill_options = MapGateRules.kill_options_for_encounters(encounter_counts)
-		for enemy_position in enemy_cells:
-			if gate_positions.has(enemy_position):
-				var gate := MapGateRules.create_gate(enemy_position, region_index, map_seed, kill_options)
-				gates_dict[enemy_position] = gate
-				kill_options.erase(gate["options"][0])
-				gold_piles_ref.erase(enemy_position)
-				continue
-			map_data["enemy_positions"].append(enemy_position)
-			map_data["enemy_encounters"][enemy_position] = region_encounters[enemy_position]
+	for enemy_position in enemy_cells:
+		if gate_positions.has(enemy_position):
+			map_data.gates[enemy_position] = MapGateRules.create_gate(enemy_position, region_index)
+			gold_piles_ref.erase(enemy_position)
+			continue
+		map_data["enemy_positions"].append(enemy_position)
+		map_data["enemy_encounters"][enemy_position] = seeded_region_encounter(enemy_position, map_seed)
 	var floor_spawns: Array = map_data.get("floor_deck_spawn_positions", [])
 	for pos_key in ordinary_locations.keys():
 		if budget != null and budget.should_yield():
@@ -365,14 +345,41 @@ static func generate_region(map_data: Dictionary, region_index: int, map_seed: i
 				map_data.walkable[floor_tile] = true
 		map_data.room_types[APPEARANCE_MIRROR] = "appearanceMirror"
 		_place_heart_statue(map_data, post_features, enemy_cells, map_seed, reserved_cells)
+	if not await _place_event_room(map_data, layout["main"], reserved_cells, region_index, map_seed, budget, GoldThread.TERRAIN):
+		if budget != null and budget.cancelled:
+			return
+		push_warning("No space for gold thread room in region %d" % region_index)
 	await _open_diagonal_chasm_corners(map_data, start_y, reserved_cells, budget)
 	if budget != null and budget.cancelled:
 		return
 	for room in exits:
 		_add_region_exit_room(map_data, region_index, Rect2i(room.position + Vector2i(0, start_y), room.size))
+	_place_gate_keys(map_data, post_features, region_index, map_seed)
 	if not map_data.has("generated_regions"):
 		map_data["generated_regions"] = {}
 	map_data["generated_regions"][region_index] = true
+
+
+static func _place_gate_keys(map_data: Dictionary, features: Dictionary, region: int, map_seed: int) -> void:
+	# Draw from the original dungeon floor after all other terrain and loot have settled.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = map_seed ^ (region * 0x61d7) ^ 0x73ae51
+	var candidates: Array = features.comp_of.keys()
+	var occupied: Dictionary = features.locations.duplicate()
+	for spawn in map_data.floor_card_spawns:
+		if spawn.region == region:
+			occupied[spawn.pos] = true
+	var start := Vector2i(START.x, region * REGION_STRIDE)
+	var placed := 0
+	while placed < REGION_KEY_COUNT and not candidates.is_empty():
+		var tile: Vector2i = candidates.pop_at(rng.randi_range(0, candidates.size() - 1))
+		if tile == start or occupied.has(tile) or not is_walkable(map_data, tile) \
+				or map_data.room_types.has(tile) or map_data.service_slot_tiles.has(tile) \
+				or map_data.choice_altar_tiles.has(tile) or map_data.gold_piles.has(tile):
+			continue
+		map_data.floor_card_spawns.append({"pos": tile, "region": region, "rarity": "gate_key",
+			"choice_group": "", "altar_tier": ""})
+		placed += 1
 
 
 static func _place_heart_statue(map_data: Dictionary, features: Dictionary, enemies: Array[Vector2i],
@@ -443,7 +450,8 @@ static func _statue_alcove_fits(map_data: Dictionary, distance: Dictionary, tile
 
 static func _add_gateway_chamber(map_data: Dictionary, region: int, center: Vector2i) -> void:
 	var centers: Dictionary = map_data.get("gateway_centers", {})
-	centers[region] = center
+	var offset := Vector2i.RIGHT * MapGenerationRules.GATEWAY_ISLAND_OFFSET
+	centers[region] = center - offset
 	map_data["gateway_centers"] = centers
 	var radius := MapGenerationRules.GATEWAY_RADIUS
 	var chasm_width := MapGenerationRules.GATEWAY_CHASM_WIDTH
@@ -455,18 +463,21 @@ static func _add_gateway_chamber(map_data: Dictionary, region: int, center: Vect
 		var half_width := MapGenerationRules.gateway_half_width(dy, chasm_width)
 		for dx in range(-half_width, half_width + 1):
 			var cell := center + Vector2i(dx, dy)
-			if absi(dx) + absi(dy) > radius:
+			if not MapGenerationRules.gateway_floor(Vector2i(dx, dy)):
 				chasms[cell] = true
 				continue
 			_add_floor(map_data, cell)
 			if edit_area.has_point(cell):
 				room_types[cell] = "safeArea"
-	var entry := center + Vector2i.LEFT * radius
+	var entry := center + Vector2i.LEFT * MapGenerationRules.GATEWAY_HALF_LENGTH
 	map_data["safe_area_entries"][region] = entry
 	room_types[entry] = "safeEntry"
-	room_types[entry + Vector2i(1, -1)] = "heal"
+	room_types[center - offset + Vector2i.UP * radius] = "heal"
+	if EnemyCatalog.GATEWAY_BOSSES.has(region):
+		room_types[center] = "gatewayBoss"
+		room_types[center + offset + Vector2i.UP * radius] = "bossWell"
 	if region < REGION_COUNT - 1:
-		var portal := center + Vector2i.RIGHT * radius
+		var portal := center + Vector2i.RIGHT * MapGenerationRules.GATEWAY_HALF_LENGTH
 		room_types[portal] = "safePortal"
 		map_data["safe_portals"][region] = portal
 
@@ -635,9 +646,13 @@ static func _place_event_room(map_data: Dictionary, main_floor: PackedByteArray,
 	for cell in map_data["service_slot_tiles"]:
 		reserved[cell] = true
 	var side := LAKE_SIDE if kind == "mercury" else CHOICE_ROOM_SIDE
+	if kind == GoldThread.TERRAIN:
+		side = GoldThread.SIDE
 	var max_approach := 9
 	var random := RandomNumberGenerator.new()
 	random.seed = (map_seed ^ (region * 2654435761) ^ 0x269ef733) & 0x7fffffffffffffff
+	if kind == GoldThread.TERRAIN:
+		random.seed ^= 0x73696c6b
 	var first_cell := random.randi_range(0, main_floor.size() - 1)
 	var directions: Array = MapGenerationRules.CARDINAL_DIRECTIONS
 	var first_direction := random.randi_range(0, directions.size() - 1)
@@ -679,6 +694,8 @@ static func _place_event_room(map_data: Dictionary, main_floor: PackedByteArray,
 					_add_mirror_room(map_data, door, step, across)
 				elif kind == "mercury":
 					_add_mercury_lake(map_data, door, step, across, region, random)
+				elif kind == GoldThread.TERRAIN:
+					GoldThread.add_room(map_data, door, step, across, random)
 				else:
 					_add_fork_room(map_data, door, step, across, region)
 				return true
@@ -3127,6 +3144,12 @@ static func time_room_region(position: Vector2i) -> int:
 	return position.y - TIME_ROOM_ORIGIN.y + 1
 
 
+static func time_room_gateway_hint(seed_value: int, region: int) -> Vector2i:
+	var center := MapGenerationRules.safe_area_center(seed_value, region - 1, WIDTH, REGION_HEIGHT)
+	var side := Vector2i.LEFT if center.x < WIDTH * 0.5 else Vector2i.RIGHT
+	return time_room_tile_at(region - 1) + side * 2
+
+
 static func create_time_room_map(seed_value: int) -> Dictionary:
 	var time_map := {
 		"legacy_floor_terrain": {},
@@ -3352,6 +3375,19 @@ static func display_visibility(map_data: Dictionary, position: Vector2i, debug_m
 
 static func reveal_visible(map_data: Dictionary, position: Vector2i, vision_radius: int = PLAYER_VISION_RADIUS) -> void:
 	_reveal_visible(map_data, position, vision_radius)
+	# The thread lights its own board, even under a vision penalty.
+	var room := GoldThread.room_at(map_data, position)
+	if not room.is_empty():
+		for y in range(-3, 4):
+			for x in range(-3, 4):
+				var cell: Vector2i = room.center + Vector2i(x, y)
+				map_data.visible_now[cell] = true
+				map_data.seen[cell] = true
+	# Entering the gateway reveals its guardian even with a vision penalty.
+	var boss := visible_gateway_boss(map_data, position)
+	if boss.x >= 0:
+		map_data.visible_now[boss] = true
+		map_data.seen[boss] = true
 	# Remote map reveals also populate seen; only real FOV belongs in this ledger.
 	var directly_seen: Dictionary = map_data.get("directly_seen", {})
 	directly_seen.merge(map_data.get("visible_now", {}), true)
@@ -3646,6 +3682,10 @@ static func is_gateway_tile(map_data: Dictionary, position: Vector2i) -> bool:
 	var centers: Dictionary = map_data.get("gateway_centers", {})
 	if centers.has(region_index):
 		var center: Vector2i = centers[region_index]
+		# Stored single-island maps have a three-tile entry offset.
+		if center.x - entry.x == MapGenerationRules.GATEWAY_RADIUS:
+			var midpoint := center + Vector2i.RIGHT * MapGenerationRules.GATEWAY_ISLAND_OFFSET
+			return MapGenerationRules.gateway_floor(position - midpoint)
 		var offset := (position - center).abs()
 		return offset.x + offset.y <= center.x - entry.x
 	if position.y == entry.y and position.x >= entry.x and position.x <= entry.x + 16:
@@ -3654,6 +3694,22 @@ static func is_gateway_tile(map_data: Dictionary, position: Vector2i) -> bool:
 		return (position.x >= entry.x + 1 and position.x <= entry.x + 3) \
 			or (position.x >= entry.x + 13 and position.x <= entry.x + 15)
 	return false
+
+
+static func visible_gateway_boss(map_data: Dictionary, observer: Vector2i) -> Vector2i:
+	var region := region_index_at(observer)
+	if EnemyCatalog.GATEWAY_BOSSES.has(region) and is_gateway_tile(map_data, observer):
+		var entry: Vector2i = map_data.safe_area_entries[region]
+		var bridge := entry + Vector2i.RIGHT * MapGenerationRules.GATEWAY_HALF_LENGTH
+		if room_type_at(map_data, bridge) == "gatewayBoss":
+			return bridge
+	return Vector2i(-1, -1)
+
+
+static func gateway_boss_encounter(map_data: Dictionary, position: Vector2i) -> int:
+	var pool: Array = EnemyCatalog.GATEWAY_BOSSES[region_index_at(position)]
+	var roll := MapGenerationRules.seeded_roll(position, int(map_data.seed), 9327)
+	return pool[floori(roll * pool.size())]
 
 
 static func gateway_tile_regions(map_data: Dictionary) -> Dictionary:
@@ -3669,6 +3725,8 @@ static func gateway_tile_regions(map_data: Dictionary) -> Dictionary:
 			var center: Vector2i = centers[region]
 			var radius := center.x - entry.x
 			bounds = Rect2i(center - Vector2i.ONE * radius, Vector2i.ONE * (2 * radius + 1))
+			if radius == MapGenerationRules.GATEWAY_RADIUS:
+				bounds.size.x += 2 * MapGenerationRules.GATEWAY_ISLAND_OFFSET
 		for y in range(bounds.position.y, bounds.end.y):
 			for x in range(bounds.position.x, bounds.end.x):
 				var cell := Vector2i(x, y)
@@ -3706,10 +3764,17 @@ static func _region_index(y: int) -> int:
 
 
 static func is_walkable(map_data: Dictionary, position: Vector2i) -> bool:
-	return bool(map_data.get("walkable", {}).get(position, false)) \
-		and not is_bump_tile(map_data, position)
+	if not map_data.get("walkable", {}).get(position, false):
+		return false
+	var kind := _room_type(map_data, position)
+	if kind == GoldThread.TERRAIN:
+		return not GoldThread.room_at(map_data, position).items.has(position)
+	return not _blocks_movement(map_data, position, kind)
 
 
 static func is_bump_tile(map_data: Dictionary, position: Vector2i) -> bool:
-	return _room_type(map_data, position) in BUMP_TERRAINS \
-		and not map_data.get("legacy_floor_terrain", {}).has(position)
+	return _blocks_movement(map_data, position, _room_type(map_data, position))
+
+
+static func _blocks_movement(map_data: Dictionary, position: Vector2i, kind: String) -> bool:
+	return kind in BUMP_TERRAINS and not map_data.get("legacy_floor_terrain", {}).has(position)

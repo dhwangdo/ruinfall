@@ -11,7 +11,6 @@ const REQUIRED_CARD_FACES := {
 	"dice_godsend": 16,
 	"dice_critical": 17,
 	"dice_catastrophe": 18,
-	"dice_serendipity": 19,
 	"dice_echo": MAX_FACE,
 }
 

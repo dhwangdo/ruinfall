@@ -6,7 +6,6 @@ import os
 os.environ["OPENBLAS_NUM_THREADS"] = "1"
 os.environ["OMP_NUM_THREADS"] = "1"
 from pathlib import Path
-from itertools import product
 import argparse
 import json
 import math
@@ -45,13 +44,23 @@ EDITION_SCORE_MAP = {
     for key, value in re.findall(r'"([^"\n]+)": (\d+)', re.search(r"const SCORES := \{(.*?)\}", EDITION_SOURCE, re.S)[1])
     if key in EDITION_IDS
 }
-EDITION_SCORES = [EDITION_SCORE_MAP[key] for key in EDITION_IDS]
-EDITION_TOTAL = sum(EDITION_SCORES)
+UPGRADES = dict(re.findall(
+    r'"([^"]+)": "([^"]+)"', re.search(r"const UPGRADES := \{(.*?)\}", EDITION_SOURCE, re.S)[1]
+))
+# Each family contributes zero or one edition. Only two families affect capacity.
+reachable = {(0, False, False)}
+for base in EDITION_IDS:
+    if base in UPGRADES.values():
+        continue
+    reachable |= {
+        (score + EDITION_SCORE_MAP[key], gambit or base == "gambit", compression or base == "fantastic")
+        for score, gambit, compression in reachable
+        for key in (base, UPGRADES.get(base)) if key is not None
+    }
 PATTERNS = {}
-for bits in product([0, 1], repeat=len(EDITION_IDS)):
-    score = sum(b * s for b, s in zip(bits, EDITION_SCORES))
-    bound = sum(bits[EDITION_IDS.index(key)] for key in ["legendLeo", "legendHorologium"] if key in EDITION_IDS)
-    PATTERNS.setdefault(score, set()).add((bits[EDITION_IDS.index("gambit")], bits[EDITION_IDS.index("fantastic")], bound))
+for score, gambit, compression in reachable:
+    PATTERNS.setdefault(score, set()).add((gambit, compression))
+EDITION_TOTAL = max(PATTERNS)
 
 
 def fit(region):
@@ -83,11 +92,11 @@ def fit(region):
                     rem3 = rem2 - filled_points * y1
                     max_w = min(upper[4], rem3 // sticker_points) if sticker_points else 0
                     best_w = -1
-                    for gambit, compression, bound in pats:
+                    for gambit, compression in pats:
                         cap = cap_base - 20 * gambit
                         if compression:
                             cap = (cap * 4) // 5
-                        if cap > 0 and y1 + y2 + bound + MINIMUM_BASIC_CARDS <= cap:
+                        if cap > 0 and y1 + y2 + MINIMUM_BASIC_CARDS <= cap:
                             # Generated stickers need distinct special-or-higher hosts.
                             best_w = max(best_w, min(max_w, cap - y2 - MINIMUM_BASIC_CARDS))
                     if best_w >= 0:

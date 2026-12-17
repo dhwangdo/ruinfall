@@ -181,7 +181,8 @@ func _create_and_place(request_generation: int) -> void:
 	game.add_child(view)
 	_view_ref = weakref(view)
 	view.configure(_sections, _width, _preview_factory)
-	if current_kind == "effects":
+	var use_columns: bool = current_kind == "effects" or _sections[0].get("kind") == "journal"
+	if use_columns:
 		# Wrapped labels need several container passes at their final width.
 		# Measuring the first pass can mistake a narrow, very tall label for overflow.
 		view.size = Vector2(_width, maxf(1.0, _viewport_size().y - VIEWPORT_MARGIN * 2.0))
@@ -203,12 +204,13 @@ func _create_and_place(request_generation: int) -> void:
 		return
 	var measured: Vector2 = view.get_preferred_size()
 	var max_height := maxf(1.0, _viewport_size().y - VIEWPORT_MARGIN * 2.0)
-	if current_kind == "effects" and measured.y > max_height:
+	if use_columns and measured.y > max_height:
 		view.spread_columns(max_height, _viewport_size().x - VIEWPORT_MARGIN * 2.0)
 		await game.get_tree().process_frame
 		if not _request_is_current(request_generation):
 			return
 		measured = view.get_preferred_size()
+		_width = measured.x
 	if measured.y > max_height:
 		view.constrain_height(max_height)
 		await game.get_tree().process_frame

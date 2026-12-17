@@ -30,7 +30,17 @@ static func enemy_status_text(enemy: Dictionary, battle_state: Dictionary) -> St
 	if block > 0:
 		statuses.append("방어 %d" % block)
 	if bool(enemy.get("stunned", false)):
-		statuses.append("행동 불가 1")
+		statuses.append("행동 불가 %d" % maxi(1, int(enemy.get("chain_skips", 0))))
+	if enemy.has("chains"):
+		statuses.append("사슬 %d" % enemy.chains)
+	if enemy.get("executioner", false):
+		statuses.append("사형 선고")
+	if enemy.get("tyrant", false):
+		statuses.append("폭군")
+	if enemy.get("twin", false):
+		statuses.append("쌍왕")
+	if enemy.get("shield_bash", false):
+		statuses.append("방패 밀치기")
 	if not str(enemy.get("stun_ally_on_death", "")).is_empty():
 		statuses.append("인형 조종")
 	if int(enemy.get("empty_energy_strength_gain", 0)) > 0:
@@ -40,7 +50,9 @@ static func enemy_status_text(enemy: Dictionary, battle_state: Dictionary) -> St
 	if enemy.get("variant", "") == "goblin":
 		statuses.append("유물")
 	var turn_end_strength := int(enemy.get("turn_end_strength_gain", 0))
-	if turn_end_strength > 0:
+	if enemy.has("turn_end_hp_loss"):
+		statuses.append("최후의 발악")
+	elif turn_end_strength > 0:
 		statuses.append("성장 %d" % turn_end_strength)
 	if int(enemy.get("half_hp_strength_gain", 0)) > 0:
 		statuses.append("격노 발동" if bool(enemy.get("enraged", false)) else "격노")
@@ -121,6 +133,8 @@ static func enemy_status_tooltip(enemy: Dictionary, status_text: String) -> Stri
 	if status_text.begins_with("방어 "):
 		return "피해를 먼저 흡수하며, 다음 적 행동 시작 시 사라집니다."
 	if status_text.begins_with("행동 불가 "):
+		if int(enemy.get("chain_skips", 0)) > 1:
+			return "다음 행동을 두 번 건너뜁니다."
 		return "다음 행동을 한 번 건너뜁니다."
 	if status_text.begins_with("압수 "):
 		var confiscated_cards: Array = enemy.get("confiscated_cards", [])

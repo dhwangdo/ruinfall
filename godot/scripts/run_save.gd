@@ -291,15 +291,16 @@ static func _remove_retired_cards(saved: Dictionary) -> void:
 	var keep_card := func(card: Variant) -> bool:
 		if not card is Dictionary:
 			return true
-		if card.get("effect") in ["iron_rampage", "sulfur_quill", "aries"]:
+		if card.get("effect") in ["iron_rampage", "sulfur_quill", "aries", "dice_serendipity"]:
 			return false
 		return not (str(card.get("rarity", "")) == "basic" and RETIRED_BASIC_NAMES.has(str(card.get("name", ""))))
 	for key in ["deck", "inventory_cards"]:
 		saved[key] = saved.get(key, []).filter(keep_card)
 	for deck in _saved_decks(saved, true):
 		deck["cards"] = deck.get("cards", []).filter(keep_card)
-		if "legendAries" in deck.get("editions", []):
-			deck.editions.erase("legendAries")
+		if deck.has("editions"):
+			deck.editions = deck.editions.filter(func(id):
+				return id not in ["metallurgy", "sunkenLegend", "giant"] and not str(id).begins_with("legend"))
 	for key in ["floor_cards", "overworld_floor_cards", "time_room_floor_cards"]:
 		if saved.has(key):
 			saved[key] = saved[key].filter(func(drop): return not drop is Dictionary or keep_card.call(drop.get("card")))
@@ -312,14 +313,15 @@ static func _update_saved_cards(saved: Dictionary) -> void:
 	for blueprint in CardCatalog.BASIC_CARDS:
 		rebalanced_basics[blueprint["name"]] = blueprint
 	for pool in [CardCatalog.BASIC_CARDS, CardCatalog.SPECIAL_CARDS,
-			CardCatalog.RARE_CARDS, CardCatalog.LEGENDARY_CARDS, [CardCatalog.GOD_HEART]]:
+			CardCatalog.RARE_CARDS, CardCatalog.LEGENDARY_CARDS,
+			[CardCatalog.GOD_HEART], CardCatalog.DEBUG_EVENT_CARDS]:
 		for blueprint in pool:
 			var key := _saved_description_key(blueprint)
 			descriptions[key] = blueprint["description"]
 			if blueprint["name"] in ["무리한 방어", "과감한 회피", "철의 노래", "재주넘기", "얼음 방패",
 					"약점 보완", "황동 주사위", "안전책", "위압"]:
 				rebalanced_special_defenses[key] = blueprint
-	for blueprint in CardCatalog.PERMANENT_CARDS:
+	for blueprint in CardCatalog.PERMANENT_CARDS + [CardCatalog.GATE_KEY]:
 		descriptions["permanent|%s" % blueprint["effect"]] = blueprint["description"] + "\n{permanent}영구 소멸."
 	for cards in _saved_card_arrays(saved, true):
 		if not cards is Array:
@@ -369,6 +371,8 @@ static func _update_saved_cards(saved: Dictionary) -> void:
 						card.merge(CardCatalog.STAR_CHART, true)
 				"death_sentence":
 					card["cost"] = 0
+				"gate_key":
+					card["use_mode"] = CardCatalog.GATE_KEY.use_mode
 				"blood_struggle":
 					card["value"] = 12
 				"quick_step":
@@ -404,7 +408,9 @@ static func _update_saved_cards(saved: Dictionary) -> void:
 				card["value"] = blueprint["value"]
 				if blueprint.has("bonus_block"):
 					card["bonus_block"] = blueprint["bonus_block"]
-			if descriptions.has(key):
+			if card.get("effect") == "kaleidoscope" and card.has("facets"):
+				CardCatalog.EventRules.set_facets(card, card.facets)
+			elif descriptions.has(key):
 				card["description"] = descriptions[key]
 
 
@@ -415,6 +421,21 @@ static func _saved_description_key(card: Dictionary) -> String:
 	return "%s|%s" % [effect, card.get("name", "")]
 
 
+static func apply_egg_updates(run_state: Dictionary, battle: Dictionary) -> void:
+	var updates: Dictionary = battle.get("egg_updates", {})
+	if updates.is_empty():
+		return
+	for cards in [run_state.deck, run_state.get("inventory_cards", [])]:
+		for index in cards.size():
+			var card: Dictionary = cards[index]
+			if card.get("effect") != "egg" or not updates.has(card.id):
+				continue
+			if updates[card.id] >= CardCatalog.EGG_HATCH_TURNS:
+				cards[index] = CardCatalog.hatch_egg(card.id, battle.battle_seed)
+			else:
+				card.value = updates[card.id]
+
+
 static func consume_permanent_cards(run_state: Dictionary, consumed: Dictionary, previous: Dictionary) -> void:
 	var removed: Dictionary = {}
 	for origin in consumed:
@@ -423,15 +444,14 @@ static func consume_permanent_cards(run_state: Dictionary, consumed: Dictionary,
 	if removed.is_empty() or run_state.is_empty():
 		return
 	var keep := func(card):
-		if card.get("effect") == "phoenix":
+		# A Phoenix can revive the player before its egg is committed at victory.
+		if card.get("effect") in ["phoenix", "egg"]:
 			return not removed.has(int(card.get("id", -1)))
 		return not removed.has(int(card.get("permanent_origin_id", -1)))
 	run_state["deck"] = run_state.get("deck", []).filter(keep)
 	run_state["inventory_cards"] = run_state.get("inventory_cards", []).filter(keep)
 	for deck in _saved_decks(run_state, false):
 		deck["cards"] = deck.get("cards", []).filter(keep)
-		if deck.get("editions", []).has("legendPhoenix") and not deck.cards.any(func(c): return c.get("effect") == "phoenix"):
-			deck.editions.erase("legendPhoenix")
 	for key in ["floor_cards", "overworld_floor_cards", "time_room_floor_cards"]:
 		if run_state.has(key):
 			run_state[key] = run_state[key].filter(func(drop): return keep.call(drop.get("card", {})))

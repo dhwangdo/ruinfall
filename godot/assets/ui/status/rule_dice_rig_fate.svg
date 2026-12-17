@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+<defs><linearGradient id="tone" x1="0%" y1="0%" x2="20%" y2="100%">
+  <stop offset="0" stop-color="#e5c3ff"/><stop offset="1" stop-color="#a377ff"/>
+</linearGradient></defs>
+<path fill="#100f1a" stroke="#100f1a" stroke-linejoin="round" stroke-width="3" d="M2 9L9 2H21L14 9Z M18 10L26 3L30 7V18L22 26V12Z M2 12H19V29H2Z M5 15H9V19H5Z M12 22H16V26H12Z"/>
+<path fill="url(#tone)" fill-rule="evenodd" d="M2 9L9 2H21L14 9Z M18 10L26 3L30 7V18L22 26V12Z M2 12H19V29H2Z M5 15H9V19H5Z M12 22H16V26H12Z"/>
+</svg>

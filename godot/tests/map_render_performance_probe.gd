@@ -323,7 +323,7 @@ func _check_gateway_views(map_view: AuditedView) -> void:
 	MapRules.generate_region(map, 1, 718)
 	var center: Vector2i = map.gateway_centers[1]
 	var entry: Vector2i = map.safe_area_entries[1]
-	var heal := entry + Vector2i(1, -1)
+	var heal := entry + Vector2i(2, -2)
 	var outside: Vector2i = map.portal_positions[0]
 	var near_chasm := entry + Vector2i.LEFT
 	var far_chasm := entry + Vector2i.LEFT * (MapRules.PLAYER_VISION_RADIUS + 1)
@@ -350,7 +350,7 @@ func _check_gateway_views(map_view: AuditedView) -> void:
 		await process_frame
 		await process_frame
 		var gateway_topology: Dictionary = map_view._ensure_region_topology(1)
-		assert(gateway_topology.walkable.size() == 25 and gateway_topology.chasms.size() > 32)
+		assert(gateway_topology.walkable.size() == 29 and gateway_topology.chasms.size() > 32)
 		assert(gateway_topology.chasms.any(func(cell): return cell[0] == far_chasm))
 		assert(map_view._tile_in_view_scope(far_chasm))
 		assert(map_view._can_draw_tile(near_chasm, map.seen))
@@ -366,3 +366,28 @@ func _check_gateway_views(map_view: AuditedView) -> void:
 	await process_frame
 	assert(map_view._terrain_icon_draws.any(func(icon): return icon.position == outside))
 	assert(map.seen == seen_before)
+
+	var boss_map := MapRules.create_empty_map(718)
+	MapRules.generate_region(boss_map, 2, 718)
+	var bridge: Vector2i = boss_map.safe_area_entries[2] + Vector2i(6, 0)
+	var arrival: Vector2i = boss_map.safe_area_entries[2]
+	var camera_at_bridge := Vector2(bridge) + Vector2(0.5, 0.5)
+	MapRules.reveal_visible(boss_map, arrival, 4)
+	map_view.configure(boss_map, arrival, [], camera_at_bridge, 32.0)
+	await process_frame
+	await process_frame
+	assert(map_view._enemy_hover_targets.any(func(target): return target.position == bridge))
+	var tiles := map_view._enemy_tiles(MapRules.gateway_boss_encounter(boss_map, bridge))
+	assert(not tiles.is_empty() and tiles.size() == map_view._enemy_sprite_draws.size())
+	for i in tiles.size():
+		assert(map_view._enemy_sprite_draws[i].texture == tiles[i])
+	MapRules.reveal_visible(boss_map, bridge + Vector2i.LEFT)
+	map_view.configure(boss_map, bridge + Vector2i.LEFT, [], camera_at_bridge, 32.0)
+	await process_frame
+	await process_frame
+	assert(map_view._terrain_icon_draws.any(func(icon): return icon.room_type == "bossWell"))
+	assert(map_view._terrain_icon_draws.all(func(icon): return MapRules.is_gateway_tile(boss_map, icon.position)))
+	map_view.configure(boss_map, boss_map.portal_positions[0], [], camera_at_bridge, 32.0)
+	await process_frame
+	await process_frame
+	assert(map_view._enemy_hover_targets.all(func(target): return target.position != bridge))

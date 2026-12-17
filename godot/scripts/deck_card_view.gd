@@ -80,6 +80,8 @@ static func _group_key(card: Dictionary) -> String:
 		str(card.get("damage_type", card.get("damageType", ""))),
 		card.get("cost"),
 		card.get("value"),
+		card.get("kill_log"),
+		card.get("facets"),
 		str(card.get("rarity", "")),
 		sticker_ids,
 		bool(card.get("forged", false)),

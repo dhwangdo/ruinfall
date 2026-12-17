@@ -5,7 +5,9 @@ const CardStickers = preload("res://scripts/stickers.gd")
 const UINT32_MASK := 0xffffffff
 const UINT32_SCALE := 4294967296.0
 const CARDINAL_DIRECTIONS := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
-const GATEWAY_RADIUS := 3
+const GATEWAY_RADIUS := 2
+const GATEWAY_ISLAND_OFFSET := 4
+const GATEWAY_HALF_LENGTH := GATEWAY_RADIUS + GATEWAY_ISLAND_OFFSET
 const GATEWAY_CHASM_WIDTH := 8
 const GATEWAY_RESERVATION_PADDING := GATEWAY_CHASM_WIDTH + 1
 
@@ -56,7 +58,7 @@ static func safe_area_center(seed_value: int, region_index: int, width: int, reg
 	var region_point := Vector2i(region_index, 0)
 	var left_side := seeded_roll(region_point, seed_value, 8201) < 0.5
 	var min_x := 16 if left_side else 163
-	var max_x := 53 if left_side else width - GATEWAY_RADIUS - GATEWAY_RESERVATION_PADDING - 1
+	var max_x := 53 if left_side else width - GATEWAY_HALF_LENGTH - GATEWAY_RESERVATION_PADDING - 1
 	var center_x := min_x + floori(seeded_roll(region_point, seed_value, 8202) * (max_x - min_x + 1))
 	var base_y := floori(float(region_height) / 2.0)
 	var center_y := base_y + floori(seeded_roll(region_point, seed_value, 8203) * 5.0) - 2
@@ -64,7 +66,14 @@ static func safe_area_center(seed_value: int, region_index: int, width: int, reg
 
 
 static func gateway_half_width(row_offset: int, padding: int) -> int:
-	return GATEWAY_RADIUS + padding - maxi(0, absi(row_offset) - padding)
+	return GATEWAY_HALF_LENGTH + padding - maxi(0, absi(row_offset) - padding)
+
+
+static func gateway_floor(offset: Vector2i) -> bool:
+	# Two diamonds connected along their horizontal axis.
+	if offset.y == 0:
+		return absi(offset.x) <= GATEWAY_HALF_LENGTH
+	return absi(absi(offset.x) - GATEWAY_ISLAND_OFFSET) + absi(offset.y) <= GATEWAY_RADIUS
 
 
 static func make_blocked_safe_area(width: int, height: int, center: Vector2i) -> PackedByteArray:

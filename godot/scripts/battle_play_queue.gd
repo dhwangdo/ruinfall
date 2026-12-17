@@ -43,6 +43,7 @@ func accepting(game) -> bool:
 
 static func ready(state: Dictionary) -> bool:
 	return state.get("status") == "playing" \
+		and int(state.get("pending_smuggle", 0)) <= 0 \
 		and int(state.get("pending_draws", 0)) <= 0 \
 		and int(state.get("pending_pile_draw_count", 0)) <= 0 \
 		and int(state.get("pending_discard_count", 0)) <= 0 \
@@ -54,8 +55,8 @@ func submit(game, card_id: int, target: int, origin: Dictionary) -> void:
 	var card: Dictionary = game.BattleRules.play_source_card(game._battle_state_for_card_play(), card_id)
 	if contains(card_id) or card.is_empty():
 		return
-	if not game._can_begin_card_play(card) or (card.get("effect") == "death_sentence" \
-			and not game.BattleRules.can_execute_enemy(game._battle_state_for_card_play(), target)):
+	if not game._can_begin_card_play(card) or (card.get("effect") in game.CardUse.EXECUTION_EFFECTS \
+			and not game.BattleRules.can_execute_enemy(game._battle_state_for_card_play(), target, card.effect)):
 		game._reject_card_play(card)
 		return
 	if not busy and entries.is_empty():
@@ -118,8 +119,8 @@ func _run_next(game) -> void:
 		var enemies: Array = game.battle_state.get("enemies", [])
 		var target := int(entry["target"])
 		valid = target >= 0 and target < enemies.size() and int(enemies[target].get("hp", 0)) > 0
-		if valid and str(card.get("effect", "")) == "death_sentence":
-			valid = game.BattleRules.can_execute_enemy(game.battle_state, target)
+		if valid and card.get("effect") in game.CardUse.EXECUTION_EFFECTS:
+			valid = game.BattleRules.can_execute_enemy(game.battle_state, target, card.effect)
 	if not valid:
 		if not card.is_empty():
 			game._reject_card_play(card)

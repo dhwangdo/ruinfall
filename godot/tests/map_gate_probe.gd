@@ -19,15 +19,7 @@ func _initialize() -> void:
 			MapRules.generate_region(map_data, region, seed_val)
 			var start_y := region * MapRules.REGION_STRIDE
 			var end_y := start_y + MapRules.REGION_HEIGHT - 1
-			var enemy_counts := {}
-			for cell: Vector2i in map_data.enemy_encounters:
-				if cell.y < start_y or cell.y > end_y:
-					continue
-				var encounter := EnemyCatalog.create_encounter(int(map_data.enemy_encounters[cell]))
-				for enemy in encounter.get("enemies", [encounter]):
-					enemy_counts[enemy.name] = int(enemy_counts.get(enemy.name, 0)) + 1
 			var gates_in_region: Dictionary = {}
-			var gate_targets := {}
 			var gates: Dictionary = map_data.get("gates", {})
 			for raw_pos in gates.keys():
 				var gpos: Vector2i = raw_pos
@@ -35,10 +27,7 @@ func _initialize() -> void:
 					gates_in_region[gpos] = gates[raw_pos]
 					assert(not map_data.get("enemy_positions", []).has(gpos), "Enemy duplicated on gate")
 					var opts: Array = (gates[raw_pos] as Dictionary).get("options", [])
-					assert(opts.size() == 1 and opts[0].kind == "proof_kill_enemy", "Gate must have one kill condition")
-					assert(int(enemy_counts.get(opts[0].enemy_name, 0)) >= opts[0].threshold, "The required enemies must spawn in this region")
-					assert(not gate_targets.has(opts[0].enemy_name), "Gate targets must be unique within a region")
-					gate_targets[opts[0].enemy_name] = true
+					assert(opts == [{"category": "cost", "kind": "gate_key"}])
 			var region_enemies := 0
 			for raw_ep in map_data.get("enemy_positions", []):
 				var ep: Vector2i = raw_ep
@@ -63,6 +52,12 @@ func _initialize() -> void:
 				start_cell = Vector2i(MapRules.START.x, start_y + MapRules.REGION_HEIGHT / 2)
 			var open_vis := _bfs_reachable(all_region_walkable, {}, start_cell)
 			var closed_vis := _bfs_reachable(all_region_walkable, gates_in_region, start_cell)
+			var keys := 0
+			for spawn in map_data.floor_card_spawns:
+				if spawn.region == region and spawn.rarity == "gate_key":
+					assert(closed_vis.has(spawn.pos) and not map_data.enemy_encounters.has(spawn.pos))
+					keys += 1
+			assert(keys == 2)
 			for portal: Vector2i in map_data.portal_positions:
 				if MapRules.region_index_at(portal) == region:
 					assert(closed_vis.has(portal + Vector2i.UP), "Portal approach blocked by facilities")
@@ -70,7 +65,7 @@ func _initialize() -> void:
 				"Gates disconnected reachable tiles in seed %d region %d: closed=%d open=%d gates=%d" % [
 					seed_val, region, closed_vis.size(), open_vis.size(), gates_in_region.size()])
 
-	# 2. Verify inventory-only card submission, proof checks, and stacked debts.
+	# 2. Existing saves may still have legacy gate options.
 	var run_state := {
 		"gold": 100,
 		"player_hp": 10,
@@ -133,7 +128,7 @@ func _initialize() -> void:
 	MapRules.reveal_visible(tiny_map, Vector2i(103, 23), 1)
 	assert(tiny_map["visible_now"].size() == 9, "Radius 1 on open floor should reveal exact 3x3 = 9 tiles")
 
-	print("PASS: gates=%d enemies=%d (ratio=%.1f%%), single reachable kill conditions, 100%% connectivity with all gates closed, rules and vision verified" % [
+	print("PASS: gates=%d enemies=%d (ratio=%.1f%%), reachable keys, 100%% connectivity with all gates closed, rules and vision verified" % [
 		total_gates, total_enemies, 100.0 * float(total_gates) / float(total_gates + total_enemies)
 	])
 	quit(0)

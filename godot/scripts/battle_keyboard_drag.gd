@@ -103,6 +103,12 @@ func handle_input(event: InputEvent, game: Control) -> bool:
 		return true
 	if event.keycode < KEY_1 or event.keycode > KEY_9:
 		return false
+	if int(game.battle_state.get("pending_smuggle", 0)) > 0:
+		var slot: int = event.keycode - KEY_1
+		var choices: Array = game.battle_state.smuggle_pool
+		if slot < choices.size():
+			game._take_smuggled_card(choices[slot].id)
+		return true
 	var pending_play_id := int(game.battle_state.get("pending_play_card_id", -1))
 	var pending_discard_count := int(game.battle_state.get("pending_discard_count", 0))
 	var forced_discard_active: bool = pending_play_id >= 0 and pending_discard_count > 0 \
@@ -222,7 +228,7 @@ func _commit_or_cancel(game: Control, point: Vector2) -> void:
 	var play_attempt := not destination.is_empty() and str(destination["kind"]) != "file"
 	if destination.is_empty() and game.BattleFreePlayDrop.in_play_band(game.active_battle_hand_area, point):
 		play_attempt = _over_enemy(game, point) or not CardUse.requires_target(card)
-	if play_attempt and (not game._can_begin_card_play(card) or (destination.is_empty() and card.get("effect") == "death_sentence")):
+	if play_attempt and (not game._can_begin_card_play(card) or (destination.is_empty() and card.get("effect") in CardUse.EXECUTION_EFFECTS)):
 		game._reject_card_play(card)
 		_cancel(game)
 		return

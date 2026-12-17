@@ -101,12 +101,16 @@ func _initialize() -> void:
 	_check_special_defense()
 	var old_quill := {"effect": "sulfur_quill", "rarity": "permanent"}
 	var old_aries := {"effect": "aries", "rarity": "legendary", "edition_bound": true}
-	var old_deck := {"cards": [old_aries, card("strike")], "editions": ["legendAries", "recycle"]}
-	var old_save := {"deck": [old_quill, old_aries], "floor_cards": [{"card": old_quill}],
-		"owned_decks": [old_deck], "inventory_cards": [old_aries]}
+	var old_serendipity := {"effect": "dice_serendipity", "rarity": "rare"}
+	var old_legend := {"effect": "leo", "rarity": "legendary", "edition_bound": true}
+	var old_deck := {"cards": [old_aries, old_serendipity, old_legend, card("strike")],
+		"editions": ["legendAries", "legendLeo", "sunkenLegend", "metallurgy", "giant", "recycle"]}
+	var old_save := {"deck": [old_quill, old_aries, old_serendipity], "floor_cards": [{"card": old_quill}, {"card": old_serendipity}],
+		"owned_decks": [old_deck], "inventory_cards": [old_aries, old_serendipity]}
 	RunSave._remove_retired_cards(old_save)
 	assert(old_save.deck.is_empty() and old_save.floor_cards.is_empty() and old_save.inventory_cards.is_empty())
-	assert(old_deck.cards.size() == 1 and old_deck.cards[0].effect == "strike" and old_deck.editions == ["recycle"])
+	assert(old_deck.cards.size() == 2 and old_deck.cards[0] == old_legend and old_deck.cards[1].effect == "strike")
+	assert(old_deck.editions == ["recycle"])
 	var before := state()
 	var after := play(before, "scale_armor")
 	assert(after.energy == 97 and after.player_block == 7)

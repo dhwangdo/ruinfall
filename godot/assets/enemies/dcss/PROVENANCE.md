@@ -10,6 +10,12 @@ The current river rat and will-o'-the-wisp tiles are documented separately below
 
 | Local PNG | Original path at the revision above |
 | --- | --- |
+| air_elementalist_statue.png | releases/Nov-2015/mon/vault/air_elementalist_statue.png |
+| fire_elementalist_statue.png | releases/Nov-2015/mon/vault/fire_elementalist_statue.png |
+| seraph.png | releases/Nov-2015/mon/holy/seraph.png |
+| enchantress.png | releases/Nov-2015/mon/unique/enchantress.png |
+| daeva.png | releases/Nov-2015/mon/holy/daeva.png |
+| jormungandr.png | releases/Nov-2015/mon/unique/jormungandr.png |
 | jelly.png | releases/Nov-2015/mon/amorphous/jelly.png |
 | spider.png | releases/Nov-2015/mon/animals/spider.png |
 | wolf_spider.png | releases/Nov-2015/mon/animals/wolf_spider.png |

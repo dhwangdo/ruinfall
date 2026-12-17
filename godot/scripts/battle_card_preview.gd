@@ -15,12 +15,37 @@ static var _defense_pattern: RegEx
 
 
 static func describe(card: Dictionary, source: String, state: Dictionary, target_index: int = TARGET_FROM_STATE) -> String:
+	if card.get("effect") == "kaleidoscope":
+		return _preview_facets(card, source, state, _selected_index(state, target_index))
 	var result := source
 	if CardUse.is_attack(card) and result.contains("피해를"):
 		result = _preview_attack_text(card, result, state, target_index)
 	if CardUse.grants_base_block(card) and result.contains("방어"):
 		result = _preview_defense_text(card, result, state)
 	return result
+
+
+static func _preview_facets(card: Dictionary, source: String, state: Dictionary, target: int) -> String:
+	var lines := source.split("\n")
+	var preview := state.duplicate(false)
+	var enemies: Array = state.get("enemies", []).duplicate(true)
+	preview["enemies"] = enemies
+	for i in mini(card.facets.size(), lines.size()):
+		match card.facets[i]:
+			"hit", "sweep":
+				var base := 5 if card.facets[i] == "hit" else 3
+				var damage := _damage_per_hit_for_base(card, preview, base, target)
+				lines[i] = lines[i].replace(str(base), str(damage))
+			"block":
+				var block := 5 + int(preview.get("agility", 0)) + BattleRules.hand_stat_bonus_delta(preview)
+				lines[i] = lines[i].replace("5", str(maxi(0, block)))
+			"strength", "agility":
+				var stat: String = card.facets[i]
+				preview[stat] = int(preview.get(stat, 0)) + 1
+			"vulnerable":
+				if target >= 0 and target < enemies.size():
+					enemies[target].vulnerable = int(enemies[target].get("vulnerable", 0)) + 1
+	return "\n".join(lines)
 
 
 static func _preview_attack_text(card: Dictionary, source: String, state: Dictionary, target_index: int) -> String:
@@ -48,7 +73,7 @@ static func _damage_per_hit(card: Dictionary, state: Dictionary, target_index: i
 	var effect := str(card.get("effect", ""))
 	var base_damage := int(card.get("value", 0))
 	if effect == "radiance":
-		base_damage = 4 + maxi(0, int(state.get("radiance_played_this_turn", 0))) * 4 + (3 if state.get("deck_editions", []).has("sharpLight") else 0)
+		base_damage = BattleRules._compute_card_base_damage(state, card, effect)
 	elif effect == "shield_bash":
 		base_damage = maxi(0, int(state.get("player_block", 0)))
 	return _damage_per_hit_for_base(card, state, base_damage, _selected_index(state, target_index))

@@ -59,6 +59,6 @@ func _initialize() -> void:
 	assert(Rules.is_cell_seen_for_display(map, far, true))
 	assert(not Rules.is_cell_seen_for_display(map, far, false))
 	assert(not Rules.is_cell_seen_for_display(map, Vector2i(-1, 0), true))
-	assert(Editions.description("legendLeo") == "이 덱은 레오를 가집니다.")
+	assert(Editions.description("legendLeo").is_empty())
 	print("PASS: full-map zero-alloc debug vision, wall transparency, bounds/movement, no saved reveal, enemy/preview visibility, concise edition text")
 	quit()

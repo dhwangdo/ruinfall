@@ -12,7 +12,6 @@ const DescriptionText = preload("res://scripts/card_description_text.gd")
 const Formatter = preload("res://scripts/card_description_formatter.gd")
 const Preview = preload("res://scripts/battle_card_preview.gd")
 const Presentation = preload("res://scripts/battle_card_presentation.gd")
-const TARGETS := [[.40, 0, 0], [.35, .05, 0], [.26, .14, 0], [.20, .17, .03], [.13, .18, .09], [.09, .17, .14], [.06, .14, .20]]
 
 
 func _card(effect: String, card_id: int) -> Dictionary:
@@ -221,9 +220,6 @@ func _check_decks() -> void:
 	for region in range(1, 8):
 		var position := Vector2i(Map.START.x, Map.REGION_STRIDE * region + 18)
 		var fit: Dictionary = fits.regions[region - 1]
-		var counts := [0.0, 0.0, 0.0]
-		var score_sums := [0.0, 0.0]
-		var deck_counts := [0, 0]
 		var filled_sum := 0.0
 		var empty_sum := 0.0
 		var rare_squared_sum := 0.0
@@ -235,28 +231,11 @@ func _check_decks() -> void:
 			empty_sum += shape.y2
 			var rare_count: int = shape.y1 + shape.y2
 			rare_squared_sum += rare_count * rare_count
-			var actual := [0, 0, 0]
-			for card in deck.cards:
-				if card.rarity == "permanent":
-					actual[int(card.tier) - 1] += 1
-					assert(card.id == card.permanent_origin_id)
-			assert(actual == shape.get("permanent_counts", [0, 0, 0]))
-			assert(deck.cards.size() <= deck.capacity)
-			var points := 0
-			for i in range(3):
-				points += actual[i] * Model.PERMANENT_POINTS[i]
-				counts[i] += actual[i]
-			assert(shape.spent == Model.score([shape.x, shape.y1, shape.y2, shape.z, shape.w]) + points)
+			assert(not shape.has("permanent_counts"))
+			assert(not deck.cards.is_empty() and deck.cards.size() <= deck.capacity)
+			assert(deck.cards.all(func(card): return card.rarity != "permanent"))
+			assert(shape.spent == Model.score([shape.x, shape.y1, shape.y2, shape.z, shape.w]))
 			assert(shape.spent <= int(fit.score_cap))
-			var group := int(points > 0)
-			score_sums[group] += shape.spent
-			deck_counts[group] += 1
-		var mean := counts.map(func(count): return count / float(samples))
-		for i in range(3):
-			assert(absf(mean[i] - TARGETS[region - 1][i]) < .04)
-		assert(absf(mean[0] + mean[1] + mean[2] - .40) < .04)
-		print("Region %d tier means %s, ordinary/with-card scores %.2f / %.2f" % [
-			region, str(mean), score_sums[0] / deck_counts[0], score_sums[1] / deck_counts[1]])
 		var rare_mean := (filled_sum + empty_sum) / samples
 		var rare_sigma := sqrt(rare_squared_sum / samples - rare_mean * rare_mean)
 		assert(absf(filled_sum / samples - float(fit.mean[1])) < 0.05)
@@ -294,5 +273,5 @@ func _initialize() -> void:
 	_check_new_permanent_effects()
 	_check_decks()
 	_check_floor()
-	print("PASS: permanent card combat, lineage, tier counts, exact spent points, and regional floor spawns")
+	print("PASS: permanent card combat, lineage, exclusion from decks, exact spent points, and regional floor spawns")
 	quit()

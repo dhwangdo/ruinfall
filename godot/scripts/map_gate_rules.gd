@@ -52,15 +52,27 @@ const KEYWORD_DEFS := [
 ]
 
 
-static func create_gate(position: Vector2i, region_index: int, map_seed: int, kill_options: Array[Dictionary]) -> Dictionary:
-	var rng := _gate_rng(position, region_index, map_seed)
-	var option := kill_options[rng.randi_range(0, kill_options.size() - 1)].duplicate()
+static func create_gate(position: Vector2i, region_index: int) -> Dictionary:
 	return {
 		"position": position,
 		"region": region_index,
 		"opened": false,
-		"options": [option],
+		"options": [{"category": "cost", "kind": "gate_key"}],
 	}
+
+
+static func _find_key(run_state: Dictionary) -> Dictionary:
+	var is_key := func(card: Dictionary) -> bool: return card.get("effect") == "gate_key"
+	var inventory: Array = run_state.get("inventory_cards", [])
+	var index := inventory.find_custom(is_key)
+	if index >= 0:
+		return {"cards": inventory, "index": index, "active": false}
+	for deck in run_state.get("owned_decks", []):
+		var cards: Array = deck.get("cards", [])
+		index = cards.find_custom(is_key)
+		if index >= 0:
+			return {"cards": cards, "index": index, "active": deck.get("id") == run_state.get("active_deck_id")}
+	return {}
 
 
 static func kill_options_for_encounters(encounter_counts: Dictionary) -> Array[Dictionary]:
@@ -79,9 +91,9 @@ static func kill_options_for_encounters(encounter_counts: Dictionary) -> Array[D
 	return eligible
 
 
-static func single_kill_requirement(gate: Dictionary) -> Dictionary:
+static func single_requirement(gate: Dictionary) -> Dictionary:
 	var options: Array = gate.get("options", [])
-	if options.size() == 1 and options[0] is Dictionary and options[0].get("kind") == "proof_kill_enemy":
+	if options.size() == 1 and options[0] is Dictionary and options[0].get("kind") in ["gate_key", "proof_kill_enemy"]:
 		return options[0]
 	return {}
 
@@ -222,6 +234,8 @@ static func option_display_parts(option: Dictionary, eval: Dictionary = {}) -> D
 	var matched_deck := str(eval.get("matched_deck_name", "")).strip_edges()
 	var deck_suffix := " (덱 %s)" % matched_deck if (bool(eval.get("ok", false)) and not matched_deck.is_empty()) else ""
 	match kind:
+		"gate_key":
+			return {"tag": tag, "before": "열쇠 1장 소모", "after": ""}
 		"gold":
 			return {"tag": tag, "before": "", "currency": true, "sticker_id": "", "after": "%d 소모" % int(option.get("amount", 0))}
 		"hp":
@@ -303,6 +317,8 @@ static func card_matches_keyword(card: Dictionary, keyword: String) -> bool:
 static func evaluate_option(run_state: Dictionary, option: Dictionary, region_index: int = -1) -> Dictionary:
 	var kind := str(option.get("kind", ""))
 	match kind:
+		"gate_key":
+			return {"ok": not _find_key(run_state).is_empty()}
 		"gold":
 			if not RunEconomy.GOLD_ENABLED:
 				return {"ok": false, "status": ""}
@@ -396,6 +412,15 @@ static func evaluate_option(run_state: Dictionary, option: Dictionary, region_in
 
 
 static func apply_option(run_state: Dictionary, option: Dictionary, region_index: int = -1) -> bool:
+	if option.get("kind") == "gate_key":
+		var source := _find_key(run_state)
+		if source.is_empty():
+			return false
+		source.cards.remove_at(source.index)
+		if source.active:
+			# The active deck is mirrored separately and copied back into owned_decks on save.
+			run_state["deck"] = source.cards.duplicate(true)
+		return true
 	var eval := evaluate_option(run_state, option, region_index)
 	if not bool(eval.get("ok", false)):
 		return false

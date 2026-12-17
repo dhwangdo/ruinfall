@@ -67,9 +67,22 @@ func _initialize() -> void:
 		assert(badge.get_child(-1).text == "2")
 		badge.free()
 	assert(Badge.ICONS.rule.get_image().get_pixel(18, 7).is_equal_approx(Color("#ce9aff")))
+	var rule_icons := {}
+	for card in CardCatalog.SPECIAL_CARDS + CardCatalog.RARE_CARDS + CardCatalog.LEGENDARY_CARDS:
+		if not card.get("rule", false):
+			continue
+		var badge := Badge.create({"id": "rule", "category": "rule", "tooltip_kind": "card", "card": card})
+		var texture: Texture2D = badge.get_child(0).texture
+		var icon_id: String = badge.get_meta(TooltipBindings.PAYLOAD_META).icon_id
+		assert(icon_id == "rule_" + card.effect, card.name)
+		assert(texture.resource_path == "res://assets/ui/status/%s.svg" % icon_id)
+		assert(not rule_icons.has(texture), card.name)
+		rule_icons[texture] = true
+		badge.free()
 	for prefix in Badge.ENEMY_TRAITS:
 		var indicator := Badge.status(prefix + " 2", "", true)
 		assert(indicator.id == Badge.ENEMY_TRAITS[prefix] and Badge.ICONS.has(indicator.id))
+		assert(not indicator.id.begins_with("placeholder_"), prefix)
 	for text in ["힘 2", "강인함 3", "다음 카드 ×2", "다음 공격 ×2", "다음 공격 피해 ×2"]:
 		var id: String = Badge.status(text, "").id
 		assert(id != "placeholder_buff" and Badge.ICONS.has(id))
@@ -78,10 +91,10 @@ func _initialize() -> void:
 		assert(badge.get_child(0).texture == Badge.ICONS["edition_" + edition])
 		badge.free()
 	var radiance := CardCatalog.create_radiance_card(1)
-	for edition in ["quickHammer", "gambit", "sunkenLegend", "fantastic", "freeEdit", "royal"]:
+	for edition in ["quickHammer", "gambit", "sunkenLegend", "metallurgy", "giant", "fantastic", "freeEdit", "royal"]:
 		assert(not Editions.PERSISTENT_BATTLE_IDS.has(edition))
 	assert(not Editions.PERSISTENT_BATTLE_IDS.has("prism"))
-	for edition in ["firstSolitaire", "sharpLight", "cycle", "metallurgy", "giant"]:
+	for edition in ["firstSolitaire", "sharpLight", "cycle", "bigPocket", "arcana"]:
 		assert(Editions.PERSISTENT_BATTLE_IDS.has(edition))
 	var block := Badge.create(Badge.status("방어 6", "", true))
 	assert(block.get_child(-1).get_theme_color("font_color") == RoleMark.DEFENSE)

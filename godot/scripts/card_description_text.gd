@@ -3,6 +3,7 @@ class_name PortCardDescriptionText
 
 const EMPHASIS_700_FONT := "res://assets/fonts/PretendardVariable700.tres"
 const KEYWORD_COLORS := {"방어": "#17639c", "마법 저항": "#7341a5", "★": "#89601e"}
+const DARK_KEYWORD_COLORS := {"방어": "#91deff", "마법 저항": "#dbbaff", "★": "#ffda84"}
 const Keywords = preload("res://scripts/card_keywords.gd")
 const CardUse = preload("res://scripts/card_use.gd")
 static var _numbers: RegEx
@@ -10,8 +11,8 @@ static var _word_boundary: RegEx
 
 
 # Join Hangul within each word and numbers to their counters, only for display.
-static func for_card(source: String) -> String:
-	return keep_words(to_bbcode(source))
+static func for_card(source: String, dark_background := false) -> String:
+	return keep_words(to_bbcode(source, "", DARK_KEYWORD_COLORS if dark_background else KEYWORD_COLORS))
 
 
 static func keep_words(text: String) -> String:
@@ -27,27 +28,27 @@ static func _escape(text: String) -> String:
 	return escaped
 
 
-static func _render_keyword(token: String) -> String:
+static func _render_keyword(token: String, colors: Dictionary) -> String:
 	var rendered := "[b]%s[/b]" % _escape(token)
 	if token == "★":
 		rendered = "[font=%s]★[/font]" % EMPHASIS_700_FONT
-	if KEYWORD_COLORS.has(token):
-		return "[color=%s]%s[/color]" % [KEYWORD_COLORS[token], rendered]
+	if colors.has(token):
+		return "[color=%s]%s[/color]" % [colors[token], rendered]
 	return rendered
 
 
-static func to_bbcode(source: String, _context_source: String = "") -> String:
+static func to_bbcode(source: String, _context_source: String = "", colors: Dictionary = KEYWORD_COLORS) -> String:
 	var result := ""
 	var offset := 0
 	for span in Keywords.marked_spans(source):
 		result += _emphasize_numbers(source.substr(offset, int(span.start) - offset))
-		result += _render_keyword(str(span.label))
+		result += _render_keyword(str(span.label), colors)
 		offset = int(span.end)
 	result += _emphasize_numbers(source.substr(offset))
 	if source.contains("{forge}재련"):
 		for requirement: String in CardUse.FORGE_ROLES:
 			var role := requirement.trim_suffix(" 카드")
-			result = result.replace("[lb]" + requirement + "[rb]", "[lb]%s 카드[rb]" % _render_keyword(role))
+			result = result.replace("[lb]" + requirement + "[rb]", "[lb]%s 카드[rb]" % _render_keyword(role, colors))
 	return result
 
 

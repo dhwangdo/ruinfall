@@ -26,7 +26,7 @@ func _initialize() -> void:
 	var effects := game._enemy_status_text(goblin).split(" · ", false)
 	assert(effects.has("유물") and effects.has("성장 1"))
 	var relic := Badge.status("유물", game._enemy_status_tooltip(goblin, "유물"), true)
-	assert(relic.id == "placeholder_buff" and relic.tooltip.contains("왼쪽 파일"))
+	assert(relic.id == "relic" and relic.tooltip.contains("왼쪽 파일"))
 	var growth := game._enemy_status_tooltip(goblin, "성장 1")
 	assert(growth.contains("힘") and not growth.contains("유물"))
 	var seal := game._enemy_status_text({"seals_pile": true, "sealed_pile_index": 1})

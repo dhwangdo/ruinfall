@@ -2,12 +2,12 @@ extends SceneTree
 const Rules = preload("res://scripts/map_rules.gd")
 const Generation = preload("res://scripts/map_generation_rules.gd")
 const EXPECTED = [
-	"5ba0ee055d581c238b80e1ff7e1be4333d60ad762d8d42cb3582201ffbafce4e",
-	"7c92959b53458e7840be647e468bd9bf3de700edb365e7982fc9b8d1ae6f3271",
-	"5f793cec3ce76c249c2030b1debaf64fc4ceb1f326c2c86285f88bba03dc9f2e",
-	"2677377ca50fbef4cd6788c915113f6c4cc5f02cd7fe5fa6bef242b38ffff59f",
-	"f5d28c5311891e313f725fb0d63deee1101d60c7503da76a16f68a93e0897535",
-	"ce8ced14102d2ab13d70aa1309bf1ba915d98ba00a9357f19e2d9bcbe0e57f25",
+	"7983a04a03870487a6d7d1ed345c79cf7df4a914b7c537eff9bd71bcba397030",
+	"035acb3ffe572184dcda16cac7b596d2ccf1b1b6ce28f1099bea1f39e75b3c9c",
+	"3d5d66c159c7a4701ec466a7ce71b1829e9104e23df89d5ab531f5b8891020eb",
+	"580787785737331cfb2e63963aec9032a915f62653ef7a92c2afc97c7088608f",
+	"0fc31fd5772c8704e17a3cf1821e48f15e98e544a8b253f271cf92a87b2ba100",
+	"84003354d3fbdb612e9f19481306b65db25addb758617a149e58d92cd388ae7d",
 ]
 func _initialize() -> void:
 	_check_portal_spacing()
@@ -26,8 +26,10 @@ func _initialize() -> void:
 				assert(not Rules.is_walkable(map, statue) and (statue - Rules.REGION_ONE_START).length_squared() >= 9)
 				assert(22 not in map.enemy_encounters.values(), "Silk Weaver is temporarily absent from region one")
 			assert(map.gold_piles.is_empty())
+			var keys: Array = map.floor_card_spawns.filter(func(spawn): return spawn.rarity == "gate_key")
+			assert(keys.size() == 2 and keys[0].pos != keys[1].pos)
 			for gate in map.gates.values():
-				assert(gate.options.size() == 1 and gate.options[0].kind == "proof_kill_enemy")
+				assert(gate.options.size() == 1 and gate.options[0].kind == "gate_key")
 			var result := {}
 			for key in ["walkable", "chasms", "room_types", "enemy_positions", "gates", "gold_piles", "floor_deck_spawn_positions"]:
 				result[key] = map.get(key)
@@ -93,29 +95,27 @@ func _check_exit_room(map: Dictionary, region: int) -> void:
 
 func _check_gateway(map: Dictionary, region: int) -> void:
 	var entry: Vector2i = map.safe_area_entries[region]
-	var center := entry + Vector2i(3, 0)
-	var exit := entry + Vector2i(6, 0)
+	var center := entry + Vector2i(2, 0)
+	var exit := entry + Vector2i(12, 0)
 	assert(Rules.room_type_at(map, entry) == "safeEntry")
-	var well := entry + Vector2i(1, -1)
+	var well := entry + Vector2i(2, -2)
 	assert(Rules.room_type_at(map, well) == "heal" and Rules.is_walkable(map, entry + Vector2i.RIGHT))
 	if region < Rules.REGION_COUNT - 1:
 		assert(Rules.room_type_at(map, exit) == "safePortal" and map.safe_portals[region] == exit)
 	else:
 		assert(Rules.room_type_at(map, exit) == "empty" and not map.safe_portals.has(region))
 	for dy in range(-3, 4):
-		var half_width := 3 - absi(dy)
-		for dx in range(-half_width, half_width + 1):
+		for dx in range(-3, 12):
 			var cell := center + Vector2i(dx, dy)
+			var floor_here := mini(absi(dx), absi(dx - 8)) + absi(dy) <= 2 or (dy == 0 and dx in [3, 4, 5])
+			assert(Rules.is_gateway_tile(map, cell) == floor_here)
+			if not floor_here:
+				assert(Rules.is_chasm(map, cell) and not Rules.is_walkable(map, cell))
+				continue
 			var can_edit := absi(dx) <= 1 and absi(dy) <= 1
-			assert(Rules.is_gateway_tile(map, cell))
 			assert(Rules.is_walkable(map, cell) == (cell != well and cell != map.safe_portals.get(region)))
 			assert(Rules.is_safe_area_tile(map, cell) == can_edit)
 			assert((Rules.room_type_at(map, cell) == "safeArea") == can_edit)
-			for direction: Vector2i in Rules.MOVE_EIGHT_DIRECTIONS:
-				var neighbor := Vector2i(dx, dy) + direction
-				if absi(neighbor.x) + absi(neighbor.y) > 3:
-					assert(Rules.room_type_at(map, center + neighbor) == "chasm")
-					assert(not Rules.is_walkable(map, center + neighbor))
 	var gateway_tiles := Rules.gateway_tile_regions(map)
 	for cell: Vector2i in gateway_tiles:
 		if not Rules.is_chasm(map, cell):
@@ -132,7 +132,7 @@ func _check_gateway(map: Dictionary, region: int) -> void:
 			assert(gateway_tiles.has(visible))
 		for direction: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
 			var distant_cell := floor_cell + direction * (Rules.PLAYER_VISION_RADIUS + 1)
-			assert(Rules.is_chasm(map, distant_cell) and not map.visible_now.has(distant_cell))
+			assert(gateway_tiles.has(distant_cell) and not map.visible_now.has(distant_cell))
 
 
 func _check_diagonal_floor_corners() -> void:

@@ -20,6 +20,17 @@ static func floor_card_count_at(run_state: Dictionary, position: Vector2i) -> in
 	return _floor_drop_count_at(run_state.get("floor_cards", []), position)
 
 
+static func drop_extracted_cards(run_state: Dictionary, card_ids: Dictionary, position: Vector2i) -> void:
+	if card_ids.is_empty():
+		return
+	# Only move deck originals. Battle tokens and temporary upgrades stay in battle.
+	var deck: Array = run_state["deck"]
+	for index in range(deck.size() - 1, -1, -1):
+		var card: Dictionary = deck[index]
+		if card_ids.has(card.id) and not DeckEditorRules.is_bound(card):
+			run_state.floor_cards.append({"x": position.x, "y": position.y, "card": deck.pop_at(index)})
+
+
 static func floor_deck_drop_count_at(run_state: Dictionary, position: Vector2i) -> int:
 	return _floor_drop_count_at(run_state.get("floor_deck_drops", []), position)
 
@@ -1042,6 +1053,8 @@ static func group_cards(cards: Array) -> Array[Dictionary]:
 			str(card.get("damageType", card.get("damage_type", ""))),
 			str(card.get("cost", "")),
 			str(card.get("value", "")),
+			card.get("kill_log"),
+			card.get("facets"),
 			str(card.get("rarity", "")),
 			sticker_key,
 			"forged" if bool(card.get("forged", false)) else "normal",

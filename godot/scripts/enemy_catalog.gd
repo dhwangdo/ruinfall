@@ -3,6 +3,8 @@ class_name PortEnemyCatalog
 
 const StatusRules = preload("res://scripts/battle_status_rules.gd")
 const ORANGE_SLIME_ATTACK_DAMAGE := 13
+const GATEWAY_BOSSES := {2: [172, 173, 174], 3: [175, 176, 177]}
+const TWIN_TRAIT := "태양왕과 달의 여왕이 번갈아 행동합니다. 한쪽이 쓰러지면 남은 쪽이 매 턴 행동합니다."
 
 const ROACH_SUMMON_COUNT := 2
 const ROACH_BASE_HP := 7
@@ -83,6 +85,8 @@ static func create_encounter(encounter_index: int = 1, random: RandomNumberGener
 		rng.randomize()
 	var blueprints := encounter_blueprints(encounter_index)
 	# Old maps with reused region-one enemies still use their regional multiplier.
+	if encounter_index in GATEWAY_BOSSES.get(region_number, []):
+		region_number = 1
 	if region_number == 2 and (encounter_index in REGION_TWO_SINGLES or encounter_index in REGION_TWO_PAIR_IDS):
 		region_number = 1
 	if region_number == 3 and (encounter_index in REGION_THREE_SINGLES or encounter_index in REGION_THREE_PAIR_IDS):
@@ -97,7 +101,10 @@ static func create_encounter(encounter_index: int = 1, random: RandomNumberGener
 					ally.physical_block += guard.opening_ally_block
 	if enemies.size() == 1:
 		return enemies[0]
-	return {"name": "%s + %s" % [enemies[0]["name"], enemies[1]["name"]], "enemies": enemies}
+	var names: Array[String] = []
+	for member in enemies:
+		names.append(member.name)
+	return {"name": " + ".join(names), "enemies": enemies}
 
 
 static func encounter_blueprints(encounter_index: int) -> Array[Dictionary]:
@@ -123,6 +130,66 @@ static func encounter_blueprints(encounter_index: int) -> Array[Dictionary]:
 
 static func _single_encounter_blueprints(encounter_index: int) -> Array[Dictionary]:
 	match encounter_index:
+		172:
+			return [_enemy("사형집행인", 350, [
+				{"damage": 15, "cycle": true},
+				{"player_vulnerable_gain": 1, "player_paralysis_gain": 2, "cycle": true},
+				{"damage": 9, "hits": 2, "cycle": true, "execution": true},
+			], {"is_boss": true, "executioner": true, "opening_action_index": 0,
+				"trait": "세 번째 행동인 처형을 사용할 때마다 다음 처형의 타격 횟수가 1회 늘어납니다."})]
+		173:
+			return [_enemy("사슬에 묶인 용", 360, [
+				{"damage": 20, "random_no_repeat": true},
+				{"damage": 9, "hits": 2, "random_no_repeat": true},
+				{"player_corrosion_gain": 2, "player_weak_gain": 1, "strength_gain": 3, "random_no_repeat": true},
+			], {"is_boss": true, "chains": 2, "opening_action_index": 2,
+				"trait": "체력이 240, 120 이하가 될 때마다 사슬이 하나 끊어져 힘을 4 얻고 행동을 한 번 건너뜁니다."})]
+		174:
+			return [
+				_enemy("저주의 석상", 85, [
+					{"player_weak_gain": 2, "player_vulnerable_gain": 1, "cycle": true},
+					{"cycle": true},
+					{"player_corrosion_gain": 1, "player_confusion_gain": 1, "cycle": true},
+					{"cycle": true},
+				], {"fixed_max_hp": true, "statue": true, "opening_action_index": 0}),
+				_enemy("폭군", 300, [
+					{"damage": 20, "random_no_repeat": true},
+					{"damage": 8, "hits": 2, "random_no_repeat": true},
+					{"strength_gain": 4, "block_gain": 15, "random_no_repeat": true},
+				], {"is_boss": true, "opening_action_index": 2, "tyrant": true,
+					"trait": "폭군을 쓰러뜨리면 석상이 남아 있어도 승리합니다."}),
+				_enemy("전쟁의 석상", 85, [
+					{"cycle": true}, {"damage": 10, "cycle": true},
+				], {"fixed_max_hp": true, "statue": true, "opening_action_index": 0}),
+			]
+		175:
+			return [
+				_enemy("태양왕", 240, [
+					{"player_vulnerable_gain": 2, "player_paralysis_gain": 2, "strength_gain": 4, "cycle": true},
+					{"twin_rest": true, "cycle": true},
+					{"damage": 36, "cycle": true},
+					{"twin_rest": true, "cycle": true},
+				], {"is_boss": true, "twin": true, "trait": TWIN_TRAIT}),
+				_enemy("달의 여왕", 220, [
+					{"twin_rest": true, "cycle": true},
+					{"damage": 5, "hits": 3, "strength_gain": 1, "cycle": true},
+				], {"is_boss": true, "twin": true, "trait": TWIN_TRAIT}),
+			]
+		176:
+			return [_enemy("황금 갑주", 400, [
+				{"damage": 24, "cycle": true},
+				{"player_weak_gain": 2, "player_confusion_gain": 3, "block_gain": 40, "cycle": true},
+				{"damage": 16, "shield_bash": true, "cycle": true},
+				{"damage": 9, "hits": 3, "strength_gain": 3, "cycle": true},
+			], {"is_boss": true, "shield_bash": true,
+				"trait": "세 번째 행동인 방패 밀치기는 남은 방어만큼 추가 피해를 줍니다."})]
+		177:
+			return [_enemy("좌초한 레비아탄", 720, [
+				{"damage": 26, "random_no_repeat": true},
+				{"damage": 11, "hits": 2, "random_no_repeat": true},
+				{"player_corrosion_gain": 3, "player_confusion_gain": 1, "random_no_repeat": true},
+			], {"is_boss": true, "opening_action_index": 2, "turn_end_hp_loss": 40, "turn_end_strength_gain": 2,
+				"trait": "적 턴 종료 시 체력을 40 잃고 힘을 2 얻습니다."})]
 		1:
 			return [_enemy("주황 슬라임", 58, [
 				{"damage": ORANGE_SLIME_ATTACK_DAMAGE, "random_no_repeat": true},
@@ -431,12 +498,18 @@ static func _prepare_enemy(blueprint: Dictionary, enemy_id: int, random: RandomN
 	return enemy
 
 
+static func attack_base_damage(action: Dictionary, block: int) -> int:
+	return int(action.get("damage", 0)) + (block if action.get("shield_bash", false) else 0)
+
+
 static func intent_text(enemy: Dictionary, player_energy: int = 3, hand_count: int = 0) -> String:
 	var actions: Array = enemy.get("actions", [])
 	if actions.is_empty():
 		return "다음 행동 없음"
 	var action_index := clampi(int(enemy.get("action_index", 0)), 0, actions.size() - 1)
 	var action: Dictionary = actions[action_index]
+	if action.get("twin_rest", false):
+		return "교대 대기"
 	var parts := PackedStringArray()
 	var rock_count := int(action.get("rock_count", 0))
 	if not bool(enemy.get("first_action_completed", false)) and action.has("first_action_rock_count"):
@@ -446,7 +519,8 @@ static func intent_text(enemy: Dictionary, player_energy: int = 3, hand_count: i
 	var temporary_strength := int(enemy.get("empty_energy_strength_gain", 0)) if player_energy <= 0 else 0
 	if hand_count > 0:
 		temporary_strength += int(enemy.get("hand_strength_gain", 0))
-	var damage := int(action.get("damage", 0)) + int(enemy.get("strength", 0)) + temporary_strength if int(action.get("damage", 0)) > 0 else 0
+	var base := attack_base_damage(action, int(enemy.get("physical_block", 0)))
+	var damage := base + int(enemy.get("strength", 0)) + temporary_strength if base > 0 else 0
 	if damage > 0:
 		var hits := maxi(1, int(action.get("hits", 1)))
 		var total_damage := StatusRules.attack_damage(damage,

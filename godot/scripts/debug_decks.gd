@@ -106,7 +106,7 @@ static func _all_card_blueprints() -> Array[Dictionary]:
 	var seen := {}
 	for pool in [CardCatalog.BASIC_CARDS,
 		CardCatalog.SPECIAL_CARDS,
-		CardCatalog.RARE_CARDS, CardCatalog.LEGENDARY_CARDS]:
+		CardCatalog.RARE_CARDS, CardCatalog.LEGENDARY_CARDS, CardCatalog.DEBUG_EVENT_CARDS]:
 		for blueprint in pool:
 			var key := "%s|%s" % [str(blueprint.get("name", "")), str(blueprint.get("effect", ""))]
 			if seen.has(key):

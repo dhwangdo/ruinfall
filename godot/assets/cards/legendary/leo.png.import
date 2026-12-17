@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://sv1t2dkl82bb"
-path="res://.godot/imported/edition_giant.svg-f2872ae66955f1fe12820f2a72d39748.ctex"
+uid="uid://xaqm64yfahp3"
+path="res://.godot/imported/leo.png-a8facf28d238a9fa88a64d4c0b55f716.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/ui/status/edition_giant.svg"
-dest_files=["res://.godot/imported/edition_giant.svg-f2872ae66955f1fe12820f2a72d39748.ctex"]
+source_file="res://assets/cards/legendary/leo.png"
+dest_files=["res://.godot/imported/leo.png-a8facf28d238a9fa88a64d4c0b55f716.ctex"]
 
 [params]
 
@@ -23,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=false
+mipmaps/generate=true
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""
@@ -38,6 +38,3 @@ process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
 detect_3d/compress_to=1
-svg/scale=1.0
-editor/scale_with_editor_scale=false
-editor/convert_colors_with_editor_theme=false

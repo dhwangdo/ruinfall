@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://t5p27jmb5xsq"
-path="res://.godot/imported/edition_metallurgy.svg-262a753df5b91c1fa13b3fd8226f0114.ctex"
+uid="uid://cesdcmi5vhkc8"
+path="res://.godot/imported/edition_reverse.svg-af54efb34f66ed593b2926c9eac8fd02.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/ui/status/edition_metallurgy.svg"
-dest_files=["res://.godot/imported/edition_metallurgy.svg-262a753df5b91c1fa13b3fd8226f0114.ctex"]
+source_file="res://assets/ui/status/edition_reverse.svg"
+dest_files=["res://.godot/imported/edition_reverse.svg-af54efb34f66ed593b2926c9eac8fd02.ctex"]
 
 [params]
 

@@ -4,7 +4,7 @@ const Rules = preload("res://scripts/map_rules.gd")
 const Storage = preload("res://scripts/deck_storage_service.gd")
 const MapView = preload("res://scripts/map_view.gd")
 const Travel = preload("res://scripts/map_travel.gd")
-const SEED := 101
+const SEED := 103 # Region 3 has both the fork and the lake.
 
 class AudioLog extends "res://scripts/game_audio.gd":
 	var hits := 0
@@ -64,7 +64,7 @@ func _run() -> void:
 				islands.append(spawn.pos)
 			else:
 				center = spawn.pos
-		elif spawn.get("choice_group", "").is_empty():
+		elif spawn.get("choice_group", "").is_empty() and spawn.rarity != "gate_key":
 			ordinary += 1
 	assert(islands.size() == 2 and islands[0] != islands[1])
 	var water_count: int = map.room_types.values().count("mercury")

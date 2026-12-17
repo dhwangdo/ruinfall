@@ -3,9 +3,9 @@ class_name PortCardCatalog
 
 const GenerationModel = preload("res://scripts/deck_generation_model.gd")
 const CardSampling = preload("res://scripts/deck_card_sampling.gd")
+const EventRules = preload("res://scripts/event_card_rules.gd")
 
 const CardStickers = preload("res://scripts/stickers.gd")
-const DeckEditions = preload("res://scripts/deck_editions.gd")
 const SINGLE_CARD_DECK_CHANCE := 0.01
 const SINGLE_CARD_DECK_NAMES := ["돌격!!"]
 const ROYAL_SINGLE_CARD_DECK_NAMES := ["소원"]
@@ -18,6 +18,47 @@ const GOD_HEART := {
 	"exhaust": true, "free_edit": true, "innate": true, "slotless": true,
 	"description": "{defense}방어를 20 얻습니다.\n카드를 2장 뽑습니다.\n{star}★{star}★을 얻습니다.\n{exhaust}소멸. {free_edit}자유 편집. {innate}선천성.",
 }
+const GATE_KEY_HP_LIMIT := 50
+const GATE_KEY := {
+	"name": "열쇠", "kind": "skill", "effect": "gate_key", "use_mode": "targeted", "cost": 0,
+	"description": "게이트의 잠금이나\n체력 %d 이하 적의 목을\n땁니다." % GATE_KEY_HP_LIMIT,
+}
+const TRUE_DISCARD := {
+	"name": "진짜 버리기", "kind": "skill", "effect": "true_discard", "use_mode": "untargeted", "rarity": "special",
+	"cost": 0, "discard_cost": 1, "playable": true, "exhaust": true, "free_edit": true,
+	"description": "{discard}버리기 1?\n{exhaust}소멸. {free_edit}자유 편집.",
+}
+const EGG_HATCH_TURNS := 10
+const EGG := {
+	"name": "알", "kind": "skill", "effect": "egg", "use_mode": "unplayable", "rarity": "special",
+	"playable": false, "value": 0,
+	"description": "{unusable}사용 불가.\n앞면인 채로 다른 카드에 덮여 %d턴을 보내면 부화합니다." % EGG_HATCH_TURNS,
+}
+const HUNTING_JOURNAL := {
+	"name": "사냥 일지", "kind": "strike", "effect": "hunting_journal", "use_mode": "targeted", "rarity": "special",
+	"cost": 1, "value": EventRules.JOURNAL_BASE, "playable": true, "exhaust": true, "kill_log": [],
+	"description": EventRules.JOURNAL_DESCRIPTION % [EventRules.JOURNAL_BASE, EventRules.JOURNAL_GAIN],
+}
+const PLAY_SCRIPT := {
+	"name": "대본", "kind": "skill", "effect": "play_script", "use_mode": "targeted", "rarity": "special",
+	"cost": 0, "value": 5, "playable": true, "exhaust": true,
+	"description": "적 하나의 이번 행동을\n「{strength}힘을 5 얻습니다.」로 바꿉니다.\n{exhaust}소멸.",
+}
+const GENIUS_INVENTION := {
+	"name": "천재의 발명품", "kind": "skill", "effect": "genius_invention", "use_mode": "untargeted", "rarity": "special",
+	"cost": 9, "value": 3, "draw": 3, "playable": true,
+	"description": "{energy}에너지를 3 얻습니다.\n카드를 3장 뽑습니다.",
+}
+const SMUGGLE := {
+	"name": "밀수", "kind": "skill", "effect": "smuggle", "use_mode": "untargeted", "rarity": "special",
+	"cost": 0, "playable": true, "exhaust": true,
+	"description": "인벤토리에서 카드 한 장을 선택해 손으로 가져옵니다.\n{exhaust}소멸.",
+}
+const KALEIDOSCOPE := {
+	"name": "만화경", "kind": "skill", "effect": "kaleidoscope", "use_mode": "untargeted", "rarity": "special",
+	"cost": 1, "playable": true, "description": "",
+}
+const DEBUG_EVENT_CARDS := [TRUE_DISCARD, EGG, HUNTING_JOURNAL, PLAY_SCRIPT, GENIUS_INVENTION, SMUGGLE, KALEIDOSCOPE]
 const QUICK_STEP := {"name": "퀵스텝", "kind": "skill", "effect": "quick_step", "use_mode": "untargeted", "rarity": "special",
 	"cost": 1, "draw": 2, "playable": true, "description": "카드를 2장 뽑습니다."}
 const DASH := {"name": "질주", "kind": "skill", "effect": "dash", "use_mode": "untargeted", "rarity": "special",
@@ -190,7 +231,6 @@ const BASE_RARE_CARDS: Array[Dictionary] = [
 	{"name": "저항력", "kind": "skill", "effect": "resilience", "use_mode": "untargeted", "rarity": "rare", "cost": 1, "magic_resistance": 1, "exhaust": true, "description": "{resist}마법 저항을 1 얻습니다.\n{exhaust}소멸."},
 	{"name": "금과 은", "kind": "skill", "effect": "dice_gold_and_silver", "use_mode": "untargeted", "rarity": "rare", "cost": 0, "exhaust": true, "playable": true, "description": "1과 20 {die}주사위를 얻습니다.\n{exhaust}소멸."},
 	{"name": "올인", "kind": "strike", "effect": "dice_all_in", "use_mode": "untargeted", "rarity": "rare", "cost": 1, "value": 0, "playable": true, "description": "{die}주사위를 모두 소모해\n각 {die}주사위의 눈만큼 무작위 적에게 {damage}피해를 줍니다."},
-	{"name": "기연", "kind": "skill", "effect": "dice_serendipity", "use_mode": "untargeted", "rarity": "rare", "cost": 0, "playable": true, "description": "19+ {die}주사위를 소모해\n무작위 전설 카드 1장을 {token}토큰으로 얻습니다."},
 	{"name": "메아리", "kind": "skill", "effect": "dice_echo", "use_mode": "untargeted", "rarity": "rare", "cost": 0, "playable": true, "description": "20 {die}주사위를 소모해\n이번 턴에 사용하는 다음 카드가 3번 발동합니다."},
 	{"name": "딱정벌레 부적", "kind": "skill", "effect": "beetle_talisman", "use_mode": "unplayable", "rarity": "rare", "value": 1, "playable": false, "description": "{unusable}사용 불가.\n전투 덱에 있는 동안 {strength}힘과 {toughness}강인함을 1 얻습니다."},
 	{"name": "기요틴", "kind": "strike", "effect": "guillotine", "use_mode": "targeted", "rarity": "rare", "cost": 2, "value": 24, "playable": true, "description": "{damage}피해를 24 줍니다.\n적의 체력이 절반 이하라면 {damage}피해를 48 줍니다."},
@@ -312,6 +352,10 @@ static func materialize_field_card_spawns(spawns: Array, first_id: int, random: 
 		if pos.x < 0 or pos.y < 0:
 			continue
 		var rarity := str(spawn.get("rarity", "special"))
+		if rarity == "gate_key":
+			drops.append({"x": pos.x, "y": pos.y, "card": create_gate_key(next_id)})
+			next_id += 1
+			continue
 		var permanent_tier := int(spawn.get("permanent_tier", 0))
 		if permanent_tier in [1, 2, 3]:
 			var key := "permanent%d" % permanent_tier
@@ -373,15 +417,10 @@ static func create_region_deck(region_number: int, first_id: int, random: Random
 			permanent_count += int(count)
 		var editions := GenerationModel.editions_for(shape, random)
 		# One single-card roll applies to the whole generated deck.
-		var bound_legend_count := DeckEditions.bound_count(editions)
-		var single_card_deck := permanent_count == 0 and bound_legend_count == 0 and random.randf() < SINGLE_CARD_DECK_CHANCE
+		var single_card_deck := permanent_count == 0 and random.randf() < SINGLE_CARD_DECK_CHANCE
 		var single_blueprint: Dictionary = _single_card_deck_blueprint(editions, random) if single_card_deck else {}
-		var capacity := 20 + 5 * int(shape.x)
-		if editions.has("gambit"):
-			capacity -= 20
-		if editions.has("fantastic"):
-			capacity = floori(float(capacity) * 0.8)
-		var rare_slots := int(shape.y1) + int(shape.y2) + bound_legend_count
+		var capacity := GenerationModel.final_capacity([shape.x], editions)
+		var rare_slots := int(shape.y1) + int(shape.y2)
 		if capacity <= 0 or rare_slots > capacity or (not single_card_deck and capacity - rare_slots < 2):
 			continue
 		var cards: Array[Dictionary] = []
@@ -391,15 +430,6 @@ static func create_region_deck(region_number: int, first_id: int, random: Random
 			if rare_bag.is_empty():
 				rare_bag = RARE_CARDS.duplicate()
 			cards.append(_make_card(rare_bag.pop_at(random.randi_range(0, rare_bag.size() - 1)), next_id))
-			next_id += 1
-		var legends := LEGENDARY_CARDS.duplicate()
-		for i in editions.size():
-			if editions[i] not in DeckEditions.LEGEND_SLOTS:
-				continue
-			var legend := _make_card(legends.pop_at(random.randi_range(0, legends.size() - 1)), next_id)
-			editions[i] = "legend" + str(legend.effect).capitalize()
-			legend["edition_bound"] = true
-			cards.append(legend)
 			next_id += 1
 		# Common fillers are absent from found decks. Keep their former slots empty.
 		var filler_capacity := capacity - rare_slots - permanent_count
@@ -451,7 +481,8 @@ static func create_region_deck(region_number: int, first_id: int, random: Random
 
 
 static func roll_region_shape(region_number: int, random: RandomNumberGenerator) -> Dictionary:
-	return GenerationModel.roll_with_permanents(region_number, random)
+	# Found decks use the full base budget without rolling permanent cards.
+	return GenerationModel.roll(region_number, random)
 
 
 static func create_region_zero_deck(preset: int, first_id: int, random: RandomNumberGenerator) -> Dictionary:
@@ -609,16 +640,27 @@ static func create_random_rare_token(card_id: int, random: RandomNumberGenerator
 	return card
 
 
-static func create_random_legendary_token(card_id: int, random: RandomNumberGenerator) -> Dictionary:
-	var card: Dictionary = LEGENDARY_CARDS[random.randi_range(0, LEGENDARY_CARDS.size() - 1)].duplicate(true)
-	card["id"] = card_id
-	card["revealed"] = true
-	card["token"] = true
-	return card
-
-
 static func create_god_heart(card_id: int) -> Dictionary:
 	return _make_card(GOD_HEART, card_id)
+
+
+static func create_gate_key(card_id: int) -> Dictionary:
+	return _make_permanent_card(GATE_KEY, card_id)
+
+
+static func create_true_discard(card_id: int) -> Dictionary:
+	return _make_card(TRUE_DISCARD, card_id)
+
+
+static func create_egg(card_id: int) -> Dictionary:
+	return _make_card(EGG, card_id)
+
+
+static func hatch_egg(card_id: int, battle_seed: int) -> Dictionary:
+	# A replay of the same encounter must give the same egg the same result.
+	var random := RandomNumberGenerator.new()
+	random.seed = hash([battle_seed, card_id, "egg"])
+	return _make_card(LEGENDARY_CARDS[random.randi_range(0, LEGENDARY_CARDS.size() - 1)], card_id)
 
 
 static func create_adrenaline_card(card_id: int) -> Dictionary:
@@ -632,4 +674,6 @@ static func _make_card(blueprint: Dictionary, card_id: int) -> Dictionary:
 	var card: Dictionary = blueprint.duplicate(true)
 	card["id"] = card_id
 	card["revealed"] = false
+	if card.get("effect") == "kaleidoscope":
+		EventRules.roll_facets(card, RandomNumberGenerator.new())
 	return card

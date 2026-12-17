@@ -11,6 +11,7 @@ const UNPLAYABLE := "unplayable"
 const TARGETED := "targeted"
 const UNTARGETED := "untargeted"
 const MODES := [UNPLAYABLE, TARGETED, UNTARGETED]
+const EXECUTION_EFFECTS := ["death_sentence", "gate_key"]
 const LEGACY_UNPLAYABLE_EFFECTS := [
 	"slime", "soil", "rock", "combat_manual", "grimoire", "beetle_talisman", "wolf_talisman", "turtle_talisman", "saeongjima",
 ]

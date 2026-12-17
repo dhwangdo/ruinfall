@@ -1,6 +1,7 @@
 extends SceneTree
 const Rules = preload("res://scripts/map_rules.gd")
 const Gate = preload("res://scripts/map_gate_rules.gd")
+const Catalog = preload("res://scripts/card_catalog.gd")
 const RunSave = preload("res://scripts/run_save.gd")
 const Terrain = preload("res://scripts/special_terrain_controller.gd")
 class Host extends Node:
@@ -56,33 +57,24 @@ func _check_legacy_gate_costs() -> void:
 		assert(options[1] == kill and options[2].kind not in ["gold", "hp", kill.kind])
 		assert(saved[map_key].gates[Vector2i(9, 8)].options == old_options)
 
-func _check_kill_proof_thresholds() -> void:
-	var expected := {"굶주린 들개": 3, "칼잡이": 3, "도깨비불": 3, "하수구 쥐": 3,
-		"쥐": 6, "꼭두각시 거병": 2, "인형술사": 2,
-		"화약 운반병": 3, "수색견": 3, "대형 망치병": 3, "봉인 파수꾼": 3, "발효 슬라임": 3, "압수관": 3,
-		"가시 딱정벌레": 2, "산성 딱정벌레": 2}
-	var discovered := {}
-	var region_encounters := [
-		{5: 2, 20: 2, 66: 3, 68: 3, 69: 3, 72: 3},
-		{36: 3, 42: 3, 54: 3, 61: 3},
-		{13: 2},
-	]
-	for region in range(1, 4):
-		var candidates := Gate.kill_options_for_encounters(region_encounters[region - 1])
-		for seed_value in range(500):
-			var options: Array = Gate.create_gate(Vector2i(100, region * Rules.REGION_STRIDE + 20), region, seed_value, candidates).options
-			assert(options.size() == 1)
-			var option: Dictionary = options[0]
-			assert(option.category == "condition" and option.kind == "proof_kill_enemy")
-			assert(option.threshold == expected[option.enemy_name])
-			discovered[option.enemy_name] = option.threshold
-	assert(discovered == expected)
-	var new_targets := {}
-	for option in Gate.kill_options_for_encounters({93: 1, 112: 3, 123: 3}):
-		new_targets[option.enemy_name] = option.threshold
-	assert(new_targets == {"녹슨 갑옷": 2, "썩은 송장": 3, "해골 궁수": 3, "채찍 간수": 3, "부식성 슬라임": 3})
-	assert(Gate.kill_options_for_encounters({5: 1}).is_empty())
-	assert(Gate.kill_options_for_encounters({11: 2})[0].enemy_name == "미라 전사")
+func _check_key_costs() -> void:
+	var option: Dictionary = Gate.create_gate(Vector2i(80, 100), 1).options[0]
+	assert(Gate.option_title(option) == "열쇠 1장 소모")
+	var active := {"id": "active", "cards": [Catalog.create_gate_key(2), Catalog.create_god_heart(3)]}
+	var reserve := {"id": "reserve", "cards": [Catalog.create_gate_key(4)]}
+	var state := {"inventory_cards": [Catalog.create_gate_key(1)], "owned_decks": [active, reserve],
+		"active_deck_id": active.id, "deck": active.cards.duplicate(true),
+		"floor_cards": [{"card": Catalog.create_gate_key(5)}], "defeated_enemy_counts": {"쥐": 999}}
+	assert(Gate.evaluate_option(state, option).ok and state.inventory_cards.size() == 1)
+	assert(Gate.apply_option(state, option))
+	assert(state.inventory_cards.is_empty() and state.deck.size() == 2 and active.cards.size() == 2)
+	assert(Gate.apply_option(state, option))
+	assert(active.cards.size() == 1 and active.cards[0].id == 3 and state.deck == active.cards)
+	RunSave.sync_active_deck(state)
+	assert(state.owned_decks[0].cards.size() == 1 and reserve.cards.size() == 1)
+	assert(Gate.apply_option(state, option) and reserve.cards.is_empty() and state.deck.size() == 1)
+	assert(not Gate.evaluate_option(state, option).ok and not Gate.apply_option(state, option))
+	assert(state.floor_cards[0].card.id == 5 and state.deck[0].id == 3)
 
 func _check_exit_room_leap() -> void:
 	var exit_room := Rect2i(105, Rules.REGION_STRIDE + 17, 3, 3)
@@ -182,7 +174,7 @@ func run() -> void:
 	root.size = Vector2i(1280, 800)
 	_check_keyword_proof()
 	_check_legacy_gate_costs()
-	_check_kill_proof_thresholds()
+	_check_key_costs()
 	_check_leap_components()
 	var option := {"category": "condition", "kind": "proof_leap_of_faith", "threshold": 1}
 	assert(Gate.option_display_parts(option).before == "이번 지역에서 ")
@@ -311,61 +303,52 @@ func run() -> void:
 	assert(game.active_gate_hover_tooltip == null, "Opened gates must have no tooltip")
 
 	await process_frame
-	var kill_gate_pos: Vector2i = game.run_state.position + Vector2i.UP
-	var kill_options := Gate.kill_options_for_encounters({40: 3})
-	var kill_gate := Gate.create_gate(kill_gate_pos, 2, 71, kill_options)
-	game.run_state.map.gates[kill_gate_pos] = kill_gate
-	game.run_state.map.walkable[kill_gate_pos] = true
-	game.run_state.map.seen[kill_gate_pos] = true
-	var kill_option: Dictionary = kill_gate.options[0]
-	var target_name: String = kill_option.enemy_name
-	game.run_state.defeated_enemy_counts[target_name] = kill_option.threshold - 1
+	var key_gate_pos: Vector2i = game.run_state.position + Vector2i.UP
+	var key_gate := Gate.create_gate(key_gate_pos, 2)
+	game.run_state.map.gates[key_gate_pos] = key_gate
+	game.run_state.map.walkable[key_gate_pos] = true
+	game.run_state.map.seen[key_gate_pos] = true
+	game.run_state.inventory_cards = []
 	var before_gate: Vector2i = game.run_state.position
-	game._on_map_tile_pressed(kill_gate_pos)
-	var tooltip_style := game.active_gate_hover_tooltip.get_theme_stylebox("panel") as StyleBoxFlat
-	assert(tooltip_style.shadow_size == 16 and is_equal_approx(tooltip_style.shadow_color.a, 0.5))
-	assert(game.active_gate_hover_tooltip.find_children("*", "Button", true, false).is_empty())
-	assert(game.active_gate_hover_tooltip.find_children("*", "Label", true, false).is_empty())
-	assert(game.active_gate_hover_tooltip.find_children("LitVictoryMark*", "Control", true, false).size() == kill_option.threshold - 1)
-	assert(game.active_gate_hover_tooltip.find_children("UnlitVictoryMark*", "Control", true, false).size() == 1)
-	var portraits := game.active_gate_hover_tooltip.find_children("*", "TextureRect", true, false)
-	assert(portraits.size() == 1 and portraits[0].texture == game.EnemyTileArt.texture_for({"name": target_name}))
-	assert(game.active_gate_hover_tooltip.mouse_filter == Control.MOUSE_FILTER_IGNORE)
-	assert(not kill_gate.opened and game.run_state.position == before_gate)
+	game._on_map_tile_pressed(key_gate_pos)
+	assert(game.active_gate_hover_tooltip == null)
+	assert(view._focused_gate == key_gate_pos and not view._gate_can_open)
+	assert(view.TileAppearance.GATE_TEXTURE == preload("res://assets/terrain/dcss/runed_door.png"))
+	assert(not key_gate.opened and game.run_state.position == before_gate)
 	_press_map_key(KEY_UP)
-	assert(not kill_gate.opened and game.run_state.position == before_gate)
+	assert(not key_gate.opened and game.run_state.position == before_gate)
 	game._hide_gate_hover_tooltip()
-	game.run_state.defeated_enemy_counts[target_name] += 1
+	game.run_state.inventory_cards.append(Catalog.create_gate_key(10))
 	_press_map_key(KEY_UP)
-	assert(not kill_gate.opened and game.run_state.position == before_gate)
-	assert(game.gate_hover_position == kill_gate_pos and is_instance_valid(game.active_gate_hover_tooltip))
-	assert(game.active_gate_hover_tooltip.find_children("UnlitVictoryMark*", "Control", true, false).is_empty())
+	assert(not key_gate.opened and game.run_state.position == before_gate)
+	assert(game.gate_hover_position == key_gate_pos and game.active_gate_hover_tooltip == null)
+	assert(view._focused_gate == key_gate_pos and view._gate_can_open)
 	_press_map_key(KEY_UP, true)
-	assert(not kill_gate.opened and game.run_state.position == before_gate)
+	assert(not key_gate.opened and game.run_state.position == before_gate)
 	_press_map_key(KEY_UP)
-	assert(kill_gate.opened and game.run_state.position == before_gate and game.run_state.player_hp == 55)
-	assert(view._gate_openings.has(kill_gate_pos))
+	assert(key_gate.opened and game.run_state.position == before_gate and game.run_state.player_hp == 55)
+	assert(view._gate_openings.has(key_gate_pos) and game.run_state.inventory_cards.is_empty())
+	assert(view._focused_gate == Vector2i(-1, -1))
 	view._process(view.GATE_OPENING_DURATION)
-	assert(not view._gate_openings.has(kill_gate_pos))
-	game._try_move(kill_gate_pos)
-	assert(game.run_state.position == kill_gate_pos and view._gate_openings.is_empty())
+	assert(not view._gate_openings.has(key_gate_pos))
+	game._try_move(key_gate_pos)
+	assert(game.run_state.position == key_gate_pos and view._gate_openings.is_empty())
 
-	var corridor_start := Vector2i(200, kill_gate_pos.y)
+	var corridor_start := Vector2i(200, key_gate_pos.y)
 	var corridor_gate := corridor_start + Vector2i.RIGHT * 2
 	var corridor_end := corridor_start + Vector2i.RIGHT * 4
 	for x in range(corridor_start.x, corridor_end.x + 1):
 		var tile := Vector2i(x, corridor_start.y)
 		game.run_state.map.walkable[tile] = true
 		game.run_state.map.seen[tile] = true
-	var travel_gate := Gate.create_gate(corridor_gate, 2, 71, [kill_option])
+	var travel_gate := Gate.create_gate(corridor_gate, 2)
 	game.run_state.map.gates[corridor_gate] = travel_gate
 	game.run_state.position = corridor_start
-	game.run_state.defeated_enemy_counts[target_name] -= 1
 	var auto_progress := game.MapTravel.create_auto_explore_progress()
 	assert(not game.MapTravel.is_safe_known_tile(game.run_state.map, corridor_gate, corridor_start, [], auto_progress))
 	game._on_map_tile_pressed(corridor_end)
 	assert(not game.map_travel_active and not travel_gate.opened)
-	game.run_state.defeated_enemy_counts[target_name] += 1
+	game.run_state.inventory_cards.append(Catalog.create_gate_key(11))
 	game._on_map_tile_pressed(corridor_end)
 	assert(not game.map_travel_active and not travel_gate.opened)
 	assert(not game.MapTravel.is_safe_known_tile(game.run_state.map, corridor_gate, corridor_start, [], auto_progress))
@@ -373,12 +356,16 @@ func run() -> void:
 	game._on_map_tile_pressed(corridor_gate)
 	assert(not game.map_travel_active and not travel_gate.opened and game.gate_hover_position == corridor_gate)
 	_click_at(view.gate_anchor_global_rect(corridor_gate).get_center())
+	assert(game.run_state.inventory_cards.size() == 1)
 	assert(game.map_travel_active and not travel_gate.opened and view._gate_openings.is_empty(),
-		"A real click on the same gate must confirm the tooltip and start the approach")
+		"A real click on the focused door must start the approach")
+	game._finish_map_travel(false, false)
+	assert(not travel_gate.opened and game.run_state.inventory_cards.size() == 1)
+	game._on_gate_option_selected(corridor_gate, travel_gate.options[0])
 	for _frame in range(8):
 		game._process_map_travel(1.0)
 	assert(not game.map_travel_active and travel_gate.opened and game.run_state.position == corridor_gate + Vector2i.LEFT)
-	assert(view._gate_openings.has(corridor_gate))
+	assert(view._gate_openings.has(corridor_gate) and game.run_state.inventory_cards.is_empty())
 	assert(game.MapTravel.is_safe_known_tile(game.run_state.map, corridor_gate, game.run_state.position, [], auto_progress))
 	game._on_map_tile_pressed(corridor_end)
 	for _frame in range(8):

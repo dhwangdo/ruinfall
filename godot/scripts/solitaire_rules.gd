@@ -68,6 +68,7 @@ static func move_error(state: Dictionary, payload: Dictionary, target_file: int)
 	if str(state.get("status", "")) != "playing":
 		return "지금은 카드를 옮길 수 없습니다."
 	if int(state.get("pending_draws", 0)) > 0 or int(state.get("pending_pile_draw_count", 0)) > 0 \
+			or int(state.get("pending_smuggle", 0)) > 0 \
 			or int(state.get("pending_play_card_id", -1)) >= 0 \
 			or int(state.get("pending_discard_count", 0)) > 0 \
 			or str(state.get("pending_pile_operation", "")) != "":
@@ -86,12 +87,14 @@ static func move_error(state: Dictionary, payload: Dictionary, target_file: int)
 	var error := placement_error(moving[0], target)
 	if error != "":
 		return error
-	if int(state.get("stars", 0)) < solitaire_star_cost(state, moving[0]):
+	if int(state.get("stars", 0)) < solitaire_star_cost(state, moving[0], payload.get("source") == "hand"):
 		return "솔리테어 행동에 필요한 ★가 없습니다."
 	return ""
 
 
-static func solitaire_star_cost(state: Dictionary, card: Dictionary) -> int:
+static func solitaire_star_cost(state: Dictionary, card: Dictionary, from_hand := false) -> int:
+	if from_hand and state.get("deck_editions", []).has("reverse"):
+		return -1
 	if int(state.get("temporary_solitaire_actions", 0)) > 0 and CardStickers.solitaire_star_cost(card) > 0:
 		return 0
 	return CardStickers.solitaire_star_cost(card)
