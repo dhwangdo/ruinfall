@@ -235,9 +235,17 @@ static func _saved_card_arrays(saved: Dictionary, include_pregenerated: bool) ->
 	return card_arrays
 
 
+const RETIRED_BASIC_NAMES := ["개척 베기", "길 트는 베기", "돌진", "맞받아치기", "반격", "선제 베기",
+	"자와 컴퍼스", "잽", "기회 창출", "별의 장막"]
+
+
 static func _remove_retired_cards(saved: Dictionary) -> void:
 	var keep_card := func(card: Variant) -> bool:
-		return not card is Dictionary or card.get("effect") not in ["iron_rampage", "sulfur_quill"]
+		if not card is Dictionary:
+			return true
+		if card.get("effect") in ["iron_rampage", "sulfur_quill"]:
+			return false
+		return not (str(card.get("rarity", "")) == "basic" and RETIRED_BASIC_NAMES.has(str(card.get("name", ""))))
 	for key in ["deck", "inventory_cards"]:
 		saved[key] = saved.get(key, []).filter(keep_card)
 	for deck in _saved_decks(saved, true):
@@ -252,9 +260,7 @@ static func _update_saved_cards(saved: Dictionary) -> void:
 	var rebalanced_basics := {}
 	var rebalanced_special_defenses := {}
 	for blueprint in CardCatalog.BASIC_CARDS:
-		if blueprint["name"] in ["몸 사리기", CardCatalog.RULER_COMPASS_NAME, CardCatalog.TRAILBLAZING_SLASH_NAME,
-				"돌진", "기회 창출", "별의 장막", "맞받아치기"]:
-			rebalanced_basics[blueprint["name"]] = blueprint
+		rebalanced_basics[blueprint["name"]] = blueprint
 	for pool in [CardCatalog.BASIC_CARDS, CardCatalog.SPECIAL_CARDS,
 			CardCatalog.RARE_CARDS, CardCatalog.LEGENDARY_CARDS]:
 		for blueprint in pool:
@@ -281,16 +287,21 @@ static func _update_saved_cards(saved: Dictionary) -> void:
 					card.erase("stickers")
 				else:
 					card["stickers"] = stickers
-			if card.get("name") == "길 트는 베기":
-				card["name"] = CardCatalog.TRAILBLAZING_SLASH_NAME
 			if card.get("name") == "과감한 회피" and card.get("effect") == "defend":
 				card["cost"] = 0
 			if card.get("name") == "무리한 방어" and card.get("effect") == "defend":
 				card["self_debuffs"] = {"vulnerable": 1}
 			if card.get("rarity") == "basic":
 				var name := str(card.get("name", ""))
-				if name == "잽":
-					name = CardCatalog.RULER_COMPASS_NAME
+				match name:
+					"길 트기":
+						name = "베기"
+					"연속 베기":
+						name = "기초 연격"
+					"몸 사리기":
+						name = "수비"
+					"자세 정비":
+						name = "회피"
 				if rebalanced_basics.has(name):
 					card.merge(rebalanced_basics[name], true)
 			match card.get("effect"):

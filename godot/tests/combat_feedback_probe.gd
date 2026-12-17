@@ -30,7 +30,7 @@ func _run() -> void:
 	root.add_child(game)
 	game.run_state = {"deck": [], "max_hp": 70, "player_name": "확인"}
 	var enemy := {"name": "쥐", "hp": 100, "max_hp": 100, "actions": [{"damage": 4, "hits": 2}]}
-	var slash: Dictionary = Catalog.BASIC_CARDS.filter(func(c): return c.name == "연속 베기")[0].duplicate(true)
+	var slash: Dictionary = Catalog.BASIC_CARDS.filter(func(c): return c.name == "기초 연격")[0].duplicate(true)
 	slash.id = 100
 	var start := Rules.start_battle([], 70, enemy, 70)
 	start.hand = [slash]

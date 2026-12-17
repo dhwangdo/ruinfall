@@ -187,7 +187,9 @@ var player_name_setup_overlay: Control
 var deck_editor_overlay: Control
 var gold_popup_pending := 0
 const AUTO_TRAVEL_FRAME_BUDGET_USEC := 16000
+const TRAVEL_ANIMATION_STEPS := 4
 var auto_travel_active := false
+var travel_step_origins: Array[Vector2i] = []
 var auto_travel_path: Array[Vector2i] = []
 var auto_travel_route_needs_refresh := false
 var auto_travel_step_in_progress := false
@@ -246,6 +248,8 @@ var _ui_glyph_warm_index := 0
 var _ui_glyph_warm_box: Control
 var game_audio := GameAudio.new()
 var title_transition_active := false
+var _descending_title: TitleScreen
+signal title_landed
 
 
 func _ready() -> void:
@@ -725,6 +729,8 @@ func _sort_battle_hand() -> void:
 
 
 func _process(delta: float) -> void:
+	if _descending_title != null:
+		return
 	_poll_background_map_generation()
 	_tick_ui_glyph_prewarm()
 	battle_play_queue.tick(self)
@@ -832,6 +838,7 @@ func _flush_auto_travel_save() -> void:
 
 
 func _start_auto_travel() -> void:
+	travel_step_origins.clear()
 	_ensure_auto_explore_capture_seed()
 	_flush_auto_travel_save()
 	_clear_map_travel()
@@ -860,6 +867,7 @@ func _stop_auto_travel(message: String) -> void:
 	if screen_name == "map":
 		_flush_auto_travel_save()
 		_refresh_map_after_turn()
+		_play_travel_arrival()
 		call_deferred("_focus_map_on_player")
 	else:
 		auto_travel_dirty_save = false
@@ -964,6 +972,7 @@ func _map_travel_route_still_valid(current: Vector2i) -> bool:
 
 
 func _begin_map_travel(route: Array[Vector2i]) -> void:
+	travel_step_origins.clear()
 	map_travel_active = true
 	map_travel_path = route
 	map_travel_target = route.back()
@@ -977,6 +986,11 @@ func _clear_map_travel() -> void:
 	map_travel_gate_request = {}
 
 
+func _play_travel_arrival() -> void:
+	if is_instance_valid(active_map_view) and not travel_step_origins.is_empty():
+		active_map_view.play_travel_arrival(travel_step_origins)
+
+
 func _finish_map_travel(arrived: bool, moved: bool) -> void:
 	var gate_request := map_travel_gate_request
 	_clear_map_travel()
@@ -984,6 +998,7 @@ func _finish_map_travel(arrived: bool, moved: bool) -> void:
 	if moved or not arrived:
 		_refresh_map_after_turn()
 		if moved:
+			_play_travel_arrival()
 			call_deferred("_focus_map_on_player")
 	else:
 		_refresh_map_travel_controls()
@@ -1114,7 +1129,7 @@ func _show_title() -> void:
 
 func _restart_run() -> void:
 	_clear_run_save()
-	_start_run()
+	await _start_run()
 
 
 func _abandon_run() -> void:
@@ -1195,25 +1210,19 @@ func _leave_title(enter: Callable) -> void:
 	title_transition_active = true
 	run_reset_hold.cancel()
 	game_audio.effect("title_enter")
-	var curtain := ColorRect.new()
-	curtain.name = "TitleTransition"
-	curtain.color = Color("#050609")
-	curtain.modulate.a = 0.0
-	curtain.z_index = 4095
-	# Keep the curtain through the map's screen rebuild.
-	add_child(curtain, false, Node.INTERNAL_MODE_BACK)
-	curtain.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var fade_out := create_tween().set_trans(Tween.TRANS_SINE)
-	fade_out.tween_property(curtain, "modulate:a", 1.0, 0.20)
-	game_audio.fade_music(fade_out, false, 0.20)
-	await fade_out.finished
-	enter.call()
-	var fade_in := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	fade_in.tween_property(curtain, "modulate:a", 0.0, 0.36)
-	game_audio.fade_music(fade_in, true, 0.36)
-	await fade_in.finished
-	curtain.queue_free()
+	_descending_title = get_node("TitleScreen")
+	_descending_title.begin_descent()
+	await enter.call()
+	var viewport := active_map_view.get_parent() as Control
+	_descending_title.attach_map(viewport)
+	game_audio.fade_music(create_tween().set_trans(Tween.TRANS_SINE), true, 0.8)
+	await _descending_title.landed
+	_descending_title.queue_free()
+	_descending_title = null
+	_attach_map_hud(active_map_surface, run_state["position"])
 	title_transition_active = false
+	title_landed.emit()
+	_update_map_deck_selector_host()
 
 
 func _start_run() -> void:
@@ -1258,7 +1267,17 @@ func _start_run() -> void:
 		active_cards_init = deck_a_cards
 		next_card_id_init = deck_a_cards.size() + 1
 		initial_map["generated_regions"][0] = true
-		MapRules.generate_region(initial_map, 1, map_seed)
+		if _descending_title == null:
+			MapRules.generate_region(initial_map, 1, map_seed)
+		elif OS.has_feature("web"):
+			var budget := preload("res://scripts/map_generation_budget.gd").new(get_tree())
+			await MapRules.generate_region(initial_map, 1, map_seed, budget)
+		else:
+			# The worker owns this unpublished map until generation completes.
+			var task := WorkerThreadPool.add_task(MapRules.generate_region.bind(initial_map, 1, map_seed))
+			while not WorkerThreadPool.is_task_completed(task):
+				await get_tree().process_frame
+			WorkerThreadPool.wait_for_task_completion(task)
 		start_pos = Vector2i(MapRules.START.x, 1 * MapRules.REGION_STRIDE)
 		MapRules.ensure_enemy_states(initial_map)
 		MapRules.reveal_visible(initial_map, start_pos)
@@ -1314,8 +1333,14 @@ func _start_run() -> void:
 	_save_run()
 	_show_map()
 	call_deferred("_focus_map_on_player")
-	_open_player_name_setup()
+	_finish_run_start(map_seed, bg_start_region)
+
+
+func _finish_run_start(map_seed: int, bg_start_region: int) -> void:
+	if _descending_title != null:
+		await title_landed
 	_start_background_map_generation(map_seed, bg_start_region)
+	_open_player_name_setup()
 
 
 func _stop_background_map_generation() -> void:
@@ -1662,7 +1687,7 @@ func _load_saved_run() -> void:
 	var loaded := RunSave.read_saved_run(run_save_path)
 	if not bool(loaded.get("ok", false)):
 		_clear_run_save()
-		_start_run()
+		await _start_run()
 		return
 	map_debug_controller.reset()
 	var saved_state: Dictionary = loaded["state"]
@@ -1817,7 +1842,6 @@ func _show_map() -> void:
 	var page_heading := page.get_child(0)
 	page.remove_child(page_heading)
 	page_heading.queue_free()
-	var toolbar_frame := _build_map_top_hud()
 	var content := HBoxContainer.new()
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content.add_theme_constant_override("separation", 18)
@@ -1876,6 +1900,17 @@ func _show_map() -> void:
 	)
 	map_view.set_nonmodal_evals(_compute_nonmodal_terrain_evals())
 	map_viewport.add_child(map_view)
+	active_map_surface = map_surface
+	if _descending_title == null:
+		_attach_map_hud(map_surface, current_position)
+	if gold_popup_pending > 0:
+		map_view.show_gold_popup(gold_popup_pending)
+		gold_popup_pending = 0
+	call_deferred("_focus_map_on_player")
+
+
+func _attach_map_hud(map_surface: Control, current_position: Vector2i) -> void:
+	var toolbar_frame := _build_map_top_hud()
 	active_map_top_hud = toolbar_frame
 	map_surface.add_child(toolbar_frame)
 	var top_right_badges := VBoxContainer.new()
@@ -1918,12 +1953,7 @@ func _show_map() -> void:
 		map_surface.add_child(top_right_badges)
 	else:
 		top_right_badges.free()
-	active_map_surface = map_surface
 	_configure_map_deck_selector()
-	if gold_popup_pending > 0:
-		map_view.show_gold_popup(gold_popup_pending)
-		gold_popup_pending = 0
-	call_deferred("_focus_map_on_player")
 
 
 func _configure_map_deck_selector() -> void:
@@ -1973,7 +2003,7 @@ func _update_map_deck_selector_host() -> void:
 		or active_map_surface.size.y <= MapDeckSelector.SELECTOR_SIZE:
 		active_map_deck_selector_host.hide()
 		return
-	var show_selector := screen_name == "map" and not is_instance_valid(map_settings_overlay) \
+	var show_selector := screen_name == "map" and _descending_title == null and not is_instance_valid(map_settings_overlay) \
 		and not is_instance_valid(player_name_setup_overlay)
 	if not show_selector and active_map_deck_selector_host.visible:
 		active_map_deck_selector.call("close_menu")
@@ -2264,6 +2294,9 @@ func _try_move(destination: Vector2i, confirm_gate: bool = false) -> void:
 		_start_battle(enemy_collision)
 		return
 	if auto_travel_defer_commit:
+		travel_step_origins.append(origin)
+		if travel_step_origins.size() > TRAVEL_ANIMATION_STEPS:
+			travel_step_origins.pop_front()
 		auto_travel_dirty_save = true
 		return
 	_save_run()
@@ -5764,7 +5797,7 @@ func _clear_screen() -> void:
 	player_name_setup_overlay = null
 	deck_editor_overlay = null
 	for child in get_children():
-		if map_debug_controller.owns_persistent_control(child) or child == _ui_glyph_warm_box:
+		if child == _descending_title or map_debug_controller.owns_persistent_control(child) or child == _ui_glyph_warm_box:
 			continue
 		if screen_name == "map" and child in [active_map_wait_notice, active_map_deck_selector_host]:
 			continue

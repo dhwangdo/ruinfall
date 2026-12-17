@@ -70,10 +70,10 @@ func _check_starter_actions(cards: Array) -> void:
 	var by_name := {}
 	for card in cards:
 		by_name[card.name] = card
-	var strike: Dictionary = by_name["연속 베기"]
-	var guard: Dictionary = by_name["몸 사리기"]
-	var draw: Dictionary = by_name["길 트기"]
-	var prepare: Dictionary = by_name["자세 정비"]
+	var strike: Dictionary = by_name["기초 연격"]
+	var guard: Dictionary = by_name["수비"]
+	var draw: Dictionary = by_name["베기"]
+	var prepare: Dictionary = by_name["회피"]
 	for card in [strike, guard, draw, prepare]:
 		assert(Services.transmuter_candidates(card).all(func(c): return not Catalog.STARTER_COPIES.has(c.name)))
 		assert(not Formatter.format(card).contains("재련"))
@@ -102,13 +102,13 @@ func _check_starter_actions(cards: Array) -> void:
 
 func _check_display_order(cards: Array) -> void:
 	var sample: Array = []
-	for name in ["법학 연구", "퀵스텝", "자세 정비", "몸 사리기", "연속 베기", "길 트기", "태양의 파편"]:
+	for name in ["법학 연구", "퀵스텝", "회피", "수비", "기초 연격", "베기", "태양의 파편"]:
 		sample.append((cards + Catalog.SPECIAL_CARDS).filter(func(c): return c.name == name)[0].duplicate(true))
 	var names := func(c): return c.name
 	var sorted := DeckView.sorted_cards(sample)
-	assert(sorted.map(names) == ["태양의 파편", "퀵스텝", "법학 연구", "길 트기", "연속 베기", "몸 사리기", "자세 정비"])
-	sample[4].battle_cost_discount = 1
-	assert(Battle.sort_hand({}, sample).map(names).slice(3, 5) == ["연속 베기", "길 트기"])
+	assert(sorted.map(names) == ["태양의 파편", "퀵스텝", "법학 연구", "기초 연격", "베기", "수비", "회피"])
+	sample[5].battle_cost_discount = 1
+	assert(Battle.sort_hand({}, sample).map(names).slice(3, 5) == ["베기", "기초 연격"])
 	var mixed := [Catalog.RARE_CARDS[0], Catalog.LEGENDARY_CARDS[0], Catalog.RARE_CARDS[1], Catalog.LEGENDARY_CARDS[1]]
 	assert(DeckView.sorted_cards(mixed).map(func(c): return c.rarity) == ["legendary", "legendary", "rare", "rare"])
 	assert(sample[0].name == "법학 연구" and sample.back().name == "태양의 파편")

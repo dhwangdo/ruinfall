@@ -9,8 +9,6 @@ const DeckEditions = preload("res://scripts/deck_editions.gd")
 const SINGLE_CARD_DECK_CHANCE := 0.01
 const SINGLE_CARD_DECK_NAMES := ["돌격!!"]
 const ROYAL_SINGLE_CARD_DECK_NAMES := ["소원"]
-const TRAILBLAZING_SLASH_NAME := "개척 베기"
-const RULER_COMPASS_NAME := "자와 컴퍼스"
 const BLANK_CHECK_NAME := "백지 수표"
 const METEOR_DESCRIPTION := "{star}★을 모두 소모하고, 그 수만큼 무작위 적에게 {damage}피해를 9 줍니다."
 const STURDY_STANCE_BLOCK_LIMIT := 15
@@ -36,65 +34,25 @@ const DECK_NAME_SYLLABLES: Array[String] = [
 	"엘", "알", "일", "올", "울", "벨", "델", "셀", "젤", "첼", "켈", "텔", "펠", "헬",
 ]
 
-const STARTER_COPIES := {"몸 사리기": 3, "연속 베기": 3, "길 트기": 2, "자세 정비": 2}
+const STARTER_COPIES := {"수비": 3, "기초 연격": 3, "베기": 2, "회피": 2}
 const BASIC_CARDS: Array[Dictionary] = [
 	{
-		"name": "연속 베기", "basic_role": "attack", "kind": "strike", "effect": "double_hit", "use_mode": "targeted", "rarity": "basic",
+		"name": "기초 연격", "basic_role": "attack", "kind": "strike", "effect": "double_hit", "use_mode": "targeted", "rarity": "basic",
 		"cost": 1, "value": 4, "attack_hits": 2,
 		"description": "{damage}피해를 4씩 2번 줍니다.",
 	},
 	{
-		"name": "몸 사리기", "basic_role": "defense", "kind": "skill", "effect": "defend", "use_mode": "untargeted", "rarity": "basic",
+		"name": "수비", "basic_role": "defense", "kind": "skill", "effect": "defend", "use_mode": "untargeted", "rarity": "basic",
 		"cost": 1, "value": 6,
 		"description": "{defense}방어를 6 얻습니다.",
 	},
 	{
-		"name": RULER_COMPASS_NAME, "basic_role": "attack", "kind": "strike", "effect": "ruler_compass", "use_mode": "targeted", "rarity": "basic",
-		"cost": 1, "value": 6,
-		"description": "{damage}피해를 6 줍니다.\n{star}★을 얻습니다.",
-	},
-	{
-		"name": "선제 베기", "basic_role": "attack", "kind": "strike", "effect": "strike", "use_mode": "targeted", "rarity": "basic",
-		"cost": 1, "value": 6, "temporary_strength": 2,
-		"description": "{damage}피해를 6 줍니다.\n이번 턴 동안 {strength}힘을 2 얻습니다.",
-	},
-	{
-		"name": TRAILBLAZING_SLASH_NAME, "basic_role": "attack", "kind": "strike", "effect": "strike", "use_mode": "targeted", "rarity": "basic",
-		"cost": 1, "value": 6, "draw": 1, "draw_randomly": true,
-		"description": "{damage}피해를 6 줍니다.\n카드를 무작위로 1장 뽑습니다.",
-	},
-	{
-		"name": "돌진", "basic_role": "attack", "kind": "strike", "effect": "strike", "use_mode": "targeted", "rarity": "basic",
-		"cost": 1, "value": 9, "discard_cost": 1,
-		"description": "{discard}버리기 1.\n{damage}피해를 9 줍니다.",
-	},
-	{
-		"name": "기회 창출", "basic_role": "defense", "kind": "skill", "effect": "deflect", "use_mode": "untargeted", "rarity": "basic",
-		"cost": 1, "value": 4, "draw": 1, "draw_randomly": true,
-		"description": "{defense}방어를 4 얻습니다.\n카드를 무작위로 1장 뽑습니다.",
-	},
-	{
-		"name": "별의 장막", "basic_role": "defense", "kind": "skill", "effect": "star_guard", "use_mode": "untargeted", "rarity": "basic",
-		"cost": 2, "value": 9,
-		"description": "{defense}방어를 9 얻습니다.\n{star}★을 얻습니다.",
-	},
-	{
-		"name": "맞받아치기", "basic_role": "defense", "kind": "strike", "effect": "counter_strike", "use_mode": "targeted", "rarity": "basic",
-		"cost": 1, "value": 4, "block_value": 4, "grants_block": true,
-		"description": "{defense}방어를 4 얻습니다.\n{damage}피해를 4 줍니다.",
-	},
-	{
-		"name": "반격", "basic_role": "attack", "kind": "strike", "effect": "double_hit", "use_mode": "targeted", "rarity": "basic",
-		"cost": 1, "value": 5, "attack_hits": 1, "forge_target_name": "방어 카드",
-		"description": "{damage}피해를 5씩 1[2]번 줍니다.\n{forge}재련: [{defense}방어 카드]",
-	},
-	{
-		"name": "길 트기", "basic_role": "attack", "kind": "strike", "effect": "strike", "use_mode": "targeted", "rarity": "basic",
+		"name": "베기", "basic_role": "attack", "kind": "strike", "effect": "strike", "use_mode": "targeted", "rarity": "basic",
 		"cost": 1, "value": 6, "draw": 1,
 		"description": "{damage}피해를 6 줍니다.\n카드를 1장 뽑습니다.",
 	},
 	{
-		"name": "자세 정비", "basic_role": "defense", "kind": "skill", "effect": "star_guard", "use_mode": "untargeted", "rarity": "basic",
+		"name": "회피", "basic_role": "defense", "kind": "skill", "effect": "star_guard", "use_mode": "untargeted", "rarity": "basic",
 		"cost": 1, "value": 4,
 		"description": "{defense}방어를 4 얻습니다.\n{star}★을 얻습니다.",
 	},

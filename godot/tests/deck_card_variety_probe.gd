@@ -19,14 +19,14 @@ func _initialize() -> void:
 		var basics := starter.filter(func(card): return card.rarity == "basic")
 		assert(basics.size() == 10 and starter.filter(func(card): return card.effect == "solar_fragment").size() == 2)
 		var names := _check_basics(basics)
-		assert(names == {"몸 사리기": 3, "연속 베기": 3, "길 트기": 2, "자세 정비": 2})
+		assert(names == {"수비": 3, "기초 연격": 3, "베기": 2, "회피": 2})
 		assert(basics.all(func(card): return card.cost == 1))
 		for index in range(starter.size()):
 			assert(starter[index].id == 100 + index)
 	for capacity in [12, 20, 25, 27, 30, 40, 80]:
 		for count in [2, 3, 7, 17, 40]:
 			for sample in range(80):
-				var basics := Sampling.basic_cards(Catalog.field_basics(), count, capacity, random)
+				var basics := Sampling.basic_cards(Catalog.BASIC_CARDS, count, capacity, random)
 				assert(basics.size() == count)
 				_check_basics(basics)
 				var specials := Sampling.special_cards(Catalog.SPECIAL_CARDS, count, capacity, random)
@@ -49,12 +49,12 @@ func _initialize() -> void:
 
 
 func _check_catalogue() -> void:
-	assert(Catalog.field_basics().size() == 8)
-	assert(Catalog.field_basics().all(func(card): return not Catalog.STARTER_COPIES.has(card.name)))
-	assert(Catalog.BASIC_CARDS.all(func(c): return c.cost == (2 if c.name == "별의 장막" else 1) and c.name != "잽"))
+	assert(Catalog.field_basics().is_empty())
+	assert(Catalog.BASIC_CARDS.size() == 4)
+	assert(Catalog.BASIC_CARDS.all(func(c): return c.cost == 1 and Catalog.STARTER_COPIES.has(c.name)))
 	var all: Array = Catalog.BASIC_CARDS + Catalog.SPECIAL_CARDS + Catalog.RARE_CARDS + Catalog.LEGENDARY_CARDS
 	for card in all:
-		assert(card.name not in ["타격", "수비", "날 세우기"])
+		assert(card.name not in ["타격", "날 세우기"])
 		if card.name == "빈틈 메우기":
 			assert(card.rarity == "special" and card.effect == "last_card_guard")
 	var manual: Dictionary = Catalog.SPECIAL_CARDS.filter(func(c): return c.effect == "combat_manual")[0]
@@ -66,7 +66,7 @@ func _check_catalogue() -> void:
 	var rare_token := Catalog.create_random_rare_token(2, RandomNumberGenerator.new())
 	assert(not Compact.is_native_token(rare_token) and Compact.rarity_frame_color(rare_token) == Color("#d5a928"))
 	for card in DebugDecks.create_all_cards_deck(1).deck.cards:
-		assert(card.name not in ["타격", "수비", "날 세우기"])
+		assert(card.name not in ["타격", "날 세우기"])
 	# A hand-edited deck may contain more kinds than a generated one.
 	var edited: Array = []
 	for card in Catalog.BASIC_CARDS:

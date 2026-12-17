@@ -39,6 +39,8 @@ const ICON_MIN_DECK_SIZE := 35.0
 const ICON_MIN_ENEMY_SIZE := 34.0
 const ICON_MIN_ENEMY_GROUP_SIZE := 28.0
 const ICON_MIN_PLAYER_SIZE := 40.0
+const TRAVEL_MOVE_SECONDS := 0.04
+const TRAVEL_HOLD_SECONDS := 0.01
 const ENEMY_BADGE_MIN_TILE_SIZE := 34.0
 const HOVER_PREVIEW_DELAY := 0.05
 const SIMPLE_CARD_TILE_SIZE_THRESHOLD := 44.0
@@ -162,6 +164,8 @@ var _gold_bake_viewport: SubViewport
 var _deck_backdrop_draws: Array[Dictionary] = []
 var _deck_hover_targets: Array[Dictionary] = []
 var _player_sprite_draw: Dictionary = {}
+var _arrival_tween: Tween
+var _arrival_offset := Vector2.ZERO
 var _reflections: Node2D
 var _mirror_items := {}
 var _mercury_flash := 0.0
@@ -408,6 +412,8 @@ func configure(data: Dictionary, player: Vector2i, defeated: Array, center: Vect
 		_update_destruction_shake(INF)
 		_terrain_price_failure_remaining = 0.0
 	map_data = data
+	if player != player_position or map_changed:
+		_cancel_travel_arrival()
 	player_position = player
 	_update_gateway_scope(map_changed)
 	defeated_enemies = defeated.duplicate()
@@ -2402,6 +2408,31 @@ func _deck_visual_rect(rect: Rect2) -> Rect2:
 	return _centered_square(rect, maxf(tile_size * 0.72, ICON_MIN_DECK_SIZE))
 
 
+func _cancel_travel_arrival() -> void:
+	if _arrival_tween != null:
+		_arrival_tween.kill()
+		_arrival_tween = null
+		_arrival_offset = Vector2.ZERO
+
+
+func play_travel_arrival(origins: Array[Vector2i]) -> void:
+	_cancel_travel_arrival()
+	if origins.is_empty() or DisplayServer.accessibility_should_reduce_animation() == 1:
+		return
+	_arrival_tween = create_tween()
+	_set_arrival_offset(Vector2(origins[0] - player_position))
+	for i in origins.size():
+		var destination := origins[i + 1] if i + 1 < origins.size() else player_position
+		_arrival_tween.tween_method(_set_arrival_offset, Vector2(origins[i] - player_position),
+			Vector2(destination - player_position), TRAVEL_MOVE_SECONDS)
+		_arrival_tween.tween_interval(TRAVEL_HOLD_SECONDS)
+
+
+func _set_arrival_offset(offset: Vector2) -> void:
+	_arrival_offset = offset
+	_terrain_sprite_layer.queue_redraw()
+
+
 func _player_visual_rect(rect: Rect2) -> Rect2:
 	return _centered_square(rect, maxf(tile_size * 0.88, ICON_MIN_PLAYER_SIZE))
 
@@ -2635,6 +2666,7 @@ func _draw_terrain_sprites() -> void:
 		TileAppearance.draw_sealed_gate(_terrain_sprite_layer, item.rect, bool(item.visible))
 	if not _player_sprite_draw.is_empty():
 		var player_rect: Rect2 = _player_sprite_draw["rect"]
+		player_rect.position += _arrival_offset * tile_size
 		var alpha := _overflow_alpha(player_rect.size.x)
 		if alpha > 0.01:
 			var center := player_rect.get_center()

@@ -191,7 +191,7 @@ func _build_stage() -> void:
 	hand_left.z_index = 1
 	stage.add_child(hand_left)
 
-	var hand_right := _demo_card(CardCatalog.BASIC_CARDS[6].duplicate(true))
+	var hand_right := _demo_card(CardCatalog.BASIC_CARDS[1].duplicate(true))
 	hand_right.position = Vector2(366.0, 419.0)
 	hand_right.pivot_offset = Vector2(149.6 * 0.5, 210.1)
 	hand_right.rotation = deg_to_rad(HAND_ANGLE_STEP)
@@ -425,9 +425,9 @@ func _sample_pile_card(index: int, mode: String = "") -> Dictionary:
 		if index == 0:
 			target_effect = "defend"
 		elif index == 1:
-			target_name = CardCatalog.RULER_COMPASS_NAME
+			target_name = "베기"
 		else:
-			target_name = CardCatalog.TRAILBLAZING_SLASH_NAME
+			target_name = "회피"
 	if candidate.is_empty():
 		for cards in [CardCatalog.BASIC_CARDS, CardCatalog.SPECIAL_CARDS,
 				CardCatalog.RARE_CARDS, CardCatalog.LEGENDARY_CARDS]:

@@ -79,11 +79,11 @@ func _initialize() -> void:
 	s = _play(s, _card("shatter"))
 	assert(s["enemies"][0]["hp"] == 85 and s["enemies"][0]["vulnerable"] == 2)
 
-	# 5. 레오 + 선제 베기: cast 1 grants +2 temp str, cast 2 deals 8 (total 14, +4 temp str)
+	# 5. 레오 + 기초 연격 repeats the complete two-hit card effect.
 	s = _state([100])
 	s = _play(s, _card("leo"))
-	s = _play(s, _card("strike", "선제 베기"))
-	assert(s["enemies"][0]["hp"] == 86 and s["strength"] == 4 and s["pending_strength_loss"] == 4)
+	s = _play(s, _card("double_hit", "기초 연격"))
+	assert(s["enemies"][0]["hp"] == 84)
 
 	# 6. 레오 + 광채: cast 1 deals 4, cast 2 deals 8 (total 12, radiance_played_this_turn == 2)
 	s = _state([100])
