@@ -17,7 +17,7 @@ class Game extends "res://scripts/main.gd":
 		pass
 	func _focus_map_on_player() -> void:
 		pass
-	func _open_player_name_setup() -> void:
+	func _show_location_title() -> void:
 		pass
 	func _start_background_map_generation(_map_seed: int, _start_region: int) -> void:
 		pass
@@ -117,13 +117,14 @@ func _check_display_order(cards: Array) -> void:
 func _check_region_entry_and_save(game: Game) -> void:
 	var map: Dictionary = game.run_state.map
 	Rules.generate_region(map, 2, game.run_state.map_seed)
-	game.run_state.skip_safe_leave_warning = true
 	game.run_state.position = map.safe_portals[1]
-	game._use_current_map_tile()
+	game._use_current_map_tile(KEY_E)
+	game._tick_portal_hold(game._portal_hold_started_ms + 1000)
 	assert(Rules.region_index_at(game.run_state.position) == 2)
 	assert(game.run_state.gods_lament_charges == 0, "Entering a ready region grants no Lament")
 	game.run_state.position = map.safe_portals[2]
-	game._use_current_map_tile()
+	game._use_current_map_tile(KEY_E)
+	game._tick_portal_hold(game._portal_hold_started_ms + 1000)
 	while game.screen_name == "runLoading":
 		await process_frame
 	assert(Rules.region_index_at(game.run_state.position) == 3)

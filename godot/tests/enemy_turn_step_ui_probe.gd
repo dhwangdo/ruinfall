@@ -28,6 +28,16 @@ func _run() -> void:
 	game._show_battle()
 	for frame in 5:
 		await process_frame
+	var group: Control = game.battle_enemy_widgets[0].find_child("EnemyIntentDescription", true, false)
+	var buff: HBoxContainer = group.get_child(0)
+	var debuff: HBoxContainer = group.get_child(1)
+	assert(buff.get_global_rect().end.y <= debuff.get_global_rect().position.y)
+	var icons := preload("res://scripts/battle_indicator_badge.gd").ICONS
+	assert(buff.get_child(0).texture == icons.strength and debuff.get_child(0).texture == icons.vulnerable)
+	assert(buff.get_child(1).text == "힘" and buff.get_child(2).text == "+3")
+	assert(debuff.get_child(1).text == "취약" and debuff.get_child(2).text == "2" and debuff.get_child(3).text == "부여")
+	assert(buff.get_child(1).get_theme_color("font_color") != debuff.get_child(1).get_theme_color("font_color"))
+	assert(buff.get_child(1).get_theme_font_size("font_size") >= 20 and group.get_parent().scale.x == 1.0)
 	var resolved: Dictionary = game.battle_state.duplicate(true)
 	var trace := {}
 	Rules._resolve_enemies_turn(resolved, trace)
@@ -48,7 +58,7 @@ func _run() -> void:
 			await create_timer(0.12).timeout
 			var source: Control = game.battle_enemy_widgets[0]
 			var intent = source.find_child("EnemyIntentRow", true, false).get_child(0)
-			assert(intent.consumed_hits == 1 and intent.visible, "First sword disappears at impact, before the lunge finishes")
+			assert(intent.consumed_hits == 1 and intent.visible, "Hit count updates at impact, before the lunge finishes")
 			assert(game.battle_draw_presentation.active_flights.ghost.find_child("EnemyIntentRow", true, false).get_child(0).consumed_hits == 1)
 			await create_timer(0.4).timeout
 		elif index == 2:
@@ -62,10 +72,11 @@ func _run() -> void:
 					found = true
 			assert(found, "Vulnerable count must change as the animation starts")
 			var actor: Control = game.battle_enemy_widgets[0]
-			var description: Label = actor.get_meta("intent_description_label")
-			assert(not description.text.contains("취약") and description.text.contains("힘"), "Remove the performed effect immediately, keeping the pending buff")
+			assert(actor.get_meta("remaining_intent_description") == "힘 +3" and buff.visible and not debuff.visible,
+				"Only the pending buff should remain")
 			var ghost: Control = game.battle_draw_presentation.active_flights.ghost
-			assert(ghost.get_meta("intent_description_label").text == description.text)
+			assert(ghost.get_meta("remaining_intent_description") == "힘 +3")
+			assert(not ghost.get_meta("intent_effects").get_child(1).visible)
 			assert(presenter.player_popup_kind == "damage", "Enemy effects must not create text popups")
 			assert(presenter.enemy_popups.is_empty())
 			await create_timer(0.6).timeout
@@ -79,7 +90,7 @@ func _run() -> void:
 		var enemy: Control = game.battle_enemy_widgets[0]
 		var row := enemy.find_child("EnemyIntentRow", true, false)
 		assert(row.get_child(0).visible == (index == 0))
-		assert(row.get_child(0).consumed_hits == mini(index + 1, 2), "Each impact consumes exactly one sword")
+		assert(row.get_child(0).consumed_hits == mini(index + 1, 2), "Each impact consumes exactly one hit")
 		assert(row.get_node("EnemyIntentDescription").visible == (index < 3))
 	assert(game.battle_state.player_vulnerable == 0, "Presentation must not mutate authoritative state")
 	game.queue_free()

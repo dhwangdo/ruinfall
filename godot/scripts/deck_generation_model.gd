@@ -39,7 +39,7 @@ static func _prepare() -> void:
 		var pts := int(Editions.SCORES[id])
 		var add_gambit := 1 if id == "gambit" else 0
 		var add_fantastic := 1 if id == "fantastic" else 0
-		var add_bound := 1 if id in ["legendLeo", "legendHorologium"] else 0
+		var add_bound := 1 if id in Editions.LEGEND_SLOTS else 0
 		var next_reachable: Dictionary = {}
 		for score_key in reachable:
 			next_reachable[score_key] = reachable[score_key].duplicate()
@@ -79,7 +79,7 @@ static func final_capacity(v: Array, editions: Array) -> int:
 
 static func compatible(v: Array, editions: Array, permanent_count := 0) -> bool:
 	var capacity := final_capacity(v, editions)
-	var bound_count := int(editions.has("legendLeo")) + int(editions.has("legendHorologium"))
+	var bound_count := Editions.bound_count(editions)
 	return capacity > 0 and int(v[1]) + int(v[2]) + bound_count + 2 + permanent_count <= capacity \
 		and int(v[4]) <= (capacity - int(v[2]) - 2 - permanent_count if CardStickers.ENABLED else 0)
 

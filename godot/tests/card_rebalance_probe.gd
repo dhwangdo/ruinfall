@@ -244,7 +244,8 @@ func _initialize() -> void:
 	after = Rules.play_card(before, 9000)
 	assert(after.energy == 0 and after.player_block == 13 and after.hand.is_empty())
 
-	assert(Catalog.LEGENDARY_CARDS.size() == 2 and Catalog.LEGENDARY_CARDS[0].effect == "leo")
+	assert(Catalog.LEGENDARY_CARDS.size() == 9 and Catalog.LEGENDARY_CARDS[0].effect == "leo" \
+		and Catalog.LEGENDARY_CARDS[0].cost == 1)
 	for pool in [Catalog.SPECIAL_CARDS, Catalog.RARE_CARDS]:
 		for item in pool:
 			assert(item.effect not in ["star_ark", "mass_deal"])
@@ -254,13 +255,15 @@ func _initialize() -> void:
 			for action in group.enemy.actions:
 				assert(action.get("damage_type", "physical") != "magic")
 	assert(not after.has("player_magic_block"))
-	for key in ["{defense}방어", "{resist}마법 저항"]:
-		assert(not Text.to_bbcode(key).contains(Text.Colors.DEFAULT_COLOR))
+	assert(Text.to_bbcode("{defense}방어").contains("[color=#17639c]"))
+	assert(Text.to_bbcode("{resist}마법 저항").contains("[color=#7341a5]"))
+	assert(Text.to_bbcode("{star}★").contains("[color=#89601e]"))
+	assert(not Text.to_bbcode("{rule}룰").contains("[color"))
 	for role in ["공격", "방어", "스킬", "룰"]:
-		var tint := Text.Colors.color_for(role)
-		assert(tint != Text.Colors.DEFAULT_COLOR)
-		assert(Text.to_bbcode("{forge}재련: [%s 카드]" % role).contains(tint))
-		assert(Text.to_bbcode("{forge}재련 x99: [%s 카드]" % role).contains(tint))
+		for prefix in ["{forge}재련", "{forge}재련 x99"]:
+			var rendered := Text.to_bbcode("%s: [%s 카드]" % [prefix, role])
+			assert(rendered.contains("[color") == (role == "방어"))
+			assert(rendered.contains("[b]%s[/b]" % role))
 	assert(Text.for_card("카드를 2장 뽑습니다.").contains("[/b]\u2060장"))
 	print("PASS: rebalanced effects, Iron Song forge duration, explicit vs cleanup discards, enemy discard, Wish stream, unified defense, retired pools/enemies")
 	quit()

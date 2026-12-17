@@ -1,14 +1,10 @@
 extends RefCounted
 
-const RunSave = preload("res://scripts/run_save.gd")
-
 const ALL_DECK_ID := "debug-all-cards"
 const STICKER_DECK_ID := "debug-sticker-catalog"
-const DEBUG_HP := 999
 
 var active := false
 var previous_active_deck_id := ""
-var normal_max_hp := RunSave.PLAYER_MAX_HP
 
 
 static func is_temporary_deck(deck_id: String) -> bool:
@@ -20,9 +16,6 @@ func enter(state: Dictionary) -> Dictionary:
 		return state
 	var next := state.duplicate()
 	previous_active_deck_id = str(state.get("active_deck_id", ""))
-	normal_max_hp = maxi(1, int(state.get("max_hp", RunSave.PLAYER_MAX_HP)))
-	next["player_hp"] = DEBUG_HP
-	next["max_hp"] = DEBUG_HP
 	active = true
 	return next
 
@@ -44,25 +37,11 @@ func leave(state: Dictionary) -> Dictionary:
 	next["owned_decks"] = decks
 	next["active_deck_id"] = str(selected.get("id", ""))
 	next["deck"] = selected.get("cards", []).duplicate(true)
-	next["max_hp"] = normal_max_hp
-	next["player_hp"] = mini(int(state.get("player_hp", 0)), normal_max_hp)
 	active = false
 	previous_active_deck_id = ""
 	return next
 
 
-func snapshot_for_save(state: Dictionary) -> Dictionary:
-	if not active:
-		return state
-	# Browser max HP is derived from its transient debug flag. Native stores it,
-	# so serialize the normal cap to reproduce the debug-off reload/clamp.
-	var snapshot := state.duplicate()
-	snapshot["max_hp"] = normal_max_hp
-	snapshot["player_hp"] = mini(int(state.get("player_hp", 0)), normal_max_hp)
-	return snapshot
-
-
 func reset() -> void:
 	active = false
 	previous_active_deck_id = ""
-	normal_max_hp = RunSave.PLAYER_MAX_HP

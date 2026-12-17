@@ -42,12 +42,11 @@ func run() -> void:
 		"player_name": "probe", "deck": [], "inventory_cards": [], "inventory_consumables": [],
 		"floor_cards": [], "floor_consumable_drops": [], "floor_deck_drops": [], "owned_decks": []}
 	game.screen_name = "map"
-	game._open_player_name_setup()
-	for button in game.player_name_setup_overlay.find_children("*", "Button", true, false):
-		if button.text == "↻":
-			button.pressed.emit()
-	assert(audio.sounds == ["avatar_roll"])
-	game.player_name_setup_overlay.queue_free()
+	game._play_wall_impact(false)
+	assert(audio.sounds == ["wall_bump"])
+	audio.sounds.clear()
+	game._play_wall_impact(true)
+	assert(audio.sounds == ["wall_bump", "avatar_roll"])
 	await process_frame
 	audio.sounds.clear()
 	game.map_debug_controller.session.active = true

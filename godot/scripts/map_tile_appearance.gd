@@ -30,6 +30,7 @@ const LEAP_OF_FAITH_FACES: Array[Texture2D] = [
 const LEAP_OF_FAITH_PEDESTAL := Rect2i(0, 24, 32, 8)
 const GATE_TEXTURE = preload("res://assets/terrain/dcss/runed_clear_door.png")
 const ROOM_TEXTURES := {
+	"appearanceMirror": preload("res://assets/terrain/appearance_mirror.png"),
 	"stickerAltar": ALTAR_TEXTURE,
 	"cardTransmuter": TRANSMUTER_TEXTURE,
 	"portal": PORTAL_TEXTURE,
@@ -189,6 +190,9 @@ static func draw_room_art(canvas: CanvasItem, rect: Rect2, room_type: String, mo
 	var tex := room_art_texture(room_type, leap_of_faith_face)
 	if tex == null:
 		return
+	if room_type == "appearanceMirror":
+		canvas.draw_texture_rect(tex, rect, false, modulate)
+		return
 	# The eight Xom sprites share the same nontransparent bounds.
 	var src := room_art_used_rect(room_type)
 	var dest := room_art_draw_rect(rect, src)
@@ -199,6 +203,47 @@ static func draw_room_art(canvas: CanvasItem, rect: Rect2, room_type: String, mo
 
 
 static var _closed_portal_texture: ImageTexture
+static var _lit_portal_texture: ImageTexture
+static var _portal_glow: ImageTexture
+
+
+static func lit_portal_texture() -> ImageTexture:
+	if _lit_portal_texture != null:
+		return _lit_portal_texture
+	var art := PORTAL_TEXTURE.get_image()
+	art.convert(Image.FORMAT_RGBA8)
+	var padding := Vector2i(8, 8)
+	var size := art.get_size() + padding * 2
+	var glow := Image.create(size.x, size.y, false, Image.FORMAT_RGBA8)
+	glow.fill(Color(1, 1, 1, 0))
+	for y in art.get_height():
+		for x in art.get_width():
+			var pixel := art.get_pixel(x, y)
+			if pixel.a == 0.0:
+				continue
+			# Light the violet opening and gold steps separately, preserving the dark outline.
+			var light := pixel
+			if pixel.b > pixel.g:
+				light = Color("#c38aff").lerp(Color("#fff4ff"), pixel.b)
+			elif pixel.r > 0.0:
+				light = Color("#ab6122").lerp(Color("#fffde2"), minf(1.0, pixel.r * 1.12))
+			art.set_pixel(x, y, Color(light, pixel.a))
+			glow.set_pixelv(Vector2i(x, y) + padding, Color(1, 1, 1, pixel.a))
+	# Soften the sprite silhouette once, keeping the actual tile pixel-sharp.
+	glow.resize(8, 8, Image.INTERPOLATE_LANCZOS)
+	glow.resize(size.x * 2, size.y * 2, Image.INTERPOLATE_BILINEAR)
+	_portal_glow = ImageTexture.create_from_image(glow)
+	_lit_portal_texture = ImageTexture.create_from_image(art)
+	return _lit_portal_texture
+
+
+static func draw_portal_charge(canvas: CanvasItem, rect: Rect2, progress: float) -> void:
+	var texture := lit_portal_texture()
+	var dest := room_art_draw_rect(rect, room_art_used_rect("portal"))
+	var light := smoothstep(0.0, 1.0, progress)
+	var halo := dest.grow(dest.size.x * 0.25)
+	canvas.draw_texture_rect(_portal_glow, halo, false, Color("#c18aff", 0.62 * light))
+	canvas.draw_texture_rect(texture, dest, false, Color(Color.WHITE, light))
 
 
 static func region_exit_portal_texture(opened: bool) -> Texture2D:

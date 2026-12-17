@@ -41,6 +41,13 @@ func _run() -> void:
 	assert(shields.get_child_count() == 2)
 	assert(shields.get_child(0).shield_color == Color("#246da5"))
 	assert(shields.get_child(1).shield_color == Color("#7851a6"))
+	var hp_rect := game.active_battle_player_hp.get_global_rect()
+	assert(game.active_battle_player_hp_text.get_global_rect().is_equal_approx(hp_rect))
+	var block_rect: Rect2 = shields.get_child(0).get_global_rect()
+	var magic_rect: Rect2 = shields.get_child(1).get_global_rect()
+	assert(hp_rect.end.x < block_rect.position.x and block_rect.end.x < magic_rect.position.x)
+	assert(is_equal_approx(hp_rect.get_center().y, block_rect.get_center().y))
+	assert(block_rect.size.y >= 30 and magic_rect.size.y >= 30)
 	var portrait := game.find_child("PlayerPortrait", true, false) as Control
 	assert(portrait.get_meta(Bindings.KIND_META) == "effects")
 	var motion := InputEventMouseMotion.new()

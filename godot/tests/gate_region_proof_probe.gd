@@ -3,11 +3,12 @@ const Rules = preload("res://scripts/map_rules.gd")
 const Gate = preload("res://scripts/map_gate_rules.gd")
 const RunSave = preload("res://scripts/run_save.gd")
 const Terrain = preload("res://scripts/special_terrain_controller.gd")
-const Grouping = preload("res://scripts/card_grouping.gd")
 class Host extends Node:
 	var run_state := {}
 class View extends "res://scripts/map_view.gd":
 	func _ready() -> void:
+		_terrain_sprite_layer = Node2D.new()
+		add_child(_terrain_sprite_layer)
 		mouse_exited.connect(_clear_deck_hover)
 		set_process(false)
 	func _draw() -> void:
@@ -59,12 +60,12 @@ func _check_kill_proof_thresholds() -> void:
 	var expected := {"굶주린 들개": 3, "칼잡이": 3, "도깨비불": 3, "하수구 쥐": 3,
 		"쥐": 6, "꼭두각시 거병": 2, "인형술사": 2,
 		"화약 운반병": 3, "수색견": 3, "대형 망치병": 3, "봉인 파수꾼": 3, "발효 슬라임": 3, "압수관": 3,
-		"가시 딱정벌레": 2}
+		"가시 딱정벌레": 2, "산성 딱정벌레": 2}
 	var discovered := {}
 	var region_encounters := [
 		{5: 2, 20: 2, 66: 3, 68: 3, 69: 3, 72: 3},
 		{36: 3, 42: 3, 54: 3, 61: 3},
-		{13: 1},
+		{13: 2},
 	]
 	for region in range(1, 4):
 		var candidates := Gate.kill_options_for_encounters(region_encounters[region - 1])
@@ -76,6 +77,10 @@ func _check_kill_proof_thresholds() -> void:
 			assert(option.threshold == expected[option.enemy_name])
 			discovered[option.enemy_name] = option.threshold
 	assert(discovered == expected)
+	var new_targets := {}
+	for option in Gate.kill_options_for_encounters({93: 1, 112: 3, 123: 3}):
+		new_targets[option.enemy_name] = option.threshold
+	assert(new_targets == {"녹슨 갑옷": 2, "썩은 송장": 3, "해골 궁수": 3, "채찍 간수": 3, "부식성 슬라임": 3})
 	assert(Gate.kill_options_for_encounters({5: 1}).is_empty())
 	assert(Gate.kill_options_for_encounters({11: 2})[0].enemy_name == "미라 전사")
 
@@ -109,11 +114,17 @@ func _check_leap_components() -> void:
 		map.walkable[tile] = true
 		map.seen[tile] = true
 	map.seen.erase(Vector2i(101, y))
-	map.room_types[origin] = "leapOfFaith"
+	var altar := origin + Vector2i.UP
+	map.walkable[altar] = true
+	map.room_types[altar] = "leapOfFaith"
 	map.enemy_positions = [Vector2i(97, y), Vector2i(103, y), Vector2i(115, y)]
 	map.gates[gate] = {"opened": false}
-	map.room_types[Vector2i(94, y)] = "cardTransmuter"
-	map.room_types[Vector2i(108, y)] = "wayfinder"
+	# Keep the corridor connected with each blocking facility beside it.
+	for x in [94, 108]:
+		var facility := Vector2i(x, y - 1)
+		map.walkable[facility] = true
+		map.room_types[facility] = "cardTransmuter"
+		map.service_slot_tiles[Vector2i(x, y)] = {"terrain_pos": facility}
 	map.room_types[Vector2i(109, y)] = "choiceRoomEntrance"
 	map.gold_piles = {Vector2i(95, y): 100, Vector2i(110, y): 15, Vector2i(111, y): 10}
 	for x in [91, 92, 105, 116, 117, 118]:
@@ -151,9 +162,10 @@ func _check_leap_components() -> void:
 	root.add_child(game)
 	game.screen_name = "map"
 	game.run_state = state.duplicate(true)
-	game.map_leap_altar_appearances[origin] = {"face": 3, "on_screen": true}
-	game._use_current_map_tile()
-	assert(game.run_state.position.x > 118 and game.run_state.map.room_types[origin] == "empty")
+	game.map_leap_altar_appearances[altar] = {"face": 3, "on_screen": true}
+	game._try_move(altar, true, KEY_UP)
+	game._tick_portal_hold(game._portal_hold_started_ms + 1000)
+	assert(game.run_state.position.x > 118 and game.run_state.map.room_types[altar] == "empty")
 	assert(game.run_state.leap_of_faith_uses_by_region[region] == 1)
 	game.queue_free()
 
@@ -188,10 +200,11 @@ func run() -> void:
 		assert(destination.x >= 0 and destination != origin)
 		assert(host.run_state.leap_of_faith_uses_by_region[region] == 1)
 		assert(Gate.evaluate_option(host.run_state, option, region).ok)
-		assert(Gate.apply_option(host.run_state, option, -1, region))
+		assert(Gate.apply_option(host.run_state, option, region))
 	assert(not Gate.evaluate_option(host.run_state, option, 3).ok)
 	var failed_origin := Vector2i(100, 3 * Rules.REGION_STRIDE + 20)
 	host.run_state.map.walkable[failed_origin] = true
+	host.run_state.position = failed_origin
 	host.run_state.map.room_types[failed_origin] = "leapOfFaith"
 	assert(controller.use_leap_of_faith(host, failed_origin).x < 0)
 	assert(not Gate.evaluate_option(host.run_state, option, 3).ok, "Failed jumps must not count")
@@ -244,7 +257,7 @@ func run() -> void:
 	assert(game.active_gate_hover_tooltip == null)
 	game.run_state.position = position + Vector2i.LEFT
 	game._on_map_tile_pressed(position)
-	assert(is_instance_valid(game.active_gate_hover_tooltip) and game.active_gate_modal == null)
+	assert(is_instance_valid(game.active_gate_hover_tooltip))
 	assert(not gate.opened and game.run_state.player_hp == 70, "Clicking the gate itself only shows the same small panel")
 	game._hide_gate_hover_tooltip()
 
@@ -292,29 +305,11 @@ func run() -> void:
 		game._process_map_travel(1.0)
 	assert(game.run_state.position == position + Vector2i.LEFT and not game.map_travel_active)
 	assert(gate.opened and game.run_state.player_hp == 55 and game.active_gate_hover_tooltip == null)
-	game._complete_gate_open(position, toll, -1)
+	game._resolve_gate_option(position, toll)
 	assert(game.run_state.player_hp == 55, "An already-open gate must not charge again")
 	view._update_deck_hover(pointer)
 	assert(game.active_gate_hover_tooltip == null, "Opened gates must have no tooltip")
 
-	var card_gate_pos := position + Vector2i.RIGHT * 2
-	var card_toll := {"category": "cost", "kind": "inv_rare_card"}
-	var card_gate := {"region": 2, "opened": false, "options": [card_toll]}
-	game.run_state.map.gates[card_gate_pos] = card_gate
-	game.run_state.inventory_cards = [{"id": 77, "name": "제출 카드", "rarity": "rare", "cost": 0}]
-	game._on_map_tile_pressed(card_gate_pos)
-	assert(is_instance_valid(game.active_gate_hover_tooltip) and game.active_gate_modal == null)
-	game.active_gate_hover_tooltip.find_children("*", "Button", true, false)[0].pressed.emit()
-	assert(game.map_travel_active and game.active_gate_modal == null and not card_gate.opened)
-	for _frame in range(8):
-		game._process_map_travel(1.0)
-	assert(game.run_state.position == card_gate_pos + Vector2i.LEFT and not card_gate.opened)
-	assert(game.active_gate_modal.name == "GateCardPickerModal" and game.run_state.inventory_cards.size() == 1)
-	game.active_gate_modal.find_children("*", "Button", true, false)[0].pressed.emit()
-	assert(game.active_gate_modal == null and is_instance_valid(game.active_gate_hover_tooltip))
-	game.active_gate_hover_tooltip.find_children("*", "Button", true, false)[0].pressed.emit()
-	game._complete_gate_open(card_gate_pos, card_toll, 77)
-	assert(card_gate.opened and game.run_state.inventory_cards.is_empty())
 	await process_frame
 	var kill_gate_pos: Vector2i = game.run_state.position + Vector2i.UP
 	var kill_options := Gate.kill_options_for_encounters({40: 3})
@@ -389,10 +384,6 @@ func run() -> void:
 	for _frame in range(8):
 		game._process_map_travel(1.0)
 	assert(not game.map_travel_active and travel_gate.opened and game.run_state.position == corridor_end)
-	var groups := Grouping.group_cards([{"name": "A", "rarity": "basic", "cost": 1},
-		{"name": "A", "rarity": "basic", "cost": 1, "stickers": ["bookmark"]},
-		{"name": "B", "rarity": "rare", "cost": 2}])
-	assert(groups.size() == 2 and groups[0].card.name == "B" and groups[1].card.name == "A" and groups[1].count == 2)
 	game.queue_free()
 	host.free()
 	await process_frame

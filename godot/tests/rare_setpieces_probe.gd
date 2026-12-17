@@ -36,7 +36,7 @@ func _run() -> void:
 	assert(rooms.values().count("timeRoomGate") == 1)
 	var entry: Vector2i = rooms.find_key("choiceRoomEntrance")
 	var gate: Vector2i = rooms.find_key("timeRoomGate")
-	assert(Rules.is_walkable(map, entry) and Rules.is_walkable(map, gate))
+	assert(Rules.is_walkable(map, entry) and not Rules.is_walkable(map, gate))
 	var choice_spawns: Array = map.floor_card_spawns.filter(func(spawn): return spawn.choice_group == GROUP)
 	assert(choice_spawns.size() == 25)
 	var footprint := Rect2i(choice_spawns[0].pos, Vector2i.ONE)
@@ -74,12 +74,13 @@ func _run() -> void:
 	assert(map.portal_positions.size() == 3 and map.portal_positions.has(exit_room.get_center()))
 	var start := Vector2i(Rules.START.x, Rules.REGION_STRIDE)
 	rooms[start] = "wayfinder"
-	game.run_state.position = start
+	game.run_state.position = start + Vector2i.DOWN
 	var map_view := MapView.new()
 	game.add_child(map_view)
 	game.active_map_view = map_view
-	map_view.configure(map, start, [], Vector2(start) + Vector2(0.5, 0.5), 85.0)
-	game._use_current_map_tile()
+	map_view.configure(map, game.run_state.position, [], Vector2(start) + Vector2(0.5, 0.5), 85.0)
+	game._on_map_tile_pressed(start)
+	assert(game.run_state.position == start + Vector2i.DOWN and Rules.is_walkable(map, start))
 	assert(map_view._wayfinder_burst.origin == start)
 	for portal in map.portal_positions:
 		assert(map_view._wayfinder_burst.shots.any(func(shot): return shot.target == portal))
@@ -97,13 +98,14 @@ func _run() -> void:
 		assert(game.screen_name == "map" and map_view.misfire_popup_remaining == map_view.MISFIRE_POPUP_DURATION)
 		map_view.misfire_popup_remaining = 0.0
 	rooms[entry] = "demolitionSite"
+	map.region_exit_progress[1] = 1
 	game.run_state.floor_deck_drops = [{"x": entry.x - 1, "y": entry.y + 1,
 		"deck": {"id": "probe", "cards": [{"id": 71, "name": "검증", "rarity": "basic", "cost": 1}]}}]
 	game._use_current_map_tile()
 	assert(game.run_state.floor_deck_drops.size() == 1 and rooms[entry] == "demolitionSite")
 	assert(map_view.misfire_popup_remaining == map_view.MISFIRE_POPUP_DURATION)
 	map_view.misfire_popup_remaining = 0.0
-	map.region_exit_progress[1] = Rules.REGION_EXIT_WINS_PER_OPEN
+	Rules.initialize_region_exit_progress(map, 1)
 	game._use_current_map_tile()
 	assert(game.run_state.gold == 0 and game.run_state.floor_deck_drops.is_empty() and rooms[entry] == "empty")
 	assert(map_view.misfire_popup_remaining == 0.0 and map_view._terrain_price_failure_remaining == 0.0)
@@ -143,20 +145,28 @@ func _run() -> void:
 	assert(game.run_state.inventory_cards.size() == 1 and game.run_state.inventory_cards[0].id == first.card.id)
 	assert(game.run_state.floor_cards.size() == other_cards and map.consumed_choice_altars[GROUP])
 
-	game.run_state.position = gate
-	game._use_current_map_tile()
+	var front := gate
+	for direction in Rules.MOVE_EIGHT_DIRECTIONS:
+		if Rules.is_walkable(map, gate + direction):
+			front = gate + direction
+			break
+	assert(front != gate)
+	game.run_state.position = front
+	game._try_move(gate)
 	assert(game.screen_name == "map" and game.run_state.in_time_room and game.run_state.gold == 0)
 	assert(map_view.misfire_popup_remaining == 0.0)
 	assert(game.run_state.floor_deck_drops.size() == 1)
 	assert(game.run_state.floor_deck_drops[0].deck.editions.has("giftFromFuture"))
 	var future_drop: Dictionary = game.run_state.floor_deck_drops[0]
-	var return_portal: Vector2i = game.run_state.position
+	var arrival: Vector2i = game.run_state.position
+	assert(arrival == Rules.time_room_tile_at(1) and not Rules.is_walkable(game.run_state.map, Rules.time_room_tile_at(0)))
 	game.run_state.position = Vector2i(future_drop.x, future_drop.y)
 	Storage.quick_pick_up_floor_items(game)
 	assert(game.run_state.owned_decks.size() == 1 and game.run_state.floor_deck_drops.is_empty())
-	game.run_state.position = return_portal
-	game._use_current_map_tile()
-	assert(game.run_state.position == gate and not game.run_state.in_time_room)
+	game.run_state.position = arrival
+	game._use_current_map_tile(KEY_E)
+	game._tick_portal_hold(game._portal_hold_started_ms + 1000)
+	assert(game.run_state.position == front and not game.run_state.in_time_room)
 	assert(game.run_state.floor_cards.size() == other_cards and not game._materialize_pending_floor_cards())
 	var enemy: Vector2i = map.enemy_positions[0]
 	var original_encounter: int = map.enemy_encounters[enemy]
@@ -166,24 +176,25 @@ func _run() -> void:
 	Save.normalize_loaded_run(game.run_state, func(): return "테스트")
 	assert(not game.run_state.has("time_paradox_upgraded_enemies"))
 	assert(game.run_state.map.enemy_encounters[enemy] == original_encounter)
-	game._use_current_map_tile()
+	game._try_move(gate)
 	assert(game.run_state.in_time_room and game.run_state.gold == 0 and game.run_state.floor_deck_drops.is_empty())
-	game._use_current_map_tile()
+	game._use_current_map_tile(KEY_E)
+	game._tick_portal_hold(game._portal_hold_started_ms + 1000)
 	_check_portal_opening(game)
-	game.run_state.position = map.portal_positions[0]
-	game._use_current_map_tile()
+	game.run_state.position = map.portal_positions[0] + Vector2i.UP
+	game._use_current_map_tile(KEY_E)
+	game._tick_portal_hold(game._portal_hold_started_ms + 1000)
 	assert(game.run_state.position == map.safe_area_entries[1])
 	assert(game.map_visual_motion.camera_position() == Vector2(game.run_state.position) + Vector2(0.5, 0.5))
-	game.run_state.position += Vector2i.RIGHT
 	game.run_state.player_hp = 1
-	game._use_current_map_tile()
+	game._try_move(game.run_state.position + Vector2i(1, -1))
 	assert(game.run_state.player_hp == game.run_state.max_hp)
-	game.run_state.position = map.safe_portals[1]
-	game._use_current_map_tile()
-	assert(game.screen_name == "portalWarning" and is_instance_valid(game.active_portal_warning_modal))
+	game.run_state.position = map.safe_portals[1] + Vector2i.LEFT
+	game._on_map_tile_pressed(map.safe_portals[1])
+	assert(game.screen_name == "map" and game.run_state.position == map.safe_portals[1] + Vector2i.LEFT)
 	game.queue_free()
 	await process_frame
-	print("PASS rare setpieces: choice altars, three portals without loot, time-room entry and safe-area warning")
+	print("PASS rare setpieces: choice altars, three portals without loot, time-room entry and portal holds")
 	quit()
 
 
@@ -202,9 +213,9 @@ func _check_portal_opening(game: Game) -> void:
 	assert(game.run_state.floor_cards == floor_cards and game.run_state.next_card_id == next_id)
 	game.screen_name = "map"
 	for portal in game.run_state.map.portal_positions:
-		game.run_state.position = portal
+		game.run_state.position = portal + Vector2i.UP
 		game._on_map_tile_pressed(portal)
-		assert(game.run_state.position == portal, "All three portals stay closed before three wins")
+		assert(game.run_state.position == portal + Vector2i.UP, "All three portals stay closed before three wins")
 	var enemy: Vector2i = game.run_state.map.enemy_positions[1]
 	game.screen_name = "battle"
 	game.run_state.position = enemy
@@ -215,6 +226,9 @@ func _check_portal_opening(game: Game) -> void:
 	var entry: Vector2i = game.run_state.map.safe_area_entries[1]
 	for portal in game.run_state.map.portal_positions:
 		game.screen_name = "map"
-		game.run_state.position = portal
+		game.run_state.position = portal + Vector2i.UP
 		game._on_map_tile_pressed(portal)
+		assert(game.run_state.position == portal + Vector2i.UP)
+		game._use_current_map_tile(KEY_E)
+		game._tick_portal_hold(game._portal_hold_started_ms + 1000)
 		assert(game.run_state.position == entry)

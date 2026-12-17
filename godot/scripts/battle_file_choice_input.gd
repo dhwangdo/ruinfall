@@ -2,8 +2,7 @@ extends RefCounted
 
 
 static func handle_input(event: InputEvent, game: Control) -> bool:
-	if not (event is InputEventMouseMotion or event is InputEventMouseButton) \
-			or not game.battle_card_ledger_open.is_empty():
+	if not (event is InputEventMouseMotion or event is InputEventMouseButton):
 		return false
 	var operation := str(game.battle_state.get("pending_pile_operation", ""))
 	var drawing := int(game.battle_state.get("pending_draws", 0)) > 0 \

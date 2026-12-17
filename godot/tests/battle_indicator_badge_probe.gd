@@ -5,7 +5,6 @@ const TooltipBindings = preload("res://scripts/tooltip_bindings.gd")
 const CardCatalog = preload("res://scripts/card_catalog.gd")
 const CardKeywords = preload("res://scripts/card_keywords.gd")
 const RoleMark = preload("res://scripts/card_role_mark.gd")
-const DeckArt = preload("res://scripts/deck_icon_art.gd")
 const Editions = preload("res://scripts/deck_editions.gd")
 
 
@@ -23,7 +22,7 @@ func _initialize() -> void:
 	]
 	for indicator in examples:
 		var badge := Badge.create(indicator)
-		var expected_children := (2 if indicator.has("number") and indicator["number"] != "" else 1) + (1 if indicator.get("category", "") == "debuff" else 0)
+		var expected_children := 2 if indicator.has("number") and indicator["number"] != "" else 1
 		if badge is PanelContainer or badge.get_child_count() != expected_children:
 			push_error("Indicator still contains a box or text: %s" % indicator)
 			quit(1)
@@ -38,7 +37,7 @@ func _initialize() -> void:
 			quit(1)
 			return
 		if str(indicator.get("category", "")) == "edition":
-			assert(icon.texture == DeckArt.RARE and icon.material is ShaderMaterial)
+			assert(icon.texture == Badge.ICONS.edition_sharpLight)
 			assert(icon.size == Vector2(36, 36) and icon.position == Vector2.ZERO)
 		if str(indicator.get("category", "")) == "debuff" \
 				and badge.get_meta(TooltipBindings.KIND_META, "") != "debuff":
@@ -54,12 +53,30 @@ func _initialize() -> void:
 	for enemy in [false, true]:
 		for text in ["취약 2", "약화 1", "부식 1", "마비 1", "혼란 1"]:
 			var badge := Badge.create(Badge.status(text, "디버프", enemy))
-			var aura: TextureRect = badge.get_node("DebuffAura")
-			assert(aura.texture.fill == GradientTexture2D.FILL_RADIAL and aura.z_index < 0)
-			assert(aura.size == Vector2(44, 44) and aura.mouse_filter == Control.MOUSE_FILTER_IGNORE)
+			assert(not badge.has_node("DebuffAura"))
+			var image: Image = badge.get_child(0).texture.get_image()
+			assert(image.get_pixel(5, 3).is_equal_approx(Color("#ff516b")), text)
+			assert(not image.get_pixel(1, 8).is_equal_approx(Color("#ff516b")), text)
 			badge.free()
-	var rule_image: Image = Badge.ICONS.rule.get_image()
-	assert(rule_image.get_pixel(18, 7).is_equal_approx(Color("#7736a4")), "Rule icon import still contains the old scroll")
+	assert(Badge.status("신규 효과 2", "").id == "placeholder_buff")
+	for category in ["buff", "debuff"]:
+		var placeholder: String = "placeholder_" + category
+		var badge := Badge.create({"id": "missing_icon", "category": category, "title": "신규 효과", "number": "2"})
+		assert(badge.get_child(0).texture == Badge.ICONS[placeholder])
+		assert(badge.get_meta(TooltipBindings.PAYLOAD_META).icon_id == placeholder)
+		assert(badge.get_child(-1).text == "2")
+		badge.free()
+	assert(Badge.ICONS.rule.get_image().get_pixel(18, 7).is_equal_approx(Color("#ce9aff")))
+	for prefix in Badge.ENEMY_TRAITS:
+		var indicator := Badge.status(prefix + " 2", "", true)
+		assert(indicator.id == Badge.ENEMY_TRAITS[prefix] and Badge.ICONS.has(indicator.id))
+	for text in ["힘 2", "강인함 3", "다음 카드 ×2", "다음 공격 ×2", "다음 공격 피해 ×2"]:
+		var id: String = Badge.status(text, "").id
+		assert(id != "placeholder_buff" and Badge.ICONS.has(id))
+	for edition in Editions.PERSISTENT_BATTLE_IDS:
+		var badge := Badge.create({"category": "edition", "edition_id": edition, "tooltip_kind": "edition"})
+		assert(badge.get_child(0).texture == Badge.ICONS["edition_" + edition])
+		badge.free()
 	var radiance := CardCatalog.create_radiance_card(1)
 	for edition in ["quickHammer", "gambit", "sunkenLegend", "fantastic", "freeEdit", "royal"]:
 		assert(not Editions.PERSISTENT_BATTLE_IDS.has(edition))

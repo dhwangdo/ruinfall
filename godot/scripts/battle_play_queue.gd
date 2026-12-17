@@ -51,7 +51,7 @@ static func ready(state: Dictionary) -> bool:
 
 
 func submit(game, card_id: int, target: int, origin: Dictionary) -> void:
-	var card: Dictionary = game._battle_hand_card(card_id)
+	var card: Dictionary = game.BattleRules.play_source_card(game._battle_state_for_card_play(), card_id)
 	if contains(card_id) or card.is_empty():
 		return
 	if not game._can_begin_card_play(card) or (card.get("effect") == "death_sentence" \
@@ -69,7 +69,12 @@ func submit(game, card_id: int, target: int, origin: Dictionary) -> void:
 		view.name = "BattlePlayQueueView"
 		game.add_child(view)
 		view.resized.connect(_arrange_view)
-	view.add_card(game, game._battle_hand_card(card_id), origin, widget)
+	var fallback := widget
+	if not is_instance_valid(widget):
+		var file: int = game.BattleRules.playable_file_index(game.battle_state, card_id)
+		if file >= 0 and file < game.battle_pile_widgets.size():
+			fallback = game.battle_pile_widgets[file].drag_preview_widget
+	view.add_card(game, card, origin, fallback)
 	if is_instance_valid(widget):
 		widget.modulate.a = 0.0
 		widget.set_meta("card_use_queued", true)
@@ -94,8 +99,7 @@ func tick(game) -> void:
 			game.active_battle_end_button.disabled = not game._battle_drop_available()
 		return
 	if busy or entries.is_empty() or game.battle_turn_resolving or game.battle_draw_presentation.active \
-			or not ready(game.battle_state) or game.get_viewport().gui_is_dragging() \
-			or not game.battle_card_ledger_open.is_empty():
+			or not ready(game.battle_state) or game.get_viewport().gui_is_dragging():
 		return
 	if waiting_for_advance and is_instance_valid(view) and view.is_advancing(int(entries.front()["card_id"])):
 		return
@@ -106,7 +110,7 @@ func tick(game) -> void:
 func _run_next(game) -> void:
 	var entry: Dictionary = entries.pop_front()
 	var card_id := int(entry["card_id"])
-	var card: Dictionary = game._battle_hand_card(card_id)
+	var card: Dictionary = game.BattleRules.play_source_card(game.battle_state, card_id)
 	var valid: bool = game._can_begin_card_play(card)
 	if valid and game.CardUse.requires_target(card):
 		var enemies: Array = game.battle_state.get("enemies", [])

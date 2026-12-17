@@ -1,9 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36">
-<g stroke="#171b24" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round">
-<path fill="#916039" d="m3 30 8-8 5 5-8 8z"/>
-<path fill="#d6e1ec" d="m10 22 9-10 1 6 5-2-9 12z"/>
-<path fill="#edf5ff" transform="translate(-4 0) rotate(55 23 13)" d="m21 10 7-8h4v5l-7 8-1-6-4 4z"/>
-<path fill="#d7a13a" d="m7 19 3-3 12 12-3 3z"/>
-</g>
-<path d="m14 22 4-4" stroke="#fff" stroke-width="1" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+<path fill="#100f1a" stroke="#100f1a" stroke-linejoin="round" stroke-width="3" d="M30 2L29 10L24 15L23 9L16 9L22 3Z M4 12L8 17L13 12H18L16 17L21 16L14 23L20 28L15 29L11 25L6 30L2 26L7 21L3 17Z"/>
+<path fill="#ff795d" fill-rule="evenodd" d="M30 2L29 10L24 15L23 9L16 9L22 3Z M4 12L8 17L13 12H18L16 17L21 16L14 23L20 28L15 29L11 25L6 30L2 26L7 21L3 17Z"/>
+<path d="M0 1H10L5 9Z" fill="#ff516b" stroke="#100f1a" stroke-width="4" stroke-linejoin="round"/><path d="M0 1H10L5 9Z" fill="#ff516b"/>
 </svg>

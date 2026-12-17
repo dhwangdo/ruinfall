@@ -92,7 +92,9 @@ func run() -> void:
 	# Exercise every current encounter, including rests, multi-hit, summon and boss patterns.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 42
-	for encounter_index in range(1, 88):
+	var encounters := range(1, 88) + Catalog.REGION_ONE_PAIR_IDS + Catalog.REGION_TWO_PAIR_IDS + Catalog.REGION_TWO_SINGLES
+	encounters += Catalog.REGION_THREE_SINGLES + Catalog.REGION_THREE_PAIR_IDS
+	for encounter_index in encounters:
 		var current := Rules.start_battle([], 10000, Catalog.create_encounter(encounter_index, rng), 10000)
 		for turn in 4:
 			var trace := {}
@@ -121,5 +123,5 @@ func run() -> void:
 	strike.queue_free()
 	source.queue_free()
 	await process_frame
-	print("PASS: attack/effect phases, duration, ordering, stun, no phantom attacks, multi-hit, lethal, suicide, summons, 87 encounters, motion cleanup")
+	print("PASS: attack/effect phases, duration, ordering, stun, no phantom attacks, multi-hit, lethal, suicide, summons, legacy and regional encounters, motion cleanup")
 	quit()

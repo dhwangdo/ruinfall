@@ -39,6 +39,28 @@ The current river rat and will-o'-the-wisp tiles are documented separately below
 | orc_knight.png | releases/Nov-2015/mon/orc_knight.png |
 | deep_elf_knight.png | releases/Nov-2015/mon/deep_elf_knight.png |
 | simulacrum_bee.png | releases/Nov-2015/mon/undead/simulacra/simulacrum_bee.png |
+| necrophage.png | releases/Nov-2015/mon/undead/necrophage.png |
+| skeleton_humanoid_small.png | releases/Nov-2015/mon/undead/skeletons/skeleton_humanoid_small.png |
+| bow.png | releases/Nov-2015/player/hand1/bow.png |
+| vault_warden.png | releases/Nov-2015/mon/vault_warden.png |
+| ironbrand_convoker.png | releases/Nov-2015/mon/ironbrand_convoker.png |
+| whip.png | releases/Nov-2015/player/hand1/whip.png |
+| acid_blob.png | releases/Ancient/Oct-5-2010/dc-mon/acid_blob.png |
+| war_dog.png | releases/Ancient/Oct-5-2010/dc-mon/animals/war_dog.png |
+| boring_beetle.png | releases/Nov-2015/UNUSED/monsters/boring_beetle.png |
+| big_kobold.png | releases/Nov-2015/mon/big_kobold.png |
+| stone_giant.png | releases/Nov-2015/mon/stone_giant.png |
+| deep_elf_high_priest.png | releases/Nov-2015/mon/deep_elf_high_priest.png |
+| rakshasa.png | releases/Nov-2015/mon/demons/rakshasa.png |
+| jackal.png | releases/Nov-2015/mon/animals/jackal.png |
+| emperor_scorpion.png | releases/Nov-2015/mon/animals/emperor_scorpion.png |
+| anubis_guard.png | releases/Nov-2015/mon/anubis_guard.png |
+| mana_viper.png | releases/Nov-2015/mon/animals/mana_viper.png |
+| air_elemental.png | releases/Nov-2015/mon/nonliving/air_elemental.png |
+| moth_of_wrath.png | releases/Nov-2015/mon/animals/moth_of_wrath.png |
+| misc_bottle.png | releases/Ancient/Oct-5-2010/item/misc/misc_bottle.png |
+
+The game layers the bow over the small skeleton and the whip over the ironbrand convoker at runtime.
 
 Artwork by the Dungeon Crawl Stone Soup / RLTiles contributors.
 

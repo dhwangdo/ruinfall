@@ -8,6 +8,36 @@ const TileAppearance = preload("res://scripts/map_tile_appearance.gd")
 const RegionExit = preload("res://scripts/region_exit_rules.gd")
 
 
+func _check_access(map: Dictionary, region: int) -> void:
+	var blocked: Dictionary = map.gates.duplicate()
+	for enemy in map.enemy_positions:
+		blocked[enemy] = true
+	var sides := [Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT]
+	for tile: Vector2i in map.room_types:
+		if MapRules.region_index_at(tile) != region or not MapRules.is_bump_tile(map, tile):
+			continue
+		var adjacent: Array[Vector2i] = []
+		for i in 4:
+			var a: Vector2i = tile + sides[i]
+			var b: Vector2i = tile + sides[(i + 1) % 4]
+			if not MapRules.is_walkable(map, a) or blocked.has(a):
+				continue
+			adjacent.append(a)
+			if MapRules.is_walkable(map, b) and not blocked.has(b):
+				assert(MapRules.is_walkable(map, a + b - tile), "Diagonal pinch at %s, seed %d" % [tile, map.seed])
+		assert(not adjacent.is_empty(), "No cardinal approach at %s, seed %d" % [tile, map.seed])
+		var reached := {adjacent[0]: true}
+		var queue: Array[Vector2i] = [adjacent[0]]
+		while not queue.is_empty() and not adjacent.all(func(p): return reached.has(p)):
+			var current: Vector2i = queue.pop_back()
+			for step: Vector2i in sides:
+				var next := current + step
+				if not reached.has(next) and not blocked.has(next) and MapRules.is_walkable(map, next):
+					reached[next] = true
+					queue.append(next)
+		assert(adjacent.all(func(p): return reached.has(p)), "Split at %s, seed %d" % [tile, map.seed])
+
+
 func _initialize() -> void:
 	assert(TileAppearance.room_art_texture("demolitionSite").resource_path.ends_with("/makhleb_flame1.png"))
 	# Seed 918 also exercises the fallback for a lake that cannot fit.
@@ -37,15 +67,16 @@ func _initialize() -> void:
 				counts[rt] = int(counts[rt]) + 1
 				if rt == "demolitionSite":
 					demolition_sites += 1
-				assert(walkable.has(pos), "Terrain anchor must be walkable")
+				assert(walkable.has(pos) and not MapRules.is_walkable(map_data, pos))
 				var defs := NonmodalRules.slot_defs_for(rt)
 				for sd in defs:
 					var sp: Vector2i = pos + (sd["offset"] as Vector2i)
-					assert(walkable.has(sp), "Slot tile %s for %s must be walkable" % [str(sp), rt])
+					assert(MapRules.is_walkable(map_data, sp), "Slot tile %s for %s must be walkable" % [str(sp), rt])
 					assert(slots.has(sp), "Slot tile %s must be registered in service_slot_tiles" % str(sp))
 					assert((slots[sp] as Dictionary).get("terrain_pos") == pos, "Slot back-reference mismatch")
 					assert(NonmodalRules.terrain_for_tile(map_data, sp) == pos, "terrain_for_tile mismatch")
 			assert(demolition_sites == 6, "Expected six demolition sites in region %d, got %d" % [region, demolition_sites])
+			_check_access(map_data, region)
 
 			var has_lake: bool = map_data.floor_card_spawns.any(func(spawn):
 				return spawn.region == region and spawn.get("altar_tier") == "lake")
@@ -140,7 +171,9 @@ func _initialize() -> void:
 		demo.floor_cards = []
 		demo.floor_deck_drops = [{"x": input_slot.x, "y": input_slot.y, "deck": test_deck}]
 		demo.map["region_exit_progress"] = {1: 0, 2: RegionExit.WINS_PER_OPEN}
-		for wins in range(RegionExit.WINS_PER_OPEN):
+		MapRules.initialize_region_exit_progress(demo.map, 1)
+		assert(NonmodalRules.evaluate_terrain(demo, d_pos).ready)
+		for wins in range(1, RegionExit.WINS_PER_OPEN):
 			demo.map.region_exit_progress[1] = wins
 			var closed := NonmodalRules.evaluate_terrain(demo, d_pos)
 			assert(not closed.ready and closed.slot_preview_cards.is_empty())
@@ -185,6 +218,11 @@ func _initialize() -> void:
 		assert(Vector2i(demo.floor_cards[0].x, demo.floor_cards[0].y) == first_output and demo.floor_cards[0].card.id == 12)
 		assert(Vector2i(demo.floor_cards[1].x, demo.floor_cards[1].y) == second_output and demo.floor_cards[1].card.id == 13)
 		assert(demo.map.room_types[d_pos] == "empty")
+		demo.floor_cards.clear()
+		for slot in d_slots:
+			assert(demo.map.spent_demolition_floor.has(slot))
+			assert(not demo.map.service_slot_tiles.has(slot))
+			assert(NonmodalRules.terrain_for_tile(demo.map, slot).x < 0)
 
 	print("PASS: nonmodal footprints=%s, transmuter and demolition sites without sticker terrain" % str(counts))
 	quit(0)

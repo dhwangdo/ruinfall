@@ -10,6 +10,7 @@
 2. `docs/GAME_DESIGN.md`
 3. `docs/CODE_GUIDE.md`
 4. `godot/README.md` (실행·내보내기 작업일 때)
+5. `work/LOCAL.md`가 있으면 해당 작업에 필요한 로컬 자료를 확인한다. 비공개 자료는 Git이나 배포물에 포함하지 않는다.
 
 ## 작업 원칙
 

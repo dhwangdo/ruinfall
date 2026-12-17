@@ -63,16 +63,21 @@ static func find_enemy_avoiding_route(
 	if start == target:
 		var start_only: Array[Vector2i] = [start]
 		return start_only
-	if not seen.has(target) or not MapRules.is_walkable(map_data, target):
+	var approach := MapRules.is_bump_tile(map_data, target)
+	if not seen.has(target) or (not approach and not MapRules.is_walkable(map_data, target)):
 		return []
 
 	var map_walkable: Dictionary = map_data.get("walkable", {})
 	var room_types: Dictionary = map_data.get("room_types", {})
 	var walkable: Dictionary = {}
 	for seen_position in seen.keys():
-		if map_walkable.has(seen_position) and room_types.get(seen_position) != "mercury":
+		if map_walkable.has(seen_position) and room_types.get(seen_position) != "mercury" \
+				and not MapRules.is_bump_tile(map_data, seen_position):
 			walkable[seen_position] = true
 	walkable[start] = true
+	if approach:
+		# Include the final direction in turn scoring but never execute that step.
+		walkable[target] = true
 
 	var defeated_set := {}
 	for dp in defeated_enemies:
@@ -109,7 +114,10 @@ static func find_enemy_avoiding_route(
 		if current_best.is_empty() or int(current_best["order"]) != int(current["order"]):
 			continue
 		if current_position == target:
-			return _rebuild_route(best, target)
+			var route := _rebuild_route(best, target)
+			if approach:
+				route.pop_back()
+			return route
 		var cur_exposure: int = int(current["exposure"])
 		var cur_steps: int = int(current["steps"])
 		var cur_turns: int = int(current["turns"])
@@ -343,7 +351,7 @@ static func find_safe_path(map_data: Dictionary, start: Vector2i, defeated_enemi
 		for direction in DIRECTIONS:
 			var neighbor: Vector2i = position + direction
 			if parents.has(neighbor) or not seen.has(neighbor) or not map_walkable.has(neighbor) \
-					or avoided.has(neighbor) or room_types.get(neighbor) == "mercury":
+					or avoided.has(neighbor) or room_types.get(neighbor) == "mercury" or MapRules.is_bump_tile(map_data, neighbor):
 				continue
 			parents[neighbor] = position
 			distances[neighbor] = distance + 1
@@ -483,7 +491,7 @@ static func _has_blocked_frontier(map_data: Dictionary, start: Vector2i, safe_re
 			return true
 		for direction in DIRECTIONS:
 			var next: Vector2i = position + direction
-			if visited.has(next) or not seen.has(next) or not map_walkable.has(next):
+			if visited.has(next) or not seen.has(next) or not MapRules.is_walkable(map_data, next):
 				continue
 			visited[next] = true
 			queue.append(next)

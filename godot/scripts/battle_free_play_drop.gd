@@ -28,13 +28,15 @@ func finish() -> void:
 
 static func can_drop(point: Vector2, hand: Control, files: Array[Control], payload: Dictionary,
 		validator: Callable, blocked_controls: Array[Control] = []) -> bool:
-	if str(payload.get("kind", "")) != "battle-card" or str(payload.get("source", "")) != "hand" \
+	if str(payload.get("kind", "")) != "battle-card" or str(payload.get("source", "")) not in ["hand", "file"] \
 		or not in_play_band(hand, point) \
 		or not bool(validator.call(payload, "center", -1)):
 		return false
 	# A valid solitaire destination wins over outside-hand play only when armed.
 	for index in range(files.size()):
 		var file := files[index]
+		if payload.get("source") == "file" and is_instance_valid(file) and contains_point(file, point):
+			return false
 		if is_instance_valid(file) and contains_point(file, point) \
 			and bool(validator.call(payload, "file", index)):
 			if file.has_method("is_guarded_file_drop_armed") \

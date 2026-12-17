@@ -26,7 +26,8 @@ class Game extends "res://scripts/main.gd":
 	func _show_map() -> void:
 		pass
 
-	func _show_defeat() -> void:
+	func _show_defeat(reason: String) -> void:
+		assert(reason == "수은의 호수에서 쓰러졌습니다.")
 		screen_name = "defeat"
 
 
@@ -78,9 +79,10 @@ func _run() -> void:
 	assert(map.room_types[heal] == "empty" and map.consumed_choice_altars["fork-r3"])
 	game.run_state = state
 	map = state.map
-	state.position = heal
-	game._use_current_map_tile()
-	assert(state.player_hp == 70 and map.room_types[heal] == "empty")
+	state.position = heal + (reward - heal).sign()
+	game._try_move(heal)
+	assert(state.position != heal)
+	assert(state.player_hp == 45 and map.room_types[heal] == "empty")
 	assert(not state.floor_cards.any(func(drop): return drop.get("choice_group") == "fork-r3"))
 	assert(map.consumed_choice_altars["fork-r3"])
 	var entry := Vector2i.ZERO
@@ -101,14 +103,15 @@ func _run() -> void:
 	assert(not Travel._is_known_safe_tile(map, entry + step, {}))
 	for i in [1, 2, 3, 4, 5]:
 		game._try_move(entry + step * i)
-	assert(state.position == center and state.player_hp == 66)
+	assert(state.position == center and state.player_hp == 41)
+	assert(state.steps_taken == 5)
 	assert(audio.hits == 4)
 	assert(view._mercury_flash > 0.0)
 	Storage.collect_floor_cards(game)
 	assert(state.inventory_cards[0].rarity == "permanent" and state.inventory_cards[0].tier == 3)
 	for i in [4, 3, 2, 1, 0]:
 		game._try_move(entry + step * i)
-	assert(state.position == entry and state.player_hp == 62)
+	assert(state.position == entry and state.player_hp == 37)
 	for island in islands:
 		var path: Array[Vector2i] = [entry]
 		if Vector2(island - center).dot(Vector2(step)) > 0:
@@ -125,7 +128,7 @@ func _run() -> void:
 		path.reverse()
 		for pos in path.slice(1):
 			game._try_move(pos)
-	assert(state.player_hp == 46 and state.inventory_cards.size() == 3)
+	assert(state.player_hp == 21 and state.inventory_cards.size() == 3)
 	state.player_hp = 1
 	game._try_move(entry + step)
 	assert(game.screen_name == "defeat")

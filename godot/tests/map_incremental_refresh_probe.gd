@@ -51,8 +51,8 @@ func _run() -> void:
 	await process_frame
 	assert_map_actions(game)
 	var view_id := game.active_map_view.get_instance_id()
+	assert(not game.has_node("MapDeckSelectorHost"))
 	assert(not is_instance_valid(game.active_map_wait_button))
-	var selector_id := game.active_map_deck_selector.get_instance_id()
 	game.run_state.player_hp = 42
 	game._try_move(start + Vector2i.RIGHT)
 	assert(game.run_state.position == start + Vector2i.RIGHT and game.run_state.gold == 0)
@@ -88,7 +88,6 @@ func _run() -> void:
 		await process_frame
 		assert(game.active_map_view.get_instance_id() == view_id)
 		assert(not is_instance_valid(game.active_map_wait_button))
-		assert(game.active_map_deck_selector.get_instance_id() == selector_id)
 	assert(game.full_builds == 1, "Walking, O start/stop, click travel and waiting must not rebuild the screen")
 	var unexpected_enemy: Vector2i = game.run_state.position + Vector2i.RIGHT * 2
 	game._on_map_tile_pressed(unexpected_enemy)

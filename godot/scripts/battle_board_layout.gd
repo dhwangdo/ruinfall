@@ -37,7 +37,13 @@ func arrange() -> void:
 	_place(files, Rect2(files_left, 0, file_width, first_row))
 	_place(center, Rect2(screen_center - resource_width * 0.5, first_row - 10, resource_width, 112))
 	# Reserve a separate right rail even when actors and files differ vertically.
-	_place(enemies, Rect2(enemy_left, size.y * 0.36, enemy_width, size.y * 0.49))
+	if is_instance_valid(enemies) and enemies.get_child_count() > 2:
+		# Taller formations can use the space between give-up and the resource row.
+		var top := 60.0
+		var bottom := minf(size.y - 156.0, size.y * 0.85)
+		_place(enemies, Rect2(enemy_left, top, enemy_width, maxf(1.0, bottom - top)))
+	else:
+		_place(enemies, Rect2(enemy_left, size.y * 0.36, enemy_width, size.y * 0.49))
 	var hand_width := minf(1100.0, maxf(0.0, minf(play_center, size.x - play_center) * 2.0 - 24.0))
 	_place(hand, Rect2(play_center - hand_width * 0.5, size.y - hand_height + HAND_DOWN_OFFSET, hand_width, hand_height))
 

@@ -106,11 +106,11 @@ func run() -> void:
 	assert(orb.text_color() == orb.SHORTAGE_COLOR, "unaffordable use must flash energy digits red")
 	assert(game.battle_state["energy"] == 0 and not game._battle_hand_card(300).is_empty())
 	orb._process(0.10)
-	assert(orb.text_color() == Color.WHITE)
+	assert(orb.text_color() == orb.ENERGY_COLOR)
 	orb._process(0.10)
 	assert(orb.text_color() == orb.SHORTAGE_COLOR)
 	orb._process(0.72)
-	assert(orb.text_color() == Color.WHITE, "energy digits must return to white")
+	assert(orb.text_color() == orb.ENERGY_COLOR, "energy digits must return to blue")
 	await create_timer(0.3).timeout
 	game.battle_state["energy"] = 3
 	orb.configure(3, 3)

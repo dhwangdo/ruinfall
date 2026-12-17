@@ -20,17 +20,44 @@ func run() -> void:
 		audio.play_card(card)
 	assert(audio._sounds.size() == 4)
 	assert(await _has_audio(capture), "No output from card playback")
+	await create_timer(0.65).timeout
+	capture.clear_buffer()
+	audio.start_portal_charge()
+	var charge := audio._portal_charge_id
+	assert(charge >= 0 and absf(audio._sounds.portal_charge.get_length() - 1.0) < 0.01)
+	assert(await _has_audio(capture), "No output from portal charge")
+	audio.stop_portal_charge()
+	await create_timer(0.15).timeout
+	assert(audio._portal_charge_id == -1 and not audio._effects.is_stream_playing(charge))
+	capture.clear_buffer()
+	for i in range(1, 5):
+		audio.play_footstep()
+		assert(audio._sounds.has("footstep_%d" % i), "Consecutive steps should all play")
+	assert(audio._footstep_index == 0)
+	assert(await _has_audio(capture), "No output from footsteps")
+	await create_timer(0.7).timeout
+	capture.clear_buffer()
+	audio.effect("region_gong")
+	assert(absf(audio._sounds.region_gong.get_length() - 6.8) < 0.05)
+	assert(await _has_audio(capture), "No output from the region gong")
+	await create_timer(3.0).timeout
+	capture.clear_buffer()
+	assert(await _has_audio(capture), "The gong should still be ringing")
 	for sound in ["portal", "heal", "wayfinder", "leap", "transmute", "lightning", "pickup", "place", "forge",
 			"drop", "remove", "insert", "discard", "misfire", "enemy_hit", "enemy_attack", "enemy_death", "victory",
-			"turn_player", "turn_enemy", "title_enter", "encounter", "player_hit", "player_block", "denied", "avatar_roll"]:
+			"turn_player", "turn_enemy", "title_enter", "encounter", "player_hit", "player_block", "denied", "avatar_roll", "wall_bump"]:
 		audio.effect(sound)
 	for sound in audio._sounds.values():
 		assert(sound is AudioStreamOggVorbis and not sound.loop and sound.get_length() > 0.0)
-	assert(audio._sounds.size() == 30)
+	assert(audio._sounds.size() == 37)
+	_check_crossfade(audio)
+	await process_frame
 	assert(host.get_children(true).size() == 2)
 	assert(GameAudio.MUSIC.size() == 11)
 	for key in GameAudio.MUSIC:
 		audio.music(key)
+		if audio._crossfade:
+			audio._crossfade.custom_step(2.1)
 		assert(audio._music_player.playing and audio._music_player.stream.loop)
 		assert(audio._music_player.stream.get_length() > 19)
 		audio.set_music_volume(0)
@@ -58,8 +85,10 @@ func run() -> void:
 	for region in [1, 2]:
 		audio.map_music({"map": map, "position": Vector2i(5, GameAudio.MapRules.REGION_STRIDE * region)})
 		assert(audio._track == "region_%d" % region and audio._music_player.playing)
-		assert(audio._music_player.stream is AudioStreamMP3 and audio._music_player.stream.loop)
-		var expected_seconds := 373.43 if region == 1 else 314.46
+		var stream := audio._music_player.stream
+		assert(stream.loop)
+		assert(stream is AudioStreamOggVorbis if region == 1 else stream is AudioStreamMP3)
+		var expected_seconds := 104.72 if region == 1 else 314.46
 		assert(absf(audio._music_player.stream.get_length() - expected_seconds) < 1.0)
 	var previous := ""
 	var lengths := {"battle_night_cave": 110.21, "battle_decisions": 88.56}
@@ -68,18 +97,50 @@ func run() -> void:
 		assert(audio._track in lengths and audio._track != previous)
 		assert(absf(audio._music_player.stream.get_length() - lengths[audio._track]) < 0.5)
 		previous = audio._track
-		audio.music("region_2")
+		audio.music("region_1")
+		assert(audio._track == "region_1" and audio._music_player.playing)
 	audio.music()
-	assert(not audio._music_player.playing)
+	assert(audio._layers.is_empty() and audio._crossfade == null)
 	audio.set_volume(0)
 	assert(is_zero_approx(audio._effects_player.volume_linear))
 	audio.set_volume(80)
 	assert(is_equal_approx(audio._effects_player.volume_linear, 1.0))
 	await create_timer(1.7).timeout
 	AudioServer.remove_bus_effect(0, AudioServer.get_bus_effect_count(0) - 1)
+	audio._effects_player.stop()
+	audio._effects = null
 	host.free()
-	print("PASS: 11 looping tracks, battle alternation, sanctuary transitions, 30 effects, audio output and independent volume")
+	await create_timer(0.2).timeout
+	print("PASS: 11 looping tracks, battle alternation, sanctuary transitions, 37 effects, region gong, portal charge cancellation and independent volume")
 	quit()
+
+
+func _check_crossfade(audio: GameAudio) -> void:
+	audio.music("title")
+	var title := audio._music_player
+	var initial := title.volume_linear
+	audio.music("region_1")
+	var region := audio._music_player
+	assert(title.playing and region.playing and is_zero_approx(region.volume_linear))
+	assert(is_equal_approx(title.volume_linear, initial))
+	audio._crossfade.custom_step(0.75)
+	assert(is_equal_approx(title.volume_linear / initial, sqrt(0.5)))
+	assert(is_equal_approx(region.volume_linear, sqrt(0.5)))
+	audio.set_music_volume(0)
+	assert(is_zero_approx(title.volume_linear) and is_zero_approx(region.volume_linear))
+	audio.set_music_volume(70)
+	audio.music("title")
+	assert(audio._music_player == title and is_equal_approx(title.volume_linear / initial, sqrt(0.5)))
+	audio.music("battle_decisions")
+	assert(is_equal_approx(region.volume_linear, sqrt(0.5)))
+	audio._crossfade.custom_step(0.51)
+	assert(not region.playing and not title.playing and audio._layers.size() == 1)
+	var battle := audio._music_player
+	audio.music("region_1")
+	audio._crossfade.custom_step(1.0)
+	assert(battle.playing and is_equal_approx(audio._music_player.volume_linear, sqrt(0.5)))
+	audio._crossfade.custom_step(1.01)
+	assert(not battle.playing and is_equal_approx(audio._music_player.volume_linear, 1.0))
 
 
 func _has_audio(capture: AudioEffectCapture) -> bool:

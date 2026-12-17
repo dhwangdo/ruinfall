@@ -166,6 +166,44 @@ func run() -> void:
 	assert(game.battle_state["energy"] == (6 if discard_queued else 5))
 	assert(game.battle_play_queue.view.cards.is_empty(), "processed cards left in stack")
 	print("PASS: five real press-drag-release inputs accepted before first flight finishes; all resolve once")
+	if not (untargeted or keyboard or discard_first):
+		await check_eridanus(game)
 	game.queue_free()
 	await process_frame
 	quit()
+
+
+func check_eridanus(game: Game) -> void:
+	var catalog = preload("res://scripts/card_catalog.gd")
+	var rules = preload("res://scripts/battle_rules.gd")
+	var legend: Dictionary = catalog.LEGENDARY_CARDS.filter(func(c): return c.effect == "eridanus")[0]
+	game.battle_state.active_rule_cards = [legend]
+	game.battle_state.energy = 5
+	for i in 2:
+		var card: Dictionary = PlainCards.CARDS[1 - i].duplicate(true)
+		card.merge({"id": 601 + i, "revealed": i == 1}, true)
+		game.battle_state.piles[0].append(card)
+	game._show_battle()
+	for i in 2:
+		await process_frame
+		await process_frame
+		var preview: Control = game.battle_pile_widgets[0].drag_preview_widget
+		var start := preview.get_global_rect().get_center()
+		var target := EnemyTargetArea.global_rect(game.battle_enemy_widgets[0]).get_center() if i == 0 else Vector2(640, 460)
+		move_pointer(start)
+		button(start, true)
+		await process_frame
+		move_pointer(start - Vector2(0, 24), Vector2(0, -24), true)
+		await process_frame
+		move_pointer(target, target - start, true)
+		await process_frame
+		assert(root.gui_is_dragging() and root.gui_get_drag_data().source == "file")
+		button(target, false)
+		for frame in 300:
+			await process_frame
+			if not game.battle_play_queue.busy and game.battle_play_queue.entries.is_empty():
+				break
+		assert(rules.eridanus_remaining(game.battle_state) == 2 - i)
+	assert(game.battle_state.piles[0].is_empty() and game.battle_state.energy == 3)
+	assert(game.battle_state.enemies[0].hp == 964 and game.battle_state.player_block == 5)
+	print("PASS: Eridanus pointer plays from file to enemy and center")

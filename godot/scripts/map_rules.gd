@@ -6,15 +6,20 @@ const CardStickers = preload("res://scripts/stickers.gd")
 const WIDTH := 212
 const REGION_COUNT := 8
 const REGION_HEIGHT := 54
-const ROCK_BARRIER_HEIGHT := 5
+const ROCK_BARRIER_HEIGHT := 15
 const REGION_STRIDE := REGION_HEIGHT + ROCK_BARRIER_HEIGHT
 const HEIGHT := REGION_COUNT * REGION_HEIGHT + (REGION_COUNT - 1) * ROCK_BARRIER_HEIGHT
 const START := Vector2i(106, 23)
+const REGION_ONE_START := Vector2i(START.x, REGION_STRIDE)
+const APPEARANCE_MIRROR := REGION_ONE_START + Vector2i.RIGHT
+const HOLD_TERRAINS := ["portal", "safePortal", "timeReturnPortal", "leapOfFaith"]
+const BUMP_TERRAINS := HOLD_TERRAINS + ["appearanceMirror", "heal", "wayfinder",
+	"cardTransmuter", "demolitionSite", "timeRoomGate"]
 const REGION_EXIT_ROOM_SIDE := 5
 const REGION_EXIT_WINS_PER_OPEN := 3
 const TIME_ROOM_ORIGIN := Vector2i(0, 0)
 const TIME_ROOM_LENGTH := 8
-const MAP_VERSION := 36
+const MAP_VERSION := 38
 const MIN_REGION_GATE_COUNT := 4
 const MAX_REGION_GATE_COUNT := 6
 const ENEMY_MIN_MANHATTAN_DIST := 4
@@ -67,6 +72,7 @@ static func create_map(seed_value: int = 0) -> Dictionary:
 
 static func create_empty_map(seed_value: int) -> Dictionary:
 	return {
+		"legacy_floor_terrain": {},
 		"version": MAP_VERSION,
 		"seed": seed_value,
 		"walkable": {},
@@ -219,7 +225,7 @@ static func generate_region(map_data: Dictionary, region_index: int, map_seed: i
 	if budget != null:
 		budget.begin_stage("features")
 	var post_features := (await _place_post_enemy_features(
-		map_data, layout["main"], start_y, enemy_cells, location_counts, map_seed, content_region, budget))
+		map_data, layout["main"], start_y, enemy_cells, location_counts, map_seed, content_region, budget, exits))
 	if budget != null and budget.cancelled:
 		return
 	var ordinary_locations: Dictionary = post_features["locations"]
@@ -350,6 +356,14 @@ static func generate_region(map_data: Dictionary, region_index: int, map_seed: i
 	if has_fork and has_lake and transmuter.x >= 0:
 		map_data.room_types.erase(transmuter)
 		map_data.service_slot_tiles.erase(transmuter + Vector2i.DOWN)
+	if region_index == 1:
+		# Finish the landing after enemy and loot placement to preserve the seeded layout.
+		for row in 2:
+			for dx in range(-1, 2):
+				var floor_tile := REGION_ONE_START + Vector2i(dx, row)
+				map_data.chasms.erase(floor_tile)
+				map_data.walkable[floor_tile] = true
+		map_data.room_types[APPEARANCE_MIRROR] = "appearanceMirror"
 	await _open_diagonal_chasm_corners(map_data, start_y, reserved_cells, budget)
 	if budget != null and budget.cancelled:
 		return
@@ -383,7 +397,7 @@ static func _add_gateway_chamber(map_data: Dictionary, region: int, center: Vect
 	var entry := center + Vector2i.LEFT * radius
 	map_data["safe_area_entries"][region] = entry
 	room_types[entry] = "safeEntry"
-	room_types[entry + Vector2i.RIGHT] = "heal"
+	room_types[entry + Vector2i(1, -1)] = "heal"
 	if region < REGION_COUNT - 1:
 		var portal := center + Vector2i.RIGHT * radius
 		room_types[portal] = "safePortal"
@@ -436,7 +450,7 @@ static func has_live_region_enemy(map_data: Dictionary, region: int, defeated: A
 
 static func initialize_region_exit_progress(map_data: Dictionary, region: int) -> void:
 	var progress: Dictionary = map_data.get("region_exit_progress", {})
-	progress[region] = 0 if has_live_region_enemy(map_data, region, []) else REGION_EXIT_WINS_PER_OPEN
+	progress[region] = REGION_EXIT_WINS_PER_OPEN
 	map_data["region_exit_progress"] = progress
 
 
@@ -474,8 +488,7 @@ static func _add_choice_altar(tiles: Array[Vector2i], region: int, group_id: Str
 static func seeded_region_encounter(position: Vector2i, map_seed: int) -> int:
 	var browser_position := Vector2i(position.x - START.x, position.y)
 	var encounter_roll := MapGenerationRules.seeded_roll(browser_position, map_seed, 4001)
-	# Temporarily use the region one roster in every main region.
-	var content_region := mini(region_index_at(position) - 1, 0)
+	var content_region := region_index_at(position) - 1
 	return EnemyCatalog.pick_region_encounter_from_roll(content_region, encounter_roll)
 
 
@@ -1458,6 +1471,29 @@ static func _pick_component_split_chokepoint_grid(
 	return best_cut if best_cut.x >= 0 else fallback_loop_cut
 
 
+# A connected arc of floor around the anchor replaces every route through it
+# with cardinal steps. Reject a new corner pinch even if a longer detour exists.
+static func can_block_floor(floor_cells: Dictionary, pos: Vector2i) -> bool:
+	const SIDES := [Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT]
+	var open_sides := 0
+	var links := 0
+	for i in 4:
+		var a: Vector2i = SIDES[i]
+		var b: Vector2i = SIDES[(i + 1) % 4]
+		var first := floor_cells.has(pos + a)
+		var second := floor_cells.has(pos + b)
+		var diagonal := floor_cells.has(pos + a + b)
+		if first:
+			open_sides += 1
+		if first and second:
+			if not diagonal:
+				return false
+			links += 1
+		elif diagonal and not first and not second:
+			return false
+	return open_sides > 0 and links >= open_sides - 1
+
+
 static func _place_post_enemy_features(
 	map_data: Dictionary,
 	main_floor: PackedByteArray,
@@ -1465,7 +1501,7 @@ static func _place_post_enemy_features(
 	enemy_cells: Array[Vector2i],
 	location_counts: Dictionary,
 	map_seed: int,
-	content_region: int, budget: RefCounted = null) -> Dictionary:
+	content_region: int, budget: RefCounted = null, exits: Array = []) -> Dictionary:
 	var walkable: Dictionary = map_data["walkable"]
 	var safe_start := Vector2i(START.x, start_y)
 	var enemy_set: Dictionary = {}
@@ -1590,31 +1626,32 @@ static func _place_post_enemy_features(
 		used_tiles[ep] = true
 
 	var locations: Dictionary = {} # Vector2i -> kind
+	var free_floor := region_cells.duplicate()
+	if safe_start == REGION_ONE_START:
+		used_tiles[APPEARANCE_MIRROR] = true
+		free_floor.erase(APPEARANCE_MIRROR)
+	for room in exits:
+		used_tiles[region_exit_room_entrance(room) + Vector2i(0, start_y - 1)] = true
+	for enemy in enemy_cells:
+		free_floor.erase(enemy)
 
-	# 2. Place special terrains: 1 guaranteed wayfinder inside start_comp, plus remaining wayfinders and 5 distinct services across the region.
+	# Prefer a wayfinder in the starting component, then distribute the remaining facilities.
 	var service_comps: Dictionary = {}
 	var service_positions: Array[Vector2i] = []
 	var total_wayfinders := int(location_counts.get("wayfinder", 0))
 	var start_wayfinders := mini(1, total_wayfinders)
 	if start_wayfinders > 0 and start_comp >= 0 and start_comp < comp_count:
-		var wf_tile := (await _pick_post_enemy_tile(comp_tiles[start_comp], comp_centroids[start_comp], start_y, used_tiles, locations, enemy_cells, 2, 3, budget))
+		var wf_tile := (await _pick_post_enemy_tile(comp_tiles[start_comp], comp_centroids[start_comp], start_y, used_tiles, locations, enemy_cells, 2, 3, budget, free_floor))
 		if budget != null and budget.cancelled:
 			return {}
-		if wf_tile.x < 0:
-			wf_tile = (await _pick_post_enemy_tile(comp_tiles[start_comp], comp_centroids[start_comp], start_y, used_tiles, locations, enemy_cells, 1, 1, budget))
-			if budget != null and budget.cancelled:
-				return {}
-		if wf_tile.x < 0:
-			for raw_t in comp_tiles[start_comp]:
-				var t: Vector2i = raw_t
-				if not used_tiles.has(t):
-					wf_tile = t
-					break
 		if wf_tile.x >= 0:
+			free_floor.erase(wf_tile)
 			used_tiles[wf_tile] = true
 			service_comps[start_comp] = true
 			service_positions.append(wf_tile)
 			locations[wf_tile] = "wayfinder"
+		else:
+			start_wayfinders = 0
 
 	var service_slot_tiles: Dictionary = {}
 	var service_list: Array[String] = []
@@ -1663,14 +1700,13 @@ static func _place_post_enemy_features(
 				var c: int = int(cand["c"])
 				var tile := Vector2i(-1, -1)
 				if needs_footprint:
-					tile = (await _pick_service_footprint_anchor(comp_tiles[c], comp_centroids[c], start_y, used_tiles, locations, enemy_cells, slot_defs, budget))
+					tile = (await _pick_service_footprint_anchor(comp_tiles[c], comp_centroids[c], start_y, used_tiles, locations, enemy_cells, slot_defs, free_floor, budget))
 				else:
-					tile = (await _pick_post_enemy_tile(comp_tiles[c], comp_centroids[c], start_y, used_tiles, locations, enemy_cells, 2, 3, budget))
-					if tile.x < 0 and (budget == null or not budget.cancelled):
-						tile = (await _pick_post_enemy_tile(comp_tiles[c], comp_centroids[c], start_y, used_tiles, locations, enemy_cells, 1, 2, budget))
+					tile = (await _pick_post_enemy_tile(comp_tiles[c], comp_centroids[c], start_y, used_tiles, locations, enemy_cells, 2, 3, budget, free_floor))
 				if budget != null and budget.cancelled:
 					return {}
 				if tile.x >= 0:
+					free_floor.erase(tile)
 					used_tiles[tile] = true
 					for sd in slot_defs:
 						var slot_pos: Vector2i = tile + (sd["offset"] as Vector2i)
@@ -1991,6 +2027,7 @@ static func _pick_service_footprint_anchor(
 	locations: Dictionary,
 	enemy_cells: Array[Vector2i],
 	slot_defs: Array[Dictionary],
+	free_floor: Dictionary,
 	budget: RefCounted = null) -> Vector2i:
 	var free_set: Dictionary = {}
 	for raw_t in tiles:
@@ -2038,7 +2075,7 @@ static func _pick_service_footprint_anchor(
 						open_neighbors += 1
 			var cd := Vector2(float(anchor.x) - centroid.x, float(anchor.y - start_y) - centroid.y).length()
 			var score := float(open_neighbors) * 2.0 + minf(float(min_ld), 5.0) * 1.4 - cd * 0.85
-			if score > best_score:
+			if score > best_score and _can_place_facility(anchor, free_floor, locations, enemy_cells):
 				best_score = score
 				best = anchor
 		if best.x >= 0:
@@ -2117,6 +2154,20 @@ static func _pick_choice_altar_trio(
 	return []
 
 
+static func _can_place_facility(tile: Vector2i, free_floor: Dictionary, locations: Dictionary,
+		enemies: Array[Vector2i]) -> bool:
+	# Preserve the mirror landing and the approach to earlier facilities, even at a dead end.
+	if (tile - APPEARANCE_MIRROR).length_squared() <= 2:
+		return false
+	for step in MapGenerationRules.CARDINAL_DIRECTIONS:
+		if locations.has(tile + step):
+			return false
+	for enemy in enemies:
+		if (enemy - tile).length_squared() <= 2:
+			return false
+	return can_block_floor(free_floor, tile)
+
+
 static func _pick_post_enemy_tile(
 	tiles: Array,
 	centroid: Vector2,
@@ -2125,7 +2176,7 @@ static func _pick_post_enemy_tile(
 	locations: Dictionary,
 	enemy_cells: Array[Vector2i],
 	min_enemy_d: int,
-	min_loc_d: int, budget: RefCounted = null) -> Vector2i:
+	min_loc_d: int, budget: RefCounted = null, free_floor: Dictionary = {}) -> Vector2i:
 	for relaxed in [false, true]:
 		if budget != null and budget.should_yield():
 			await budget.next_frame()
@@ -2154,6 +2205,8 @@ static func _pick_post_enemy_tile(
 			var cd := Vector2(float(t.x) - centroid.x, float(t.y - start_y) - centroid.y).length()
 			var score := minf(float(ed), 5.0) * 2.5 - cd * 0.9
 			if score > best_score:
+				if not free_floor.is_empty() and not _can_place_facility(t, free_floor, locations, enemy_cells):
+					continue
 				best_score = score
 				best = t
 		if best.x >= 0:
@@ -2974,6 +3027,7 @@ static func time_room_tile_index(position: Vector2i) -> int:
 
 static func create_time_room_map(seed_value: int) -> Dictionary:
 	var time_map := {
+		"legacy_floor_terrain": {},
 		"version": MAP_VERSION,
 		"seed": seed_value,
 		"is_time_room_map": true,
@@ -3015,20 +3069,19 @@ static func ensure_time_room(map_data: Dictionary, entry_region: int) -> Vector2
 		room_types[tile] = "empty"
 		seen[tile] = true
 		visible_now[tile] = true
-	var portal_tile := time_room_tile_at(clampi(entry_region, 0, TIME_ROOM_LENGTH - 1))
-	room_types[portal_tile] = "timeReturnPortal"
+	room_types[time_room_tile_at(0)] = "timeReturnPortal"
 	map_data["is_time_room_map"] = true
 	map_data["walkable"] = walkable
 	map_data["room_types"] = room_types
 	map_data["seen"] = seen
 	map_data["visible_now"] = visible_now
-	return portal_tile
+	return time_room_tile_at(clampi(entry_region, 1, TIME_ROOM_LENGTH - 1))
 
 
 static func _is_sight_transparent(map_data: Dictionary, cell: Vector2i) -> bool:
 	if is_time_room_map(map_data):
 		return true
-	return is_in_map_bounds(cell) and (is_walkable(map_data, cell) or is_chasm(map_data, cell))
+	return is_in_map_bounds(cell) and (map_data.walkable.has(cell) or is_chasm(map_data, cell))
 
 
 static func _fov_quadrant_cell(origin: Vector2i, quadrant: int, depth: int, col: int) -> Vector2i:
@@ -3451,15 +3504,15 @@ static func forget_enemy_memory_at(map_data: Dictionary, position: Vector2i) -> 
 
 static func is_chasm(map_data: Dictionary, position: Vector2i) -> bool:
 	if is_time_room_map(map_data):
-		return not is_walkable(map_data, position)
+		return not map_data.walkable.has(position)
 	return map_data.get("chasms", {}).has(position)
 
 
 static func room_type_at(map_data: Dictionary, position: Vector2i) -> String:
-	if not is_walkable(map_data, position):
+	# The mirror occupies a floor tile. It blocks movement but leaves the floor visible.
+	if not map_data.get("walkable", {}).get(position, false):
 		return "chasm" if is_chasm(map_data, position) else "rock"
-	var room_type := _room_type(map_data, position)
-	return room_type
+	return _room_type(map_data, position)
 
 
 static func is_safe_area_tile(map_data: Dictionary, position: Vector2i) -> bool:
@@ -3548,4 +3601,10 @@ static func _region_index(y: int) -> int:
 
 
 static func is_walkable(map_data: Dictionary, position: Vector2i) -> bool:
-	return bool(map_data.get("walkable", {}).get(position, false))
+	return bool(map_data.get("walkable", {}).get(position, false)) \
+		and not is_bump_tile(map_data, position)
+
+
+static func is_bump_tile(map_data: Dictionary, position: Vector2i) -> bool:
+	return _room_type(map_data, position) in BUMP_TERRAINS \
+		and not map_data.get("legacy_floor_terrain", {}).has(position)

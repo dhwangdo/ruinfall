@@ -138,7 +138,7 @@ func _sections_for(kind: String, payload: Variant) -> Array[Dictionary]:
 			"title": DeckEditions.tooltip_title(edition_id),
 			"description": edition_description,
 			"kind": "edition",
-			"icon_id": "edition",
+			"icon_id": "edition_" + edition_id if edition_id in DeckEditions.PERSISTENT_BATTLE_IDS else "edition",
 		}]
 	if kind in ["status", "debuff", "enemy", "rule"] and payload is Dictionary:
 		var title := str(payload.get("name", ""))

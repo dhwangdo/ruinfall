@@ -37,6 +37,8 @@ static func enemy_status_text(enemy: Dictionary, battle_state: Dictionary) -> St
 		statuses.append("빈틈 노리기")
 	if int(enemy.get("solitaire_hit_bonus", 0)) > 0:
 		statuses.append("거미줄")
+	if enemy.get("variant", "") == "goblin":
+		statuses.append("유물")
 	var turn_end_strength := int(enemy.get("turn_end_strength_gain", 0))
 	if turn_end_strength > 0:
 		statuses.append("성장 %d" % turn_end_strength)
@@ -52,7 +54,7 @@ static func enemy_status_text(enemy: Dictionary, battle_state: Dictionary) -> St
 		statuses.append("족쇄")
 	if bool(enemy.get("seals_pile", false)):
 		var sealed_file := int(enemy.get("sealed_pile_index", -1))
-		statuses.append("봉인 · %d번 파일" % (sealed_file + 1) if sealed_file >= 0 else "봉인")
+		statuses.append("봉인 (%d번 파일)" % (sealed_file + 1) if sealed_file >= 0 else "봉인")
 	if int(enemy.get("fermented_slime_count", 0)) > 0:
 		statuses.append("발효 점액")
 	var shared_strength := int(enemy.get("shared_turn_end_strength_gain", 0))
@@ -60,6 +62,16 @@ static func enemy_status_text(enemy: Dictionary, battle_state: Dictionary) -> St
 		statuses.append("피의 공명 %d" % shared_strength)
 	if bool(enemy.get("confiscates_rare", false)):
 		statuses.append("압수 %d" % enemy.get("confiscated_cards", []).size())
+	if enemy.has("ally_strength_gain"):
+		statuses.append("무리 사냥")
+	if enemy.has("opening_ally_block"):
+		statuses.append("호위")
+	if enemy.get("cleanse_on_death", false):
+		statuses.append("모래 정화")
+	if enemy.get("treasure_jar", false):
+		statuses.append("보물")
+	if enemy.get("mirage", false):
+		statuses.append("분신")
 	var strength := int(enemy.get("strength", 0))
 	if strength != 0:
 		statuses.append("힘 %d" % strength)
@@ -91,9 +103,13 @@ static func enemy_status_text(enemy: Dictionary, battle_state: Dictionary) -> St
 
 
 static func enemy_status_tooltip(enemy: Dictionary, status_text: String) -> String:
+	if status_text == "유물":
+		return "전투 시작 시 가장 왼쪽 파일 맨 아래에 유물을 앞면으로 놓습니다."
+	if status_text.begins_with("성장 "):
+		return "적 턴 종료 시 힘을 %d 얻습니다." % int(enemy.get("turn_end_strength_gain", 0))
 	if status_text.begins_with("자폭 "):
 		var countdown := enemy_self_destruct_countdown(enemy)
-		return "이번 공격 후 자폭합니다." if countdown == 0 else "공격을 %d번 더 한 뒤, 다음 공격 후 자폭합니다." % countdown
+		return "이번 공격 후 자폭합니다." if countdown == 0 else "지금부터 %d번째 공격 직후 자폭합니다." % (countdown + 1)
 	if status_text.begins_with("취약 "):
 		return BattleRules.StatusRules.DESCRIPTIONS.vulnerable
 	if status_text.begins_with("약화 "):
@@ -101,11 +117,11 @@ static func enemy_status_tooltip(enemy: Dictionary, status_text: String) -> Stri
 	if status_text.begins_with("힘 "):
 		return "공격의 각 타격에 피해를 %d만큼 추가합니다." % status_text.get_slice(" ", 1).to_int()
 	if status_text.begins_with("임시 힘 "):
-		return "이번 적 행동에만 추가되는 힘입니다. 영구적으로 누적되지 않습니다."
+		return "이번 행동에만 적용되는 힘입니다."
 	if status_text.begins_with("방어 "):
-		return "받는 피해를 먼저 흡수합니다. 다음 적 행동이 시작될 때 남은 방어는 사라집니다."
+		return "피해를 먼저 흡수하며, 다음 적 행동 시작 시 사라집니다."
 	if status_text.begins_with("행동 불가 "):
-		return "다음 행동을 한 번 건너뜁니다. 그 행동의 공격과 강화 효과도 발동하지 않습니다."
+		return "다음 행동을 한 번 건너뜁니다."
 	if status_text.begins_with("압수 "):
 		var confiscated_cards: Array = enemy.get("confiscated_cards", [])
 		var confiscated_names := PackedStringArray()
@@ -140,17 +156,17 @@ static func battle_status_tooltip(status_text: String) -> String:
 		var status_parts: PackedStringArray = status_text.split(" ")
 		var agility := int(status_parts[status_parts.size() - 1])
 		var agility_effect := "%d만큼 추가로 얻습니다." % agility if agility >= 0 else "%d만큼 덜 얻습니다." % absi(agility)
-		return "방어를 얻을 때 %s 직접 카드를 낼 때만 적용됩니다." % agility_effect
+		return "직접 사용한 카드로 방어를 얻을 때마다 %s" % agility_effect
 	if status_text.begins_with("이번 턴 힘 "):
 		var status_parts: PackedStringArray = status_text.split(" ")
 		var temporary_strength := int(status_parts[status_parts.size() - 1])
 		var temporary_strength_effect := "%d만큼 추가합니다." % temporary_strength if temporary_strength >= 0 else "%d만큼 감소시킵니다." % absi(temporary_strength)
-		return "이번 턴 동안 공격의 각 타격에 피해를 %s 직접 카드를 낼 때만 적용됩니다." % temporary_strength_effect
+		return "이번 턴에 직접 사용한 공격 카드의 타격마다 피해를 %s" % temporary_strength_effect
 	if status_text.begins_with("힘 "):
 		var status_parts: PackedStringArray = status_text.split(" ")
 		var strength := int(status_parts[status_parts.size() - 1])
 		var strength_effect := "%d만큼 추가합니다." % strength if strength >= 0 else "%d만큼 감소시킵니다." % absi(strength)
-		return "공격의 각 타격에 피해를 %s 직접 카드를 낼 때만 적용됩니다." % strength_effect
+		return "직접 사용한 공격 카드의 타격마다 피해를 %s" % strength_effect
 	if status_text.begins_with("무적 "):
 		return "피해를 받지 않습니다."
 	if status_text.begins_with("다음 공격 ×"):

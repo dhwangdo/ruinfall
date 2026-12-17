@@ -35,8 +35,9 @@ static func normalize_loaded_run(run_state: Dictionary, random_player_name: Call
 			_remove_retired_bosses(run_state, map_data, map_key == "map")
 			if not CardStickers.ENABLED:
 				_clear_sticker_terrain(map_data)
-	run_state["max_hp"] = PLAYER_MAX_HP
-	run_state["player_hp"] = clampi(int(run_state.get("player_hp", PLAYER_MAX_HP)), 0, PLAYER_MAX_HP)
+	var maximum := PLAYER_MAX_HP + maxi(0, int(run_state.get("well_bonus_hp", 0)))
+	run_state["max_hp"] = maximum
+	run_state["player_hp"] = clampi(int(run_state.get("player_hp", maximum)), 0, maximum)
 	if not run_state.has("player_name") or str(run_state.get("player_name", "")).strip_edges().is_empty():
 		run_state["player_name"] = str(random_player_name.call())
 	if not run_state.has("player_avatar") or str(run_state.get("player_avatar", "")).strip_edges().is_empty():
@@ -91,9 +92,47 @@ static func normalize_loaded_run(run_state: Dictionary, random_player_name: Call
 	var highest_id := highest_saved_card_id(run_state)
 	run_state["next_card_id"] = maxi(int(run_state.get("next_card_id", 1)), highest_id + 1)
 	RegionExit.normalize_loaded_run(run_state)
+	_keep_legacy_access(run_state, "map", "")
+	_keep_legacy_access(run_state, "overworld_map", "overworld_")
+	_keep_legacy_access(run_state, "time_room_map", "time_room_")
 	MapRules.ensure_enemy_states(run_state["map"], run_state.get("defeated_enemies", []))
 	var vision_radius := maxi(1, MapRules.PLAYER_VISION_RADIUS - int(run_state.get("gate_vision_penalty", 0)))
 	MapRules.reveal_visible(run_state["map"], run_state["position"], vision_radius)
+
+
+# Older maps allowed facilities in corridors and items on top of them. Retain
+# floor interaction at just those sites instead of moving saved items or rooms.
+static func _keep_legacy_access(state: Dictionary, map_key: String, prefix: String) -> void:
+	var data = state.get(map_key)
+	if not data is Dictionary or data.has("legacy_floor_terrain"):
+		return
+	var exceptions := {}
+	data["legacy_floor_terrain"] = exceptions
+	var occupied := {}
+	var standing = state.get("time_room_return_position" if prefix == "overworld_" else "position")
+	if standing is Vector2i:
+		occupied[standing] = true
+	for key in ["floor_cards", "floor_deck_drops", "floor_consumable_drops"]:
+		for drop in state.get(prefix + key, []):
+			occupied[Vector2i(int(drop.get("x", -1)), int(drop.get("y", -1)))] = true
+	var cells: Dictionary = data.get("walkable", {}).duplicate()
+	var enemies: Array = data.get("enemy_positions", []).duplicate()
+	enemies.append_array(data.get("gates", {}).keys())
+	var approaches := {}
+	for enemy in enemies:
+		cells.erase(enemy)
+		for step in MapRules.MOVE_EIGHT_DIRECTIONS:
+			approaches[enemy + step] = true
+	cells.erase(MapRules.APPEARANCE_MIRROR)
+	if MapRules.is_time_room_map(data) and occupied.has(MapRules.TIME_ROOM_ORIGIN):
+		exceptions[MapRules.TIME_ROOM_ORIGIN] = true
+	for tile: Vector2i in data.get("room_types", {}):
+		if not cells.has(tile) or not MapRules.is_bump_tile(data, tile):
+			continue
+		if occupied.has(tile) or approaches.has(tile) or not MapRules.can_block_floor(cells, tile):
+			exceptions[tile] = true
+		else:
+			cells.erase(tile)
 
 
 static func _clear_sticker_terrain(map_data: Dictionary) -> void:
@@ -369,11 +408,15 @@ static func consume_permanent_cards(run_state: Dictionary, consumed: Dictionary,
 	if removed.is_empty() or run_state.is_empty():
 		return
 	var keep := func(card):
+		if card.get("effect") == "phoenix":
+			return not removed.has(int(card.get("id", -1)))
 		return not removed.has(int(card.get("permanent_origin_id", -1)))
 	run_state["deck"] = run_state.get("deck", []).filter(keep)
 	run_state["inventory_cards"] = run_state.get("inventory_cards", []).filter(keep)
 	for deck in _saved_decks(run_state, false):
 		deck["cards"] = deck.get("cards", []).filter(keep)
+		if deck.get("editions", []).has("legendPhoenix") and not deck.cards.any(func(c): return c.get("effect") == "phoenix"):
+			deck.editions.erase("legendPhoenix")
 	for key in ["floor_cards", "overworld_floor_cards", "time_room_floor_cards"]:
 		if run_state.has(key):
 			run_state[key] = run_state[key].filter(func(drop): return keep.call(drop.get("card", {})))

@@ -158,11 +158,6 @@ func _add_section(section: Dictionary) -> void:
 			var title_icon := TextureRect.new()
 			title_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			title_icon.texture = load(icon_path)
-			if icon_id == "edition":
-				var deck_art = preload("res://scripts/deck_icon_art.gd")
-				title_icon.texture = deck_art.RARE
-				title_icon.material = deck_art.palette_material()
-				title_icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 			title_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			title_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			title_icon.custom_minimum_size = Vector2(20, 20)

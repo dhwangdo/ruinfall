@@ -72,12 +72,13 @@ static func normalize_loaded_run(run_state: Dictionary) -> void:
 	var progress: Dictionary = map_data["region_exit_progress"]
 	if not MapRules.has_live_region_enemy(map_data, region, run_state.get("defeated_enemies", [])):
 		progress[region] = WINS_PER_OPEN
+		return
 	var group := MapRules.region_exit_reward_group(region)
 	if not legacy_groups.has(group):
 		return
 	var wins := int(run_state.get("region_battle_wins", 0))
 	var battle_started := not in_time_room and run_state.has("battle_retreat_position")
-	if progress[region] == WINS_PER_OPEN or (wins > 0 and wins % WINS_PER_OPEN == 0 and not battle_started):
+	if wins % WINS_PER_OPEN == 0 and not battle_started:
 		progress[region] = WINS_PER_OPEN
 	else:
 		progress[region] = wins % WINS_PER_OPEN

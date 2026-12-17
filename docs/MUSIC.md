@@ -1,8 +1,16 @@
-# RUINFALL 배경 음악
+# RUINFALL 배경 음악과 효과음
+
+제목 화면에서 탐험을 시작하거나 지역·안전구역 사이를 이동하면 1.5초 동안 두 곡을 크로스페이드한다. 전투 진입은 0.5초, 전투에서 탐험으로 돌아올 때는 2초다. 곡별 음량 보정에 이퀄 파워 곡선을 적용한다. 전환 중 이전 곡으로 돌아가면 재생 중인 곡을 그대로 살리고, 완전히 사라진 곡은 멈춘 위치에서 다음에 이어 듣는다. 패배와 제목 화면 복귀 시에는 화면이 어두워지는 속도에 맞춰 음악도 줄인다.
+
+새 지역에 처음 진입할 때 쓰는 `region_gong.ogg`는 cdiupe가 녹음한 [Gong.wav](https://freesound.org/people/cdiupe/sounds/112507/) ([CC0](https://creativecommons.org/publicdomain/zero/1.0/))의 고음질 MP3 미리듣기에서 한 타를 사용한다. 앞부분의 무음을 줄이고 음량과 끝부분의 페이드아웃을 조정해 6.8초 Ogg Vorbis로 변환했다. 포탈 충전이 끝나고 다음 지역에 도착할 때 징이 한 번 울린다. 효과음 음량 설정을 따른다.
+
+전투 진입음 `encounter.ogg`는 Robhog의 [Drawing Sword Sound 03](https://freesound.org/people/Robhog/sounds/684749/) ([CC0](https://creativecommons.org/publicdomain/zero/1.0/)) 고음질 MP3 미리듣기에서 앞 0.15초를 잘라냈다. 음량을 조절하고 양끝에 짧은 페이드를 적용해 약 0.44초의 Ogg Vorbis로 변환했다.
+
+지도 발소리 `footstep_1.ogg`부터 `footstep_4.ogg`까지는 HaelDB의 [Footsteps Leather, Cloth, Armor](https://opengameart.org/content/footsteps-leather-cloth-armor) (CC0) 중 천 신발 소리 네 가지를 편집해 음색과 음량을 조절했다. 한 걸음마다 순서대로 재생한다.
 
 웹판의 제목 화면과 탐험, 전투 음악은 맵을 그리는 동안에도 브라우저가 직접 재생하도록 Web Audio 샘플을 사용한다. 18분 29초인 안전구역 곡은 메모리 사용량을 줄이기 위해 스트리밍한다. Windows와 Android는 모든 곡을 스트리밍한다.
 
-파일은 `godot/assets/audio/`에 둔다. 1·2·4지역과 전투 음악은 원본 MP3를 그대로 사용한다. 안전구역은 18분 29초 분량의 원본 MP3 전체를 Ogg Vorbis로 변환했다.
+파일은 `godot/assets/audio/`에 둔다. 2·4지역과 전투 음악은 원본 MP3를 그대로 사용한다. 안전구역은 18분 29초 분량의 원본 MP3 전체를 Ogg Vorbis로 변환했다.
 
 ## 저작자 표시가 필요한 곡
 
@@ -10,7 +18,6 @@ Music by Kevin MacLeod ([incompetech.com](https://incompetech.com/music/royalty-
 
 | 재생 위치 | 원곡 | ISRC | 파일 |
 |---|---|---|---|
-| 1지역 | [Truth in the Stones](https://incompetech.com/music/royalty-free/mp3-royaltyfree/Truth%20in%20the%20Stones.mp3) | USUAN1700059 | region_1.mp3 |
 | 2지역 | [Dama-May](https://incompetech.com/music/royalty-free/mp3-royaltyfree/Dama-May.mp3) | USUAN1200086 | region_2.mp3 |
 | 전투 | [Night Cave](https://incompetech.com/music/royalty-free/mp3-royaltyfree/Night%20Cave.mp3) | USUAN1100446 | battle_night_cave.mp3 |
 | 전투 | [Decisions](https://incompetech.com/music/royalty-free/mp3-royaltyfree/Decisions.mp3) | USUAN1100756 | battle_decisions.mp3 |
@@ -21,10 +28,11 @@ Music by Kevin MacLeod ([incompetech.com](https://incompetech.com/music/royalty-
 | 재생 위치 | 원문 | 등록자 | 파일 |
 |---|---|---|---|
 | 제목 화면 | [Exploration Theme](https://opengameart.org/content/exploration-theme) | Cleyton Kauffman | title.ogg |
+| 1지역 | [Underwater Theme II](https://opengameart.org/content/underwater-theme-ii) | Cleyton Kauffman | region_1.ogg |
 | 3지역 | [Desert theme](https://opengameart.org/content/desert-theme) | yd | region_3.ogg |
 | 4지역 | [Crystal Cave (song18)](https://opengameart.org/content/crystal-cave-song18) | cynicmusic | region_4.mp3 |
 | 5지역 | [Rune Halls · 04 Goblin Tunnels](https://sheetwise.itch.io/rune-halls-bgm-loops) | Sheetwise Studio | region_5.ogg |
 | 6지역 | [I swear I saw it - background track](https://opengameart.org/content/i-swear-i-saw-it-background-track) | yd | region_6.ogg |
 | 7지역 | [Cave Theme](https://opengameart.org/content/cave-theme) | HaelDB | region_7.ogg |
 
-제목 화면에서 재생하는 곡은 원본 배포 파일의 `Exploration Theme.ogg`이다. 5지역 곡은 Rune Halls WAV 팩의 `04 Goblin Tunnels - 96bpm - G minor.wav`를 Ogg Vorbis로 변환했다. 나머지는 원본 음원을 사용한다. Godot 가져오기 설정에서 반복 재생을 켜고 `game_audio.gd`에서 곡별 음량을 보정한다.
+제목 화면에서 재생하는 곡은 원본 배포 파일의 `Exploration Theme.ogg`이다. 1지역은 원본 WAV에서 반복되는 배경음과 튀는 고음을 줄인 B 믹스를 바탕으로, 도드라지는 음을 부드럽게 하고 잔향을 더했다. 음량은 B 믹스보다 약 1.6dB 낮춰 Ogg Vorbis로 변환했다. 5지역 곡은 Rune Halls WAV 팩의 `04 Goblin Tunnels - 96bpm - G minor.wav`를 Ogg Vorbis로 변환했다. 나머지는 원본 음원을 사용한다. Godot 가져오기 설정에서 반복 재생을 켜고 `game_audio.gd`에서 곡별 음량을 보정한다.

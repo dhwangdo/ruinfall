@@ -139,7 +139,7 @@ func _initialize() -> void:
 	for pile in after.piles:
 		assert(pile.size() == 3)
 	after = state(["sunkenLegend"], deck)
-	assert(after.piles[0][0].effect in ["leo", "horologium"] and after.piles[0][0].token)
+	assert(after.piles[0][0].rarity == "legendary" and after.piles[0][0].token)
 	assert(after.piles[0].size() == 5 and deck.size() == 20)
 	# Automatic forging needs no matching substrate in the deck and chooses distinct cards.
 	var forge_deck := [card("metalization"), card("beastification"), card("dash")]

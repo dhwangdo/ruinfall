@@ -13,11 +13,29 @@ const TILES := {
 	"골렘": preload("res://assets/enemies/dcss/iron_golem.png"),
 	"문지기 골렘": preload("res://assets/enemies/dcss/guardian_golem.png"),
 	"굶주린 들개": preload("res://assets/enemies/dcss/hound.png"),
-	"수색견": preload("res://assets/enemies/dcss/hound.png"),
+	"수색견": preload("res://assets/enemies/dcss/war_dog.png"),
+	"썩은 송장": preload("res://assets/enemies/dcss/necrophage.png"),
+	"해골 궁수": preload("res://assets/enemies/dcss/skeleton_humanoid_small.png"),
+	"녹슨 갑옷": preload("res://assets/enemies/dcss/vault_warden.png"),
+	"채찍 간수": preload("res://assets/enemies/dcss/ironbrand_convoker.png"),
+	"부식성 슬라임": preload("res://assets/enemies/dcss/acid_blob.png"),
 	"도깨비": preload("res://assets/enemies/dcss/goblin.png"),
 	"저주술사": preload("res://assets/enemies/dcss/necromancer.png"),
 	"미라 전사": preload("res://assets/enemies/dcss/guardian_mummy.png"),
 	"가시 딱정벌레": preload("res://assets/enemies/dcss/boulder_beetle.png"),
+	"산성 딱정벌레": preload("res://assets/enemies/dcss/boring_beetle.png"),
+	"도굴꾼": preload("res://assets/enemies/dcss/big_kobold.png"),
+	"모래 거인": preload("res://assets/enemies/dcss/stone_giant.png"),
+	"태양 사제": preload("res://assets/enemies/dcss/deep_elf_high_priest.png"),
+	"신기루": preload("res://assets/enemies/dcss/rakshasa.png"),
+	"자칼": preload("res://assets/enemies/dcss/jackal.png"),
+	"사막 전갈": preload("res://assets/enemies/dcss/emperor_scorpion.png"),
+	"아누비스 근위병": preload("res://assets/enemies/dcss/anubis_guard.png"),
+	"독사": preload("res://assets/enemies/dcss/mana_viper.png"),
+	"모래 정령": preload("res://assets/enemies/dcss/air_elemental.png"),
+	"분노의 나방": preload("res://assets/enemies/dcss/moth_of_wrath.png"),
+	"보물 항아리": preload("res://assets/enemies/dcss/misc_bottle.png"),
+	"신기루 분신": preload("res://assets/enemies/dcss/rakshasa.png"),
 	"청소부": preload("res://assets/enemies/dcss/ogre.png"),
 	"간수": preload("res://assets/enemies/dcss/vault_guard.png"),
 	"거대 지룡": preload("res://assets/enemies/dcss/swamp_dragon.png"),
@@ -37,12 +55,27 @@ const TILES := {
 }
 
 
+const EQUIPMENT := {
+	"해골 궁수": preload("res://assets/enemies/dcss/bow.png"),
+	"채찍 간수": preload("res://assets/enemies/dcss/whip.png"),
+}
+static var _equipped_tiles := {}
+
+
 static func texture_for(enemy: Dictionary) -> Texture2D:
-	return TILES.get(str(enemy.get("name", "")), null)
+	var enemy_name := str(enemy.get("name", ""))
+	if not EQUIPMENT.has(enemy_name):
+		return TILES.get(enemy_name)
+	if not _equipped_tiles.has(enemy_name):
+		var base: Image = TILES[enemy_name].get_image().duplicate()
+		var weapon: Image = EQUIPMENT[enemy_name].get_image()
+		base.blend_rect(weapon, Rect2i(Vector2i.ZERO, weapon.get_size()), Vector2i.ZERO)
+		_equipped_tiles[enemy_name] = ImageTexture.create_from_image(base)
+	return _equipped_tiles[enemy_name]
 
 
 static func battle_rect(enemy: Dictionary, available: Vector2) -> Rect2:
-	var side := 48.0 if str(enemy.get("name", "")) == "새끼 바퀴" else 64.0
+	var side := 48.0 if str(enemy.get("name", "")) in ["새끼 바퀴", "신기루 분신"] else 64.0
 	return Rect2(((available - Vector2.ONE * side) * 0.5).round(), Vector2.ONE * side)
 
 

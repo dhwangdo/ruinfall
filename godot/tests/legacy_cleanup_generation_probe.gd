@@ -2,12 +2,12 @@ extends SceneTree
 const Rules = preload("res://scripts/map_rules.gd")
 const Generation = preload("res://scripts/map_generation_rules.gd")
 const EXPECTED = [
-	"9a1cac1bfc9819b460e1b19bc2edd1ed166643674c1df275008a821e15560aac",
-	"9e2a131352a51a17ece02a6e4301261573882cf4f480e074247cb6718782860f",
-	"04b469aeb6893d9b3858d8110a11c9258dfbad81ebe0b26de16152ad6351c98c",
-	"5e4825becbbeb5e7a28634fac37de88453b504ad9e74ea824960fe12376c488f",
-	"a6a31fc2c7f881d7fd8ac63b12ad93be1920f16269712423138731f41d9062a8",
-	"f0d0969bd40dfbabdbc9670ae4d14b2cdb2420a914a3809d49e7e92846498b86",
+	"f0c7a8eadaac6e9fb0ce6f94b01ec709b673d2b8e5d5bd7822b70d7bd74e4549",
+	"0451e9bebf2d5047d0979d006f9ab2ff41418bb40472d56cf1036d2d026a2ff9",
+	"7ce63738f36a62132cb5c5d55c31f2b273f9661535e58b98d47527ab1d12241d",
+	"3f9e9824dbae6757e193fe2b11b1912a1306a8fe4e5e59882a930cfab70b92b0",
+	"615275e752244cb1dd0a9ca2feb34faf644485a1a74081fa481e1c10cd61d172",
+	"97e65192e43ecd9db4f7c7546ba0037fb838038604e4311ea066a66fa40be0f5",
 ]
 func _initialize() -> void:
 	await _check_diagonal_floor_corners()
@@ -41,7 +41,7 @@ func _check_exit_room(map: Dictionary, region: int) -> void:
 	assert(room.end.y == start.y + Rules.REGION_HEIGHT - 1)
 	assert(entrance.x == start.x and portal.x == start.x and map.portal_positions.size() == 3)
 	assert(Rules.room_type_at(map, portal) == "portal" and not map.room_types.values().has("partialHeal"))
-	assert(map.region_exit_progress[region] == 0 and map.enemy_positions.size() >= 3)
+	assert(map.region_exit_progress[region] == Rules.REGION_EXIT_WINS_PER_OPEN and map.enemy_positions.size() >= 3)
 	assert(not map.choice_altar_tiles.keys().any(func(tile): return room.has_point(tile)))
 	var components: Dictionary = Rules.walkable_components(map.walkable, map.gates)["by_tile"]
 	for exit_pos: Vector2i in map.portal_positions:
@@ -54,7 +54,8 @@ func _check_exit_room(map: Dictionary, region: int) -> void:
 	for y in range(room.position.y, room.end.y):
 		for x in range(room.position.x, room.end.x):
 			var cell := Vector2i(x, y)
-			assert(Rules.is_walkable(map, cell) and not map.enemy_encounters.has(cell) and not map.gates.has(cell))
+			assert(Rules.is_walkable(map, cell) == (cell != portal))
+			assert(not map.enemy_encounters.has(cell) and not map.gates.has(cell))
 			for direction: Vector2i in Rules.MOVE_EIGHT_DIRECTIONS:
 				var neighbor := cell + direction
 				if not room.has_point(neighbor) and neighbor != entrance:
@@ -71,7 +72,8 @@ func _check_gateway(map: Dictionary, region: int) -> void:
 	var center := entry + Vector2i(3, 0)
 	var exit := entry + Vector2i(6, 0)
 	assert(Rules.room_type_at(map, entry) == "safeEntry")
-	assert(Rules.room_type_at(map, entry + Vector2i.RIGHT) == "heal")
+	var well := entry + Vector2i(1, -1)
+	assert(Rules.room_type_at(map, well) == "heal" and Rules.is_walkable(map, entry + Vector2i.RIGHT))
 	if region < Rules.REGION_COUNT - 1:
 		assert(Rules.room_type_at(map, exit) == "safePortal" and map.safe_portals[region] == exit)
 	else:
@@ -81,7 +83,8 @@ func _check_gateway(map: Dictionary, region: int) -> void:
 		for dx in range(-half_width, half_width + 1):
 			var cell := center + Vector2i(dx, dy)
 			var can_edit := absi(dx) <= 1 and absi(dy) <= 1
-			assert(Rules.is_walkable(map, cell) and Rules.is_gateway_tile(map, cell))
+			assert(Rules.is_gateway_tile(map, cell))
+			assert(Rules.is_walkable(map, cell) == (cell != well and cell != map.safe_portals.get(region)))
 			assert(Rules.is_safe_area_tile(map, cell) == can_edit)
 			assert((Rules.room_type_at(map, cell) == "safeArea") == can_edit)
 			for direction: Vector2i in Rules.MOVE_EIGHT_DIRECTIONS:

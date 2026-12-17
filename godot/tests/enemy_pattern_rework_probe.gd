@@ -67,39 +67,32 @@ func _initialize() -> void:
 	assert(sewer_rat.name == "하수구 쥐")
 	assert(sewer_rat.actions[0].player_weak_gain == 2 and sewer_rat.actions[0].strength_gain == 2)
 	assert(sewer_rat.actions[1].damage == 4 and sewer_rat.actions[1].hits == 2)
-	assert(sewer_rat.actions[2].damage == 6 and sewer_rat.actions[2].player_vulnerable_gain == 1)
+	assert(sewer_rat.actions[2].damage == 8 and not sewer_rat.actions[2].has("player_vulnerable_gain"))
 	for action in sewer_rat.actions:
 		assert(action.random_no_repeat and not action.has("discard_count"))
 	assert(sewer_rat.action_discard_count == 1 and sewer_rat.discard_priority == "rarity")
 
-	# All five curse intents expose their selected effect before the attack/effect phases.
+	# The opening curse never attacks and cannot repeat on the following turn.
 	var priest := Catalog.create_encounter(6, rng)
-	assert(priest.actions.size() == 5)
-	var kinds := {}
-	for index in 5:
+	assert(priest.actions.size() == 3 and priest.action_index == 2)
+	assert(Intent.description(priest.actions[2], priest).contains("혼란 2"))
+	for resistance in 3:
 		before = state(priest)
-		select_action(before, index)
+		before.magic_resistance = resistance
+		after = Rules.end_turn(before)
+		assert(after.player_hp == 10000 and after.player_confusion == 2 - resistance)
+		assert(after.enemies[0].action_index in [0, 1])
+	# Check all five combined attack/debuff variants independently of the live roster.
+	for kind in Rules.StatusRules.DEBUFFS:
+		var action := {"damage": 14}
+		action["player_" + kind + "_gain"] = 2
+		before = state(Catalog._prepare_enemy(Catalog._enemy("검사", 50, [action]), 0, rng))
 		before.magic_resistance = 1
-		var action: Dictionary = before.enemies[0].actions[index]
-		assert(action.damage == 14)
-		var selected := ""
-		for kind in Rules.StatusRules.DEBUFFS:
-			if int(action.get("player_" + kind + "_gain", 0)) == 2:
-				selected = kind
-		assert(selected != "")
-		kinds[selected] = true
-		assert(Intent.description(action, before.enemies[0]).contains(Rules.StatusRules.LABELS[selected]))
+		assert(Intent.description(action, before.enemies[0]).contains(Rules.StatusRules.LABELS[kind]))
 		var trace := {}
 		after = Rules.end_turn(before, {}, trace)
 		assert(after.player_hp == 9986 and trace.steps[0].attack)
-		assert(after["player_" + selected] == 1, "curse did not pass through resistance")
-	assert(kinds.size() == 5)
-	before = state(priest)
-	var seen := {}
-	for turn in 50:
-		seen[before.enemies[0].action_index] = true
-		before = Rules.end_turn(before)
-	assert(seen.size() == 5, "curse selection failed to advance among all five intents")
+		assert(after["player_" + kind] == 1, "curse did not pass through resistance")
 
 	# Every summon adds two distinct children, with no living-child cap and no immediate attack.
 	before = state(Catalog.create_encounter(25, rng))
@@ -121,8 +114,8 @@ func _initialize() -> void:
 	after = Rules.end_turn(state(modified.encounter))
 	assert(after.enemies[1].hp == 3 and after.enemies[1].strength == 0)
 
-	# Removing one member of a pair pool must not leave invalid indexes or weighted stale pairs.
-	assert(Catalog.REGION_ONE_PAIR_IDS.size() == 12)
+	# Each ordered pairing of distinct enemies has one ID.
+	assert(Catalog.REGION_ONE_PAIR_IDS.size() == 30)
 	var pairs := {}
 	for id in Catalog.REGION_ONE_PAIR_IDS:
 		var encounter := Catalog.create_encounter(id, rng)
@@ -130,7 +123,7 @@ func _initialize() -> void:
 		for enemy in encounter.enemies:
 			assert(enemy.name != "눈치보는 산적")
 		pairs[encounter.name] = true
-	assert(pairs.size() == 12)
+	assert(pairs.size() == 30)
 	for index in 1000:
 		var id := Catalog.pick_region_encounter(0, rng)
 		assert(id in Catalog.REGION_ONE_SINGLES or id in Catalog.REGION_ONE_PAIR_IDS)
@@ -153,5 +146,5 @@ func _initialize() -> void:
 	assert(observed.has(95) and observed.has(105))
 	for passive in [{"fixed_max_hp": true}, {"is_boss": true}]:
 		assert(Catalog._prepare_enemy(Catalog._enemy("fixed", 100, [], passive), 0, rng).hp == 100)
-	print("PASS: revised patterns, five visible random curses, attack-before-debuff/resistance, unlimited two-child summons, no same-turn summon attack, karma/lament, bandit-free pair pools")
+	print("PASS: opening confusion, attack-before-debuff/resistance, unlimited two-child summons, no same-turn summon attack, karma/lament, bandit-free pair pools")
 	quit()

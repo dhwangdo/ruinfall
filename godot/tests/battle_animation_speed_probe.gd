@@ -106,7 +106,7 @@ func run() -> void:
 		await process_frame
 	assert(results[0] == results[1] and results[1] == results[2])
 	await _check_opening_enemy_effects()
-	await _check_refill_draw_lights()
+	await _check_refill_draw()
 	Speed.select("invalid")
 	assert(Speed.preset == "normal")
 	print("PASS: defaults, selector, settings roundtrip, 1x/1.5x/2x flight timing, FIFO combat results and unchanged input grace")
@@ -147,21 +147,19 @@ func _check_opening_enemy_effects() -> void:
 	assert(game.battle_state.opening_draw_pending and game._battle_drop_available())
 	var marker = game.battle_pile_widgets[0].get_node("BattleFileDiscardWarning")
 	assert(marker.sealed and marker.discard_count == 0)
-	assert(not game.battle_pile_widgets[0].has_node("DrawOpportunityLight"))
-	assert(game.battle_pile_widgets[1].has_node("DrawOpportunityLight"))
+	_assert_no_draw_lights(game)
 	game.battle_state.enemies[1].hp = 0
 	game._show_battle()
 	assert(not game.battle_pile_widgets[0].has_node("BattleFileDiscardWarning"))
-	assert(game.battle_pile_widgets[0].has_node("DrawOpportunityLight"))
+	_assert_no_draw_lights(game)
 	game._end_turn()
-	await _check_draw_light_transfer(game, 0, 1)
+	await _check_draw_flight(game, filler.id)
 	assert(game.battle_state.hand.size() == 1)
-	assert(not game.battle_pile_widgets[1].has_node("DrawOpportunityLight"))
 	game.queue_free()
 	await process_frame
 
 
-func _check_refill_draw_lights() -> void:
+func _check_refill_draw() -> void:
 	var game := Game.new()
 	root.add_child(game)
 	game.size = Vector2(1280, 820)
@@ -195,7 +193,8 @@ func _check_refill_draw_lights() -> void:
 			saw_turn = true
 		if game.has_node("BattlePileClearNotice"):
 			var flight := game.get_node("BattleClearFlights")
-			assert(flight.get_child_count() == 1 and flight.get_child(0).has_node("DrawOpportunityLight"))
+			_assert_no_draw_lights(game)
+			assert(flight.get_child_count() == 1 and not flight.get_child(0).has_node("DrawOpportunityLight"))
 			assert(flight.get_child(0).get_global_rect().get_center().y > game.size.y * 0.55)
 			assert(game.battle_state.hand.is_empty())
 			saw_pause = true
@@ -204,39 +203,39 @@ func _check_refill_draw_lights() -> void:
 	assert(saw_turn and saw_pause)
 	assert(game.battle_state.refill_draw_files == [0, 1, 2] and game._battle_drop_available())
 	assert(game.battle_state.piles[0].back().id == first.id and game.battle_state.hand.is_empty())
-	assert(game.battle_pile_widgets[0].has_node("DrawOpportunityLight"))
+	_assert_no_draw_lights(game)
 	assert(game.active_battle_end_button.text == "카드 뽑기")
 	var draw_focus := game.get_node("BattleChoiceFocus") as Control
 	assert(draw_focus.get_node("BattleChoiceDimmer").visible)
 	assert(draw_focus.mouse_filter == Control.MOUSE_FILTER_IGNORE)
-	assert(game.battle_pile_widgets[1].has_node("DrawOpportunityLight"))
-	assert(game.battle_pile_widgets[2].has_node("DrawOpportunityLight"))
 	game._on_battle_card_dropped(Rules.SolitaireRules.file_payload(game.battle_state, 0, 1), "file", 1)
-	assert(game.battle_pile_widgets[1].has_node("DrawOpportunityLight"))
+	assert(game.battle_state.piles[1].back().id == first.id)
+	_assert_no_draw_lights(game)
 	game._end_turn()
-	assert(game.battle_pile_widgets[0].has_node("DrawOpportunityLight"))
-	await _check_draw_light_transfer(game, 1, 2)
+	await _check_draw_flight(game, first.id)
 	assert(game.battle_state.hand.size() == 2 and game.active_battle_end_button.text == "2턴 종료")
 	assert(not game.has_node("BattleChoiceFocus"))
-	for pile in game.battle_pile_widgets:
-		assert(not pile.has_node("DrawOpportunityLight"))
 	game.queue_free()
 	await process_frame
-	print("PASS: CLEAR preparation and file light transfer")
+	print("PASS: CLEAR preparation and card flights without draw lights")
 
 
-func _check_draw_light_transfer(game: Game, source: int, empty: int) -> void:
-	var source_id: int = game.battle_state.piles[source].back().id
-	var saw_lit_ghost := false
+func _assert_no_draw_lights(game: Game) -> void:
+	for pile in game.battle_pile_widgets:
+		assert(not pile.has_node("DrawOpportunityLight"))
+
+
+func _check_draw_flight(game: Game, source_id: int) -> void:
+	var saw_flight := false
 	for _frame in range(480):
 		await process_frame
+		_assert_no_draw_lights(game)
 		var layer = game.battle_draw_presentation.active_flights
 		if is_instance_valid(layer) and layer.name == "BattleDrawFlights":
 			for flight in layer._flights:
-				if flight.target == game.battle_hand_card_widgets.get(source_id) and flight.ghost.has_node("DrawOpportunityLight"):
-					assert(not game.battle_pile_widgets[source].has_node("DrawOpportunityLight"))
-					assert(game.battle_pile_widgets[empty].has_node("DrawOpportunityLight"))
-					saw_lit_ghost = true
+				assert(not flight.ghost.has_node("DrawOpportunityLight"))
+				if flight.target == game.battle_hand_card_widgets.get(source_id):
+					saw_flight = true
 		if not game.battle_turn_resolving and not game.battle_draw_presentation.active:
 			break
-	assert(saw_lit_ghost)
+	assert(saw_flight)

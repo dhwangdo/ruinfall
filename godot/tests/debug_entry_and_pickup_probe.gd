@@ -1,6 +1,8 @@
 extends SceneTree
 
 const Session = preload("res://scripts/map_debug_session.gd")
+const Battle = preload("res://scripts/battle_rules.gd")
+const Gates = preload("res://scripts/map_gate_rules.gd")
 const Actions = preload("res://scripts/map_debug_actions.gd")
 const Editions = preload("res://scripts/deck_editions.gd")
 const Tooltips = preload("res://scripts/card_tooltip_controller.gd")
@@ -32,7 +34,19 @@ func run() -> void:
 	var entered: Dictionary = session.enter(original)
 	assert(entered.deck == original.deck and entered.owned_decks == original.owned_decks)
 	assert(entered.active_deck_id == "old" and entered.next_card_id == 100)
-	assert(entered.max_hp == 999 and original.max_hp == 50)
+	assert(entered.player_hp == 40 and entered.max_hp == 50)
+	var cost := {"kind": "hp", "amount": 5}
+	assert(Gates.apply_option(entered, cost) and entered.player_hp == 35)
+	var battle := Battle.start_battle([], entered.player_hp, {"hp": 100, "actions": [{"damage": 10}]}, entered.max_hp)
+	battle = Battle.end_turn(battle)
+	assert(battle.player_hp == 25)
+	Battle._apply_card_play_effect(battle, {}, 1, "ophiuchus")
+	assert(battle.player_hp == 30)
+	entered.player_hp = battle.player_hp
+	entered.max_hp += 5
+	var normal := session.leave(entered)
+	assert(normal.player_hp == 30 and normal.max_hp == 55)
+	entered = session.enter(original)
 	var random := RandomNumberGenerator.new()
 	random.seed = 42
 	var generated: Dictionary = Actions.apply(entered, "create_all_cards_deck", {}, random)

@@ -1,7 +1,5 @@
 extends SceneTree
 
-const Selector = preload("res://scripts/map_deck_selector_trigger.gd")
-
 class Game extends "res://scripts/main.gd":
 	func _ready() -> void:
 		pass
@@ -29,18 +27,11 @@ func run() -> void:
 	for index in range(4):
 		game._pick_up_floor_deck(str(index))
 	assert(game.run_state.owned_decks.size() == 3)
-	var normal_selector := Selector.new()
-	root.add_child(normal_selector)
-	normal_selector.configure("deck 0", 0, 20, game.run_state.owned_decks, game._owned_deck_limit(), "0")
-	assert(normal_selector._menu._slot_count == 3 and normal_selector._menu._entries.size() == 3)
-	# Existing four-deck saves can still select the fourth deck.
+	# Existing four-deck saves retain the fourth deck.
 	var old_deck: Dictionary = game.run_state.floor_deck_drops.pop_front().deck
 	game.run_state.owned_decks.append(old_deck)
 	game._pick_up_floor_deck("4")
 	assert(game.run_state.owned_decks.size() == 4)
-	normal_selector.configure("deck 3", 0, 20, game.run_state.owned_decks, game._owned_deck_limit(), "3")
-	assert(normal_selector._menu._slot_count == 4 and normal_selector._menu._entries.size() == 4)
-	normal_selector.free()
 	game.map_debug_controller.session.active = true
 	assert(game._owned_deck_limit() == 100)
 	for index in range(4, 101):
@@ -50,12 +41,6 @@ func run() -> void:
 	game.map_debug_controller.session.active = false
 	game._collect_floor_deck_drops()
 	assert(game.run_state.owned_decks.size() == 100 and game.run_state.floor_deck_drops.size() == 1)
-	var selector := Selector.new()
-	root.add_child(selector)
-	selector.configure("deck 0", 0, 20, game.run_state.owned_decks, 100, "0")
-	assert(selector._large_deck_menu.item_count == 100)
-	assert(selector._menu._slot_count == 4, "do not construct 100 radial entries")
-	selector.free()
 	game.run_state.owned_decks = []
 	game.map_debug_controller.session.active = true
 	for index in range(101):
@@ -73,6 +58,7 @@ func run() -> void:
 func _check_inventory_limit(game: Game) -> void:
 	game.map_debug_controller.session.active = false
 	game.run_state = {
+		"map": {},
 		"position": Vector2i.ZERO,
 		"inventory_cards": [],
 		"inventory_consumables": [{"id": 11}],

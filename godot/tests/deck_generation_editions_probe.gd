@@ -23,7 +23,7 @@ func _initialize() -> void:
 			if deck.editions.has("fantastic"):
 				capacity = floori(capacity * 0.8)
 			assert(deck.capacity == capacity and capacity > 0)
-			var bound := int(deck.editions.has("legendLeo")) + int(deck.editions.has("legendHorologium"))
+			var bound := Editions.bound_count(deck.editions)
 			var royal: bool = deck.editions.has("royal")
 			var single_cards: Array = []
 			for card in deck.cards:
@@ -51,7 +51,9 @@ func _initialize() -> void:
 					continue
 				if Editor.is_bound(card):
 					bound_count += 1
-					assert(card.effect in ["leo", "horologium"] and Services.transmuter_candidates(card).is_empty())
+					var edition := "legend" + str(card.effect).capitalize()
+					assert(card.rarity == "legendary" and deck.editions.has(edition))
+					assert(Editions.label(edition) == card.name and Services.transmuter_candidates(card).is_empty())
 			assert(generated.next_card_id == id)
 			assert(rare == (capacity if single_card and royal else g.y1 + bound))
 			assert(bound_count == bound)
@@ -67,7 +69,7 @@ func _initialize() -> void:
 			assert(score == g.z)
 			for edition in Editions.IDS:
 				assert(seen.has(edition) or int(Editions.SCORES[edition]) > int(g.z) - score)
-	assert(observed.size() == Editions.IDS.size())
+	assert(observed.size() == Editions.IDS.size() - Editions.LEGEND_SLOTS.size() + Catalog.LEGENDARY_CARDS.size())
 	assert(single_card_count > 0)
 	var single_choices := {}
 	for sample in range(100):

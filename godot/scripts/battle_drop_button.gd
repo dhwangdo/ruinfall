@@ -104,7 +104,7 @@ func _can_drop_data(_at_position: Vector2, data: Variant) -> bool:
 			and str(data.get("kind", "")) == "battle-card":
 		var source := str(data.get("source", ""))
 		if target_kind in ["enemy", "center"]:
-			can_accept = source == "hand" and _passes_drop_validator(data)
+			can_accept = source in ["hand", "file"] and _passes_drop_validator(data)
 		elif target_kind == "file":
 			if source == "hand":
 				can_accept = _passes_drop_validator(data)
@@ -171,6 +171,7 @@ func _preview_file_drag(first_dragged_index: int) -> void:
 	if _file_drag_start == first_dragged_index:
 		return
 	_file_drag_start = first_dragged_index
+	queue_redraw()
 	var remaining := _visible_file_count()
 	for index in file_drag_previews:
 		var card: Control = file_drag_previews[index]
@@ -235,7 +236,7 @@ func _notification(what: int) -> void:
 			_preview_file_drag(clampi(int(data.get("card_index", 0)), 0, file_drag_cards.size() - 1))
 	if what == NOTIFICATION_DRAG_BEGIN and is_instance_valid(drag_prompt):
 		var payload: Variant = get_viewport().gui_get_drag_data()
-		drag_prompt.visible = typeof(payload) == TYPE_DICTIONARY and str(payload.get("source", "")) == "hand" and _passes_drop_validator(payload)
+		drag_prompt.visible = typeof(payload) == TYPE_DICTIONARY and str(payload.get("source", "")) in ["hand", "file"] and _passes_drop_validator(payload)
 	if what == NOTIFICATION_DRAG_END:
 		if _active_hovered_file == self:
 			_active_hovered_file = null
@@ -310,6 +311,11 @@ func _ready() -> void:
 
 
 func _draw() -> void:
+	if target_kind == "file" and _visible_file_count() == 0:
+		var center := Vector2(size.x, size.y + _file_frame_bottom_offset()) * 0.5
+		var ink := Color("#9db2b8")
+		draw_line(center - Vector2(7, 0), center + Vector2(7, 0), ink, 2.0, true)
+		draw_line(center - Vector2(0, 7), center + Vector2(0, 7), ink, 2.0, true)
 	if target_kind == "enemy" and not disabled and drag_hover_valid:
 		var rect := EnemyTargetArea.local_rect(self)
 		draw_rect(rect, Color(1, 1, 1, 0.035))

@@ -2,13 +2,15 @@ extends RefCounted
 
 const Portrait = preload("res://scripts/battle_enemy_portrait.gd")
 const Intent = preload("res://scripts/battle_enemy_intent.gd")
-const RoleMark = preload("res://scripts/card_role_mark.gd")
+const Fonts = preload("res://scripts/game_fonts.gd")
 const BattleHPBar = preload("res://scripts/battle_hp_bar.gd")
 const BattleIndicatorBadge = preload("res://scripts/battle_indicator_badge.gd")
+const INTENT_WIDTH := 158.0
+const INTENT_GAP := 10
 
 
 static func populate(target: Button, enemy: Dictionary, state: Dictionary, statuses: Array,
-		selected: Callable, _trait_text: String, _crowded: bool, _choosing_target: bool) -> void:
+		selected: Callable, _trait_text: String, crowded: bool, _choosing_target: bool) -> void:
 	target.custom_minimum_size = Vector2(176, 232)
 	target.focus_mode = Control.FOCUS_NONE
 	target.pressed.connect(func() -> void:
@@ -29,8 +31,8 @@ static func populate(target: Button, enemy: Dictionary, state: Dictionary, statu
 	inset.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	inset.add_theme_constant_override("margin_left", 15)
 	inset.add_theme_constant_override("margin_right", 15)
-	inset.add_theme_constant_override("margin_top", 24)
-	inset.add_theme_constant_override("margin_bottom", 10)
+	inset.add_theme_constant_override("margin_top", 42 if crowded else 24)
+	inset.add_theme_constant_override("margin_bottom", 20 if crowded else 10)
 	inset.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	target.add_child(inset)
 	var contents := VBoxContainer.new()
@@ -47,85 +49,76 @@ static func populate(target: Button, enemy: Dictionary, state: Dictionary, statu
 	portrait.configure(enemy)
 	portrait_center.add_child(portrait)
 	target.set_meta("enemy_portrait", portrait)
-	var intent_row := HBoxContainer.new()
+	var intent_row := BoxContainer.new()
 	intent_row.name = "EnemyIntentRow"
 	intent_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	intent_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	intent_row.add_theme_constant_override("separation", 4)
+	intent_row.add_theme_constant_override("separation", INTENT_GAP)
 	portrait.add_child(intent_row)
 	var intent = Intent.new()
 	intent.portrait_scale = 0.82 if portrait.enemy_variant == "rat" else 0.88 if portrait.enemy_variant == "goblin" else 1.0
 	intent.configure(enemy, state)
+	intent.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	intent.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	intent_row.add_child(intent)
-	_spacer(contents, 5)
-	var title := _label(str(enemy.get("name", "적")), 14)
+	_spacer(contents, 6)
+	var title := _label(str(enemy.get("name", "적")), 14, Color("#e1e7de"))
 	title.name = "EnemyName"
+	title.add_theme_font_override("font", Fonts.make(550))
 	title.clip_text = true
+	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	contents.add_child(title)
-	_spacer(contents, 7)
-	var hp_center := CenterContainer.new()
-	hp_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	contents.add_child(hp_center)
+	_spacer(contents, 4)
 	var hp := ProgressBar.new()
 	hp.name = "EnemyHP"
-	hp.custom_minimum_size = Vector2(140, 28)
-	hp.show_percentage = false
+	hp.custom_minimum_size.y = 26
 	hp.max_value = maxi(1, int(enemy.get("max_hp", enemy.get("hp", 1))))
 	hp.value = int(enemy.get("hp", 0))
-	var hp_text := _label("%d / %d" % [int(enemy.get("hp", 0)), int(hp.max_value)], 16)
+	var hp_text := _label("%d / %d" % [int(hp.value), int(hp.max_value)], 16)
 	hp_text.name = "EnemyHPText"
-	BattleHPBar.apply_map_style(hp, hp_text)
-	hp.add_child(hp_text)
-	hp_center.add_child(hp)
+	BattleHPBar.apply_style(hp, hp_text)
+	contents.add_child(hp)
 	target.set_meta("enemy_hp_bar", hp)
 	target.set_meta("enemy_hp_text", hp_text)
+	_spacer(contents, 6)
 	var badges := HFlowContainer.new()
 	badges.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	badges.alignment = FlowContainer.ALIGNMENT_CENTER
-	badges.add_theme_constant_override("h_separation", 2)
+	badges.add_theme_constant_override("v_separation", 4)
 	contents.add_child(badges)
 	target.set_meta("status_badges", badges)
 	refresh_statuses(target, statuses)
-	if intent.secondary != "":
-		var tag_center := CenterContainer.new()
-		tag_center.name = "EnemyIntentDescription"
-		tag_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		tag_center.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		intent_row.add_child(tag_center)
-		var tag := PanelContainer.new()
-		tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var tag_style := StyleBoxFlat.new()
-		var guarding: bool = intent.has_block
-		tag_style.bg_color = Color("#153349") if guarding else Color("#43294f")
-		tag_style.border_color = RoleMark.DEFENSE if guarding else Color("#9870b2")
-		tag_style.set_border_width_all(1)
-		tag_style.set_corner_radius_all(2)
-		tag_style.content_margin_left = 8
-		tag_style.content_margin_right = 8
-		tag_style.content_margin_top = 5
-		tag_style.content_margin_bottom = 5
-		tag.add_theme_stylebox_override("panel", tag_style)
-		var description := _label(intent.secondary, 14, RoleMark.DEFENSE if guarding else Color.WHITE)
-		target.set_meta("intent_description_label", description)
-		description.autowrap_mode = TextServer.AUTOWRAP_OFF
-		var font: Font
-		var web_font := FontVariation.new()
-		web_font.base_font = preload("res://assets/fonts/PretendardVariable.woff2")
-		web_font.variation_opentype = {
-			TextServerManager.get_primary_interface().name_to_tag("wght"): 700.0
-		}
-		font = web_font
-		description.add_theme_font_override("font", web_font)
-		description.custom_minimum_size.x = font.get_string_size(intent.secondary, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-		tag.add_child(description)
-		tag_center.add_child(tag)
+	if crowded:
+		# FlowContainer measures wrapped rows after it gets its width. Keep the
+		# space for the rest of this view as attacks and statuses are consumed.
+		var fit_contents := func() -> void:
+			target.custom_minimum_size.y = maxf(target.custom_minimum_size.y, inset.get_combined_minimum_size().y)
+		inset.minimum_size_changed.connect(fit_contents, CONNECT_DEFERRED)
+		fit_contents.call_deferred()
+	if not intent.effects.is_empty():
+		var effects := VBoxContainer.new()
+		effects.name = "EnemyIntentDescription"
+		effects.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		effects.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		effects.add_theme_constant_override("separation", 1)
+		intent_row.add_child(effects)
+		target.set_meta("intent_effects", effects)
+		var parts: Array[String] = []
+		for effect in intent.effects:
+			parts.append(effect.text())
+			effects.add_child(_effect_line(effect))
+		target.set_meta("remaining_intent_description", " · ".join(parts))
+		if intent.has_attack and intent.custom_minimum_size.x + INTENT_GAP + effects.get_combined_minimum_size().x > INTENT_WIDTH:
+			intent_row.vertical = true
+			intent_row.add_theme_constant_override("separation", 1)
 	var place_intent := func() -> void:
 		intent_row.size = intent_row.get_combined_minimum_size()
-		var factor := minf(1.0, 192.0 / maxf(1.0, intent_row.size.x))
+		var factor := minf(1.0, INTENT_WIDTH / maxf(1.0, intent_row.size.x))
 		intent_row.scale = Vector2.ONE * factor
 		intent_row.position = Vector2((portrait.size.x - intent_row.size.x * factor) * 0.5,
 			-8.0 - intent_row.size.y * factor)
+		if crowded and -intent_row.position.y > inset.get_theme_constant("margin_top"):
+			inset.add_theme_constant_override("margin_top", ceili(-intent_row.position.y))
 	portrait.resized.connect(place_intent)
 	intent_row.minimum_size_changed.connect(place_intent, CONNECT_DEFERRED)
 	place_intent.call_deferred()
@@ -141,17 +134,18 @@ static func refresh_statuses(target: Control, statuses: Array) -> void:
 		badges.remove_child(child)
 		child.queue_free()
 	badges.visible = not statuses.is_empty()
+	# Four 36px badges fit the 146px HP bar without a trailing row.
+	badges.add_theme_constant_override("h_separation", 0 if statuses.size() >= 4 else 8)
 	for status in statuses:
 		badges.add_child(BattleIndicatorBadge.create(status, 11))
 
 
 static func consume_effect_description(target: Control, message: String, finished: bool) -> void:
-	var label = target.get_meta("intent_description_label", null) if target.has_meta("intent_description_label") else null
-	if not is_instance_valid(label):
+	if not target.has_meta("intent_effects"):
 		return
 	var remaining: Array[String] = []
-	for part in str(label.text).split(" · ", false):
-		var normalized := str(part).replace(" 획득", "").replace(" 부여", "").replace(" 회복", "").replace(" ", "")
+	for part in str(target.get_meta("remaining_intent_description")).split(" · ", false):
+		var normalized := str(part).replace("+", "").replace(" 부여", "").replace(" ", "")
 		var performed := message.replace("+", "").replace(" ", "")
 		if performed.contains(normalized) or (str(part).begins_with("버리기") and message.contains("버림")):
 			continue
@@ -161,13 +155,40 @@ static func consume_effect_description(target: Control, message: String, finishe
 
 
 static func set_effect_description(target: Control, text: String) -> void:
-	target.set_meta("remaining_intent_description", text)
-	var label = target.get_meta("intent_description_label", null) if target.has_meta("intent_description_label") else null
-	if not is_instance_valid(label):
+	if not target.has_meta("intent_effects"):
 		return
-	label.text = text
-	label.custom_minimum_size.x = label.get_theme_font("font").get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-	label.get_parent().get_parent().visible = not text.is_empty()
+	target.set_meta("remaining_intent_description", text)
+	var effects: VBoxContainer = target.get_meta("intent_effects")
+	var parts := text.split(" · ", false)
+	for line in effects.get_children():
+		line.visible = parts.has(line.get_meta("effect_text"))
+	effects.visible = not parts.is_empty()
+
+
+static func _effect_line(effect: Intent.Effect) -> HBoxContainer:
+	var line := HBoxContainer.new()
+	line.set_meta("effect_text", effect.text())
+	line.add_theme_constant_override("separation", 5)
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if effect.icon:
+		var icon := BattleIndicatorBadge.create_icon(effect.icon, 26)
+		icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		line.add_child(icon)
+	var title := effect.title.replace("플레이어 ", "내 ")
+	line.add_child(_effect_label(title, 21, effect.tint))
+	if effect.amount:
+		line.add_child(_effect_label(effect.amount, 24, effect.tint))
+	if effect.suffix:
+		line.add_child(_effect_label(effect.suffix, 18, effect.tint))
+	return line
+
+
+static func _effect_label(text: String, font_size: int, tint: Color) -> Label:
+	var label := _label(text, font_size, tint)
+	label.add_theme_font_override("font", Fonts.make(800 if font_size == 24 else 750))
+	label.add_theme_color_override("font_outline_color", Intent.OUTLINE)
+	label.add_theme_constant_override("outline_size", 5)
+	return label
 
 
 static func set_consumed_attack_hits(target: Control, count: int) -> void:

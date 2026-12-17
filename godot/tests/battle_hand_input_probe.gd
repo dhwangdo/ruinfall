@@ -152,6 +152,9 @@ func run() -> void:
 	addition_effect.update_for_elapsed_usec(800000)
 	assert(addition_effect._group_ref.get_ref().self_modulate.a < 0.5, "new stack must dim")
 	assert(addition_effect._badge == null, "addition must not show trash icon")
+	# Let the pending discard finish before destroying its animation and audio nodes.
+	while game.battle_draw_presentation.active:
+		await process_frame
 	print("PASS: key/click hold and return, solitaire priority, no hover while held, lower cancel band, expanded play band, immediate number discard, pending-add pulse without trash badge, slime, forge condition, negative energy")
 	game.queue_free()
 	await process_frame

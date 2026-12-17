@@ -181,6 +181,12 @@ const BASE_RARE_CARDS: Array[Dictionary] = [
 	{"name": "기연", "kind": "skill", "effect": "dice_serendipity", "use_mode": "untargeted", "rarity": "rare", "cost": 0, "playable": true, "description": "19+ {die}주사위를 소모해\n무작위 전설 카드 1장을 {token}토큰으로 얻습니다."},
 	{"name": "메아리", "kind": "skill", "effect": "dice_echo", "use_mode": "untargeted", "rarity": "rare", "cost": 0, "playable": true, "description": "20 {die}주사위를 소모해\n이번 턴에 사용하는 다음 카드가 3번 발동합니다."},
 	{"name": "딱정벌레 부적", "kind": "skill", "effect": "beetle_talisman", "use_mode": "unplayable", "rarity": "rare", "value": 1, "playable": false, "description": "{unusable}사용 불가.\n전투 덱에 있는 동안 {strength}힘과 {toughness}강인함을 1 얻습니다."},
+	{"name": "기요틴", "kind": "strike", "effect": "guillotine", "use_mode": "targeted", "rarity": "rare", "cost": 2, "value": 24, "playable": true, "description": "{damage}피해를 24 줍니다.\n적의 체력이 절반 이하라면 {damage}피해를 48 줍니다."},
+	{"name": "천벌", "kind": "strike", "effect": "divine_wrath", "use_mode": "untargeted", "rarity": "rare", "cost": 3, "value": 32, "all_targets": true, "exhaust": true, "playable": true, "description": "모든 적에게 {damage}피해를 32 줍니다.\n{exhaust}소멸."},
+	{"name": "절대영도", "kind": "skill", "effect": "absolute_zero", "use_mode": "untargeted", "rarity": "rare", "cost": 2, "value": 2, "block_value": 12, "grants_block": true, "playable": true, "description": "{defense}방어를 12 얻습니다.\n모든 적에게 {weak}약화를 2 부여합니다."},
+	{"name": "중갑", "kind": "skill", "effect": "heavy_armor", "use_mode": "untargeted", "rarity": "rare", "cost": 3, "value": 25, "grants_block": true, "exhaust": true, "playable": true, "description": "{defense}방어를 25 얻습니다.\n다음 턴 시작 시 반복합니다.\n{exhaust}소멸."},
+	{"name": "장송곡", "kind": "skill", "effect": "requiem", "use_mode": "untargeted", "rarity": "rare", "cost": 1, "value": 6, "exhaust": true, "rule": true, "playable": true, "description": "{rule}룰. 카드가 {exhaust}소멸할 때마다 {defense}방어를 6 얻습니다."},
+	{"name": "성채", "kind": "skill", "effect": "citadel", "use_mode": "untargeted", "rarity": "rare", "cost": 2, "value": 4, "exhaust": true, "rule": true, "playable": true, "description": "{rule}룰. 턴 종료 시 비어 있는 파일 하나당 {defense}방어를 4 얻습니다."},
 ]
 const STICKER_RARE_CARDS: Array[Dictionary] = [
 	{"name": "DIY", "kind": "skill", "effect": "diy", "use_mode": "untargeted", "rarity": "rare", "cost": 0, "playable": true, "description": "서로 다른 스티커를 3개까지 붙일 수 있습니다."},
@@ -188,8 +194,15 @@ const STICKER_RARE_CARDS: Array[Dictionary] = [
 const RARE_CARDS := BASE_RARE_CARDS + STICKER_RARE_CARDS if CardStickers.ENABLED else BASE_RARE_CARDS
 
 const LEGENDARY_CARDS: Array[Dictionary] = [
-	{"name": "레오", "kind": "skill", "effect": "leo", "use_mode": "untargeted", "rarity": "legendary", "cost": 2, "value": 0, "exhaust": true, "rule": true, "playable": true, "description": "{rule}룰. 내 모든 공격 카드가 2번씩 발동합니다."},
+	{"name": "레오", "kind": "skill", "effect": "leo", "use_mode": "untargeted", "rarity": "legendary", "cost": 1, "value": 0, "exhaust": true, "rule": true, "playable": true, "description": "{rule}룰. 내 모든 공격 카드가 2번씩 발동합니다."},
 	{"name": "호롤로지움", "kind": "skill", "effect": "horologium", "use_mode": "untargeted", "rarity": "legendary", "cost": 0, "value": 1, "exhaust": true, "playable": true, "description": "이 턴이 끝나면 추가 턴을 1번 얻습니다.\n{exhaust}소멸."},
+	{"name": "아리에스", "kind": "skill", "effect": "aries", "use_mode": "untargeted", "rarity": "legendary", "cost": 2, "value": 3, "exhaust": true, "rule": true, "playable": true, "description": "{rule}룰. 턴 시작 시 에너지를 3 얻습니다."},
+	{"name": "피닉스", "kind": "skill", "effect": "phoenix", "use_mode": "unplayable", "rarity": "legendary", "value": 50, "playable": false, "description": "{unusable}사용 불가.\n전투 덱에 있는 동안 사망 시 최대 체력의 50%를 회복하고 모든 적에게 {damage}피해를 50 줍니다.\n{permanent}영구 소멸."},
+	{"name": "타우루스", "kind": "skill", "effect": "taurus", "use_mode": "untargeted", "rarity": "legendary", "cost": 1, "value": 3, "playable": true, "description": "{strength}힘과 {toughness}강인함을 3 얻습니다."},
+	{"name": "비르고", "kind": "skill", "effect": "virgo", "use_mode": "untargeted", "rarity": "legendary", "cost": 0, "draw": 3, "playable": true, "description": "모든 디버프를 제거합니다.\n카드를 3장 뽑습니다."},
+	{"name": "에리다누스", "kind": "skill", "effect": "eridanus", "use_mode": "untargeted", "rarity": "legendary", "cost": 2, "value": 3, "exhaust": true, "rule": true, "playable": true, "description": "{rule}룰. 매 턴 파일 맨 위의 카드를 총 3장까지 직접 사용할 수 있습니다."},
+	{"name": "크럭스", "kind": "skill", "effect": "crux", "use_mode": "untargeted", "rarity": "legendary", "cost": 0, "value": 5, "exhaust": true, "rule": true, "playable": true, "description": "{rule}룰. 턴 시작 시 {star}★을 5개 얻습니다."},
+	{"name": "벨라", "kind": "skill", "effect": "vela", "use_mode": "untargeted", "rarity": "legendary", "cost": 0, "value": 3, "exhaust": true, "playable": true, "description": "{invincible}무적을 3 얻습니다.\n{exhaust}소멸."},
 ]
 
 const SOLAR_FRAGMENT := {
@@ -356,15 +369,14 @@ static func create_region_deck(region_number: int, first_id: int, random: Random
 			permanent_count += int(count)
 		var editions := GenerationModel.editions_for(shape, random)
 		# One single-card roll applies to the whole generated deck.
-		var has_bound_legend := editions.has("legendLeo") or editions.has("legendHorologium")
-		var single_card_deck := permanent_count == 0 and not has_bound_legend and random.randf() < SINGLE_CARD_DECK_CHANCE
+		var bound_legend_count := DeckEditions.bound_count(editions)
+		var single_card_deck := permanent_count == 0 and bound_legend_count == 0 and random.randf() < SINGLE_CARD_DECK_CHANCE
 		var single_blueprint: Dictionary = _single_card_deck_blueprint(editions, random) if single_card_deck else {}
 		var capacity := 20 + 5 * int(shape.x)
 		if editions.has("gambit"):
 			capacity -= 20
 		if editions.has("fantastic"):
 			capacity = floori(float(capacity) * 0.8)
-		var bound_legend_count := int(editions.has("legendLeo")) + int(editions.has("legendHorologium"))
 		var rare_slots := int(shape.y1) + int(shape.y2) + bound_legend_count
 		if capacity <= 0 or rare_slots > capacity or (not single_card_deck and capacity - rare_slots < 2):
 			continue
@@ -376,13 +388,12 @@ static func create_region_deck(region_number: int, first_id: int, random: Random
 				rare_bag = RARE_CARDS.duplicate()
 			cards.append(_make_card(rare_bag.pop_at(CardSampling.weighted_card_index(rare_bag, random)), next_id))
 			next_id += 1
-		if editions.has("legendLeo"):
-			var legend := _make_card(LEGENDARY_CARDS[0], next_id)
-			legend["edition_bound"] = true
-			cards.append(legend)
-			next_id += 1
-		if editions.has("legendHorologium"):
-			var legend := _make_card(LEGENDARY_CARDS[1], next_id)
+		var legends := LEGENDARY_CARDS.duplicate()
+		for i in editions.size():
+			if editions[i] not in DeckEditions.LEGEND_SLOTS:
+				continue
+			var legend := _make_card(legends.pop_at(random.randi_range(0, legends.size() - 1)), next_id)
+			editions[i] = "legend" + str(legend.effect).capitalize()
 			legend["edition_bound"] = true
 			cards.append(legend)
 			next_id += 1

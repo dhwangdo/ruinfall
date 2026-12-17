@@ -3,8 +3,12 @@ extends Control
 const MapView = preload("res://scripts/map_view.gd")
 const TileArt = preload("res://scripts/void_tile_art.gd")
 const TYPEFACE = preload("res://assets/fonts/MaruBuri-Bold.ttf")
+const SKY_STARS := [Vector2(0.13, 0.53), Vector2(0.32, 0.11), Vector2(0.78, 0.23), Vector2(0.87, 0.76)]
+const FIRST_STAR_DEPTH := 4.5 # Screen heights below the title.
+const FALL_BRIGHTNESS := 3.5
 const CELL := 90
 signal landed
+signal selection_changed
 
 const DESCENT_HEIGHTS := 10.0
 const DESCENT_SECONDS := 2.0
@@ -18,6 +22,7 @@ var _stars: Array[Dictionary] = []
 var _elapsed := 0.0
 var _title := Label.new()
 var menu := VBoxContainer.new()
+var _selected: Button
 
 
 func _ready() -> void:
@@ -36,20 +41,56 @@ func _ready() -> void:
 	_title.add_theme_font_override("font", lettering)
 	_title.add_theme_color_override("font_color", Color("#ec9985") if defeat else Color("#f5e6bf"))
 	menu.add_child(_title)
-	if defeat:
-		var reason := Label.new()
-		reason.text = "체력이 0이 되었습니다."
-		reason.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		reason.add_theme_color_override("font_color", Color("#bbb4af"))
-		menu.add_child(reason)
-	var space := Control.new()
-	space.custom_minimum_size.y = 26 if defeat else 48
-	menu.add_child(space)
+	if not defeat:
+		var space := Control.new()
+		space.custom_minimum_size.y = 48
+		menu.add_child(space)
 	resized.connect(_layout)
 	_layout()
 
 
 func menu_item(caption: String, action: Callable, primary := false) -> Button:
+	var button := _menu_button(caption, action, primary)
+	menu.add_child(button)
+	return button
+
+
+func enable_navigation() -> void:
+	var buttons := menu.get_children().filter(func(child): return child is Button)
+	_selected = buttons[0]
+	for i in buttons.size():
+		var button: Button = buttons[i]
+		button.focus_neighbor_top = button.get_path_to(buttons[i - 1])
+		button.focus_neighbor_bottom = button.get_path_to(buttons[(i + 1) % buttons.size()])
+		button.focus_neighbor_left = button.focus_neighbor_top
+		button.focus_neighbor_right = button.focus_neighbor_bottom
+		button.mouse_entered.connect(button.grab_focus)
+		button.focus_entered.connect(_select.bind(button))
+		var normal := button.get_theme_color("font_color")
+		button.add_theme_color_override("font_hover_color", normal)
+		button.focus_exited.connect(func():
+			button.add_theme_color_override("font_color", normal)
+			button.add_theme_color_override("font_hover_color", normal)
+		)
+	_selected.grab_focus()
+
+
+func _select(button: Button) -> void:
+	var highlight := button.get_theme_color("font_focus_color")
+	button.add_theme_color_override("font_color", highlight)
+	button.add_theme_color_override("font_hover_color", highlight)
+	if button != _selected:
+		_selected = button
+		selection_changed.emit()
+
+
+func set_settings_open(open: bool) -> void:
+	menu.focus_behavior_recursive = FOCUS_BEHAVIOR_DISABLED if open else FOCUS_BEHAVIOR_INHERITED
+	if not open:
+		_selected.grab_focus()
+
+
+func _menu_button(caption: String, action: Callable, primary := false) -> Button:
 	var button := Button.new()
 	button.text = caption
 	button.custom_minimum_size = Vector2(204, 52)
@@ -64,23 +105,25 @@ func menu_item(caption: String, action: Callable, primary := false) -> Button:
 	button.mouse_default_cursor_shape = CURSOR_POINTING_HAND
 	if action.is_valid():
 		button.pressed.connect(action)
-	menu.add_child(button)
 	return button
 
 
 func _layout() -> void:
 	_title.add_theme_font_size_override("font_size", clampi(int((size.x - 110) / 6.1), 30, 52 if defeat else 88))
 	_stars.clear()
-	_add_star_rows(0, ceili(size.y / CELL) + 1)
 
 
 func _add_star_rows(first: int, last: int) -> void:
 	for y in range(first, last):
+		# Keep region 1's sparse stars visible during the fast part of the fall.
+		var brightness := lerpf(1.0, FALL_BRIGHTNESS, smoothstep(0.0, 3.5 * size.y, y * CELL))
 		for x in range(ceili(size.x / CELL)):
 			var rect := Rect2(x * CELL, y * CELL, CELL, CELL)
-			var delta := (rect.get_center() - size * 0.5).abs()
-			var dim := 0.13 if y * CELL < size.y and delta.x < _title.get_minimum_size().x * 0.5 and delta.y < 174 else 1.0
-			_stars.append({"pos": Vector2i(x, y), "rect": rect, "region": 5, "dim": dim, "north_ledge": false})
+			var dim := brightness
+			if defeat:
+				var delta := (rect.get_center() - size * 0.5).abs()
+				dim = 0.13 if y * CELL < size.y and delta.x < _title.get_minimum_size().x * 0.5 and delta.y < 174 else 1.0
+			_stars.append({"pos": Vector2i(x, y), "rect": rect, "region": 5 if defeat else 1, "dim": dim, "north_ledge": false})
 
 
 func begin_descent() -> void:
@@ -120,9 +163,25 @@ func _process(delta: float) -> void:
 		landed.emit()
 
 
+func _draw_sky_stars() -> void:
+	var shift := Vector2(0, -_descent * size.y)
+	for i in SKY_STARS.size():
+		var pos: Vector2 = (SKY_STARS[i] * size + shift).round()
+		var light := 0.43 + 0.21 * sin(_elapsed * (1.7 + 0.25 * i) + i * 2.2)
+		draw_rect(Rect2(pos - Vector2.ONE, Vector2(2, 2)), Color(0.84, 0.89, 1.0, light))
+
+
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), TileArt.void_background_color())
+	var background := TileArt.void_background_color()
 	var offset := (_descent + _extra_scroll) * size.y
+	if not defeat:
+		offset -= FIRST_STAR_DEPTH * size.y
+		background = Color.BLACK.lerp(background, smoothstep(-size.y, size.y, offset))
+	draw_rect(Rect2(Vector2.ZERO, size), background)
+	if not defeat and _descent < 1.0:
+		_draw_sky_stars()
+	if offset + size.y <= 0.0 or size.x <= 0.0:
+		return
 	var columns := ceili(size.x / CELL)
 	var first := maxi(0, floori(offset / CELL) - 1) * columns
 	var last := (ceili((offset + size.y) / CELL) + 1) * columns
@@ -130,3 +189,7 @@ func _draw() -> void:
 		_add_star_rows(_stars.size() / columns, last / columns)
 	draw_set_transform(Vector2(0, -offset))
 	MapView.draw_stars(self, _stars.slice(first, last), _elapsed)
+	if not defeat and _descent > DESCENT_HEIGHTS - 1.0:
+		var landing := smoothstep(DESCENT_HEIGHTS - 1.0, DESCENT_HEIGHTS, _descent)
+		draw_set_transform(Vector2.ZERO)
+		draw_rect(Rect2(Vector2.ZERO, size), Color(background, landing * (1.0 - 1.0 / FALL_BRIGHTNESS)))

@@ -32,6 +32,13 @@ func handle_input(event: InputEvent, game: Control) -> bool:
 				and str(native_payload.get("source", "")) == "hand":
 			card_id = int(native_payload.get("card_id", -1))
 			pointer_drag = true
+		elif native_payload is Dictionary and native_payload.get("source") == "file" \
+				and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed \
+				and game.BattleRules.eridanus_remaining(game._battle_state_for_card_play()) > 0:
+			var destination := drop_destination(game, event.position, native_payload)
+			if destination.get("kind") in ["enemy", "center"]:
+				_commit_or_cancel(game, event.position)
+				return true
 	if grace_release_pending and Time.get_ticks_msec() >= keyboard_grace_until_ms:
 		_cancel(game)
 	var active := card_id >= 0
@@ -100,8 +107,7 @@ func handle_input(event: InputEvent, game: Control) -> bool:
 	var pending_discard_count := int(game.battle_state.get("pending_discard_count", 0))
 	var forced_discard_active: bool = pending_play_id >= 0 and pending_discard_count > 0 \
 		and str(game.battle_state.get("status", "")) == "playing" and not game.battle_turn_resolving
-	if (not game._battle_drop_available() and not forced_discard_active) \
-			or not game.battle_card_ledger_open.is_empty():
+	if not game._battle_drop_available() and not forced_discard_active:
 		return false
 	var index: int = event.keycode - KEY_1
 	if viewport.gui_is_dragging() and not active:
@@ -212,7 +218,7 @@ func _commit_or_cancel(game: Control, point: Vector2) -> void:
 	var viewport := game.get_viewport()
 	var payload: Dictionary = viewport.gui_get_drag_data().duplicate(true)
 	var destination := drop_destination(game, point, payload)
-	var card: Dictionary = game._battle_hand_card(int(payload.get("card_id", -1)))
+	var card: Dictionary = game.BattleRules.play_source_card(game._battle_state_for_card_play(), int(payload.get("card_id", -1)))
 	var play_attempt := not destination.is_empty() and str(destination["kind"]) != "file"
 	if destination.is_empty() and game.BattleFreePlayDrop.in_play_band(game.active_battle_hand_area, point):
 		play_attempt = _over_enemy(game, point) or not CardUse.requires_target(card)
@@ -263,7 +269,7 @@ func drop_destination(game: Control, point: Vector2, payload: Dictionary) -> Dic
 		target = target.get_parent() as Control
 	if not hovered_dest.is_empty() and str(hovered_dest.get("kind", "")) in ["file", "enemy"]:
 		return hovered_dest
-	if str(payload.get("source", "")) == "hand":
+	if str(payload.get("source", "")) in ["hand", "file"]:
 		var enemy_dest := _enemy_drop_at(game, point, payload)
 		if not enemy_dest.is_empty():
 			return enemy_dest

@@ -1,6 +1,18 @@
 extends Control
 
-const ICON_DESIGN_SIZE := Vector2(48.0, 48.0)
+const Fonts = preload("res://scripts/game_fonts.gd")
+const FONT_SIZE := 26
+const OUTLINE := Color("#061012")
+const TEXT_X := 32
+const SHIELD_SVG := """<svg xmlns="http://www.w3.org/2000/svg" width="28" height="32">
+	<path fill="#86caff" stroke="#061012" stroke-width="2" stroke-linejoin="round" d="M14 2.5L26 6.5L25 17Q24.5 24 14 29.5Q3.5 24 3 17L2 6.5Z"/>
+	<path fill="#246da5" d="M14 6.5L22 9.2L21.3 17Q20.8 21.6 14 25Z"/>
+</svg>"""
+static var _shield_texture: ImageTexture
+const SPARK := [
+	Vector2(10, 1), Vector2(13, 9), Vector2(20, 12), Vector2(13, 15),
+	Vector2(10, 23), Vector2(7, 15), Vector2(0, 12), Vector2(7, 9),
+]
 const BLOCK_COLOR := Color("#246da5")
 const RESISTANCE_COLOR := Color("#7851a6")
 
@@ -11,41 +23,33 @@ var shield_color := BLOCK_COLOR
 func configure(kind: String, value: int) -> void:
 	amount = maxi(0, value)
 	shield_color = RESISTANCE_COLOR if kind == "magic" else BLOCK_COLOR
-	custom_minimum_size = Vector2(58, 58)
+	if kind != "magic":
+		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		if _shield_texture == null:
+			var image := Image.new()
+			image.load_svg_from_string(SHIELD_SVG, 4.0)
+			image.fix_alpha_edges()
+			image.generate_mipmaps()
+			_shield_texture = ImageTexture.create_from_image(image)
+	var width := Fonts.make(800).get_string_size(str(amount), HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE).x
+	custom_minimum_size = Vector2(TEXT_X + width, 32)
+	size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	queue_redraw()
 
 
 func _draw() -> void:
 	if amount <= 0:
 		return
-	var icon_scale := minf(size.x / ICON_DESIGN_SIZE.x, size.y / ICON_DESIGN_SIZE.y)
-	if icon_scale <= 0.0:
-		return
-	var icon_size := ICON_DESIGN_SIZE * icon_scale
-	var icon_origin := (size - icon_size) * 0.5
-	var points := PackedVector2Array([
-		Vector2(24.0, 0.0),
-		Vector2(46.0, 8.0),
-		Vector2(42.0, 34.0),
-		Vector2(24.0, 48.0),
-		Vector2(6.0, 34.0),
-		Vector2(2.0, 8.0),
-	])
-	for index in range(points.size()):
-		points[index] = icon_origin + points[index] * icon_scale
-	draw_colored_polygon(points, shield_color)
-	var web_font := FontVariation.new()
-	web_font.base_font = preload("res://assets/fonts/PretendardVariable.woff2")
-	web_font.variation_opentype = {
-		TextServerManager.get_primary_interface().name_to_tag("wght"): 800.0
-	}
-	var font: Font = web_font
-	if font == null:
-		return
-	var value_text := str(amount)
-	var text_size := 25
-	var text_width := font.get_string_size(value_text, HORIZONTAL_ALIGNMENT_LEFT, -1, text_size).x
-	var text_x := icon_origin.x + (icon_size.x - text_width) * 0.5
-	var baseline := icon_origin.y + 31.0 * icon_scale
-	draw_string(font, Vector2(text_x, baseline), value_text,
-		HORIZONTAL_ALIGNMENT_LEFT, -1.0, text_size, Color.WHITE)
+	var magic := shield_color == RESISTANCE_COLOR
+	var tint := Color("#e1bdff") if magic else Color("#9bdbff")
+	if magic:
+		draw_set_transform(Vector2.ZERO, 0, Vector2.ONE * (32.0 / 24.0))
+		draw_polyline(SPARK + [SPARK[0]], OUTLINE, 2.4, true)
+		draw_colored_polygon(SPARK, Color("#d1a7ff"))
+		draw_set_transform(Vector2.ZERO)
+	else:
+		draw_texture_rect(_shield_texture, Rect2(0, 0, 28, 32), false)
+	var font := Fonts.make(800)
+	var at := Vector2(TEXT_X, 25)
+	draw_string_outline(font, at, str(amount), HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE, 5, OUTLINE)
+	draw_string(font, at, str(amount), HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE, tint)

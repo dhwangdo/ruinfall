@@ -56,13 +56,16 @@ func _initialize() -> void:
 			var all_region_walkable: Dictionary = {}
 			for raw_cell in walkable.keys():
 				var cell: Vector2i = raw_cell
-				if cell.y >= start_y and cell.y <= end_y:
+				if cell.y >= start_y and cell.y <= end_y and MapRules.is_walkable(map_data, cell):
 					all_region_walkable[cell] = true
 			var start_cell := Vector2i(MapRules.START.x, start_y)
 			if not all_region_walkable.has(start_cell):
 				start_cell = Vector2i(MapRules.START.x, start_y + MapRules.REGION_HEIGHT / 2)
 			var open_vis := _bfs_reachable(all_region_walkable, {}, start_cell)
 			var closed_vis := _bfs_reachable(all_region_walkable, gates_in_region, start_cell)
+			for portal: Vector2i in map_data.portal_positions:
+				if MapRules.region_index_at(portal) == region:
+					assert(closed_vis.has(portal + Vector2i.UP), "Portal approach blocked by facilities")
 			assert(closed_vis.size() == open_vis.size() - gates_in_region.size(),
 				"Gates disconnected reachable tiles in seed %d region %d: closed=%d open=%d gates=%d" % [
 					seed_val, region, closed_vis.size(), open_vis.size(), gates_in_region.size()])
@@ -100,10 +103,15 @@ func _initialize() -> void:
 	assert(bool(GateRules.evaluate_option(run_state, {"category": "proof", "kind": "proof_low_hp", "threshold": 10})["ok"]))
 	assert(GateRules.apply_option(run_state, {"category": "proof", "kind": "proof_low_hp", "threshold": 10}))
 	assert(int(run_state["player_hp"]) == 10)
-	# Legacy sticker costs must not consume inventory cards while stickers are disabled.
-	var opt_moon := {"category": "inventory_card", "kind": "inv_specific_sticker_card", "sticker_id": "moonstone", "count": 1}
-	assert(GateRules.matching_inventory_cards(run_state, opt_moon).is_empty())
-	assert(not GateRules.apply_option(run_state, opt_moon, 51))
+	# Retired card payments are replaced on load and cannot consume cards.
+	var retired := [{"kind": "inv_rare_card"}, {"kind": "inv_sticker_card"}, {"kind": "inv_specific_sticker_card"}]
+	var gate := {"opened": false, "options": retired}
+	GateRules.normalize_closed_gate_costs({"gates": {Vector2i.ZERO: gate}})
+	assert(gate.options.size() == 3)
+	for option in gate.options:
+		assert(not option.kind.begins_with("inv_"))
+	for option in retired:
+		assert(not GateRules.apply_option(run_state, option))
 	assert(run_state.inventory_cards.size() == 2)
 	# Debt stacking & enemy strength.
 	assert(GateRules.apply_option(run_state, {"category": "debt", "kind": "debt_enemy_strength", "amount": 3}))

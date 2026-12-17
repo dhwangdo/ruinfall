@@ -3,15 +3,12 @@ class_name MapDebugEnemyCodex
 
 const EnemyCatalog = preload("res://scripts/enemy_catalog.gd")
 
-const REGION_TWO_SINGLE_INDEXES := [2, 4, 6, 27, 30, 34]
-const REGION_THREE_SINGLE_INDEXES := [11, 13]
-
 
 static func get_entries() -> Array[Dictionary]:
 	var entries: Array[Dictionary] = []
 	_append_region(entries, 1, EnemyCatalog.REGION_ONE_SINGLES, EnemyCatalog.REGION_ONE_PAIR_IDS)
-	_append_region(entries, 2, REGION_TWO_SINGLE_INDEXES, range(36, 66))
-	_append_region(entries, 3, REGION_THREE_SINGLE_INDEXES, [])
+	_append_region(entries, 2, EnemyCatalog.REGION_TWO_SINGLES, EnemyCatalog.REGION_TWO_PAIR_IDS)
+	_append_region(entries, 3, EnemyCatalog.REGION_THREE_SINGLES, EnemyCatalog.REGION_THREE_PAIR_IDS)
 	entries.sort_custom(func(left: Dictionary, right: Dictionary) -> bool:
 		var left_region := int(left["regions"][0])
 		var right_region := int(right["regions"][0])
@@ -27,23 +24,10 @@ static func _append_region(entries: Array[Dictionary], region: int, singles: Arr
 	for encounter_index in pairs:
 		indexes.append(int(encounter_index))
 	for encounter_index in indexes:
-		var blueprints := _blueprints_for_encounter(encounter_index)
+		var blueprints := EnemyCatalog.encounter_blueprints(encounter_index)
 		if blueprints.is_empty():
 			continue
 		entries.append(_make_entry(encounter_index, region, blueprints))
-
-
-static func _blueprints_for_encounter(encounter_index: int) -> Array[Dictionary]:
-	if encounter_index >= 36 and encounter_index < 66:
-		var pair_index := encounter_index - 36
-		var candidates: Array[Dictionary] = EnemyCatalog._region_two_pair_candidates()
-		var first_index := int(pair_index / 5)
-		var second_order := pair_index % 5
-		var second_index := second_order if second_order < first_index else second_order + 1
-		return [candidates[first_index].duplicate(true), candidates[second_index].duplicate(true)]
-	if encounter_index >= 66 and encounter_index < 86:
-		return EnemyCatalog._region_one_pair_blueprints(encounter_index)
-	return EnemyCatalog._single_encounter_blueprints(encounter_index)
 
 
 static func _make_entry(encounter_index: int, region: int, blueprints: Array[Dictionary]) -> Dictionary:

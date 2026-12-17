@@ -32,15 +32,19 @@ func _arrange() -> void:
 	var count := targets.size()
 	var rows := ceili(float(count) / 2.0)
 	var columns := 1 if count == 1 else 2
-	# The back column sits halfway between the front column's rows.
+	# Preserve the old pair offset. For even groups trim the stagger before scaling.
+	var row_step := (natural.y * 0.80 if count == 2 else natural.y) + GAP
 	var stagger := 0.2 if count == 2 else 0.5
+	if count > 2 and count % 2 == 0:
+		stagger = clampf((size.y + GAP) / row_step - rows, 0.16, 0.5)
 	var row_count := float(rows) + (stagger if count % 2 == 0 and count > 1 else 0.0)
 	var column_step := minf(natural.x, 156.0) + GAP
-	var row_step := natural.y * 0.80 + GAP
 	var extent := Vector2(natural.x + column_step * (columns - 1),
 		natural.y + row_step * (row_count - 1.0))
 	var factor := minf(1.0, minf(size.x / extent.x, size.y / extent.y))
 	var origin := (size - extent * factor) * 0.5
+	if count > 2:
+		origin.y = minf(size.y - extent.y * factor, board.size.y * 0.55 - position.y - extent.y * factor * 0.5)
 	for index in count:
 		var column := index % 2
 		var row := float(index / 2) + (stagger if column == 1 else 0.0)

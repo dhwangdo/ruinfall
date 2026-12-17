@@ -2,7 +2,7 @@ extends RefCounted
 class_name PortCardDescriptionText
 
 const EMPHASIS_700_FONT := "res://assets/fonts/PretendardVariable700.tres"
-const Colors = preload("res://scripts/keyword_colors.gd")
+const KEYWORD_COLORS := {"방어": "#17639c", "마법 저항": "#7341a5", "★": "#89601e"}
 const Keywords = preload("res://scripts/card_keywords.gd")
 const CardUse = preload("res://scripts/card_use.gd")
 static var _numbers: RegEx
@@ -27,23 +27,27 @@ static func _escape(text: String) -> String:
 	return escaped
 
 
+static func _render_keyword(token: String) -> String:
+	var rendered := "[b]%s[/b]" % _escape(token)
+	if token == "★":
+		rendered = "[font=%s]★[/font]" % EMPHASIS_700_FONT
+	if KEYWORD_COLORS.has(token):
+		return "[color=%s]%s[/color]" % [KEYWORD_COLORS[token], rendered]
+	return rendered
+
+
 static func to_bbcode(source: String, _context_source: String = "") -> String:
 	var result := ""
 	var offset := 0
 	for span in Keywords.marked_spans(source):
 		result += _emphasize_numbers(source.substr(offset, int(span.start) - offset))
-		var token := str(span.label)
-		var rendered := "[b]%s[/b]" % _escape(token)
-		if token == "★":
-			rendered = "[font=%s]★[/font]" % EMPHASIS_700_FONT
-		result += "[color=%s]%s[/color]" % [Colors.color_for(token), rendered]
+		result += _render_keyword(str(span.label))
 		offset = int(span.end)
 	result += _emphasize_numbers(source.substr(offset))
 	if source.contains("{forge}재련"):
 		for requirement: String in CardUse.FORGE_ROLES:
 			var role := requirement.trim_suffix(" 카드")
-			var colored := "[color=%s][b]%s[/b][/color]" % [Colors.color_for(role), role]
-			result = result.replace("[lb]" + requirement + "[rb]", "[lb]" + colored + " 카드[rb]")
+			result = result.replace("[lb]" + requirement + "[rb]", "[lb]%s 카드[rb]" % _render_keyword(role))
 	return result
 
 

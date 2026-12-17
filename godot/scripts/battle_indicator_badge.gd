@@ -1,10 +1,37 @@
 extends RefCounted
 
 const TooltipBindings = preload("res://scripts/tooltip_bindings.gd")
-const DeckIconArt = preload("res://scripts/deck_icon_art.gd")
-static var _debuff_aura_texture: GradientTexture2D
+const StatusRules = preload("res://scripts/battle_status_rules.gd")
 
 const ICONS := {
+	"placeholder_buff": preload("res://assets/ui/status/placeholder_buff.svg"),
+	"placeholder_debuff": preload("res://assets/ui/status/placeholder_debuff.svg"),
+	"fortitude": preload("res://assets/ui/status/fortitude.svg"),
+	"repeat_card": preload("res://assets/ui/status/repeat_card.svg"),
+	"double_damage": preload("res://assets/ui/status/double_damage.svg"),
+	"self_destruct": preload("res://assets/ui/status/self_destruct.svg"),
+	"gnaw": preload("res://assets/ui/status/gnaw.svg"),
+	"puppet": preload("res://assets/ui/status/puppet.svg"),
+	"ambush": preload("res://assets/ui/status/ambush.svg"),
+	"growth": preload("res://assets/ui/status/growth.svg"),
+	"enrage": preload("res://assets/ui/status/enrage.svg"),
+	"powder": preload("res://assets/ui/status/powder.svg"),
+	"tracking": preload("res://assets/ui/status/tracking.svg"),
+	"hammer": preload("res://assets/ui/status/hammer.svg"),
+	"shackle": preload("res://assets/ui/status/shackle.svg"),
+	"seal": preload("res://assets/ui/status/seal.svg"),
+	"slime": preload("res://assets/ui/status/slime.svg"),
+	"resonance": preload("res://assets/ui/status/resonance.svg"),
+	"confiscate": preload("res://assets/ui/status/confiscate.svg"),
+	"exposed": preload("res://assets/ui/status/exposed.svg"),
+	"boon": preload("res://assets/ui/status/boon.svg"),
+	"berserk": preload("res://assets/ui/status/berserk.svg"),
+	"thorns": preload("res://assets/ui/status/thorns.svg"),
+	"sturdy": preload("res://assets/ui/status/sturdy.svg"),
+	"swift": preload("res://assets/ui/status/swift.svg"),
+	"edition_recycle": preload("res://assets/ui/status/edition_recycle.svg"),
+	"temporary_strength": preload("res://assets/ui/status/temporary_strength.svg"),
+	"strength": preload("res://assets/ui/status/strength.svg"),
 	"weak": preload("res://assets/ui/status/weak.svg"),
 	"vulnerable": preload("res://assets/ui/status/vulnerable.svg"),
 	"corrosion": preload("res://assets/ui/status/corrosion.svg"),
@@ -32,46 +59,86 @@ const ICONS := {
 	"edition_fantastic": preload("res://assets/ui/status/edition_fantastic.svg"),
 	"edition_legendLeo": preload("res://assets/ui/status/edition_legendCassiopeia.svg"),
 	"edition_legendHorologium": preload("res://assets/ui/status/edition_legendCassiopeia.svg"),
-	"edition_metallurgy": preload("res://assets/ui/status/edition_quickHammer.svg"),
-	"edition_giant": preload("res://assets/ui/status/buff.svg"),
+	"edition_metallurgy": preload("res://assets/ui/status/edition_metallurgy.svg"),
+	"edition_giant": preload("res://assets/ui/status/edition_giant.svg"),
 	"edition_freeEdit": preload("res://assets/ui/status/rule.svg"),
 	"edition_royal": preload("res://assets/ui/status/edition_legendCassiopeia.svg"),
-	"edition_ace": preload("res://assets/ui/status/dice.svg"),
+	"edition_ace": preload("res://assets/ui/status/edition_ace.svg"),
 	"edition_openingRoll": preload("res://assets/ui/status/dice.svg"),
-	"edition_bigPocket": preload("res://assets/ui/status/dice.svg"),
-	"edition_arcana": preload("res://assets/ui/status/dice.svg"),
+	"edition_bigPocket": preload("res://assets/ui/status/edition_bigPocket.svg"),
+	"edition_arcana": preload("res://assets/ui/status/edition_arcana.svg"),
+}
+
+
+const ENEMY_TRAITS := {
+	"자폭": "self_destruct",
+	"갉아먹기": "gnaw",
+	"인형 조종": "puppet",
+	"빈틈 노리기": "ambush",
+	"거미줄": "web",
+	"유물": "placeholder_buff",
+	"성장": "growth",
+	"격노": "enrage",
+	"화약": "powder",
+	"추적": "tracking",
+	"묵직한 망치": "hammer",
+	"족쇄": "shackle",
+	"봉인": "seal",
+	"발효 점액": "slime",
+	"피의 공명": "resonance",
+	"압수": "confiscate",
+	"무리 사냥": "growth",
+	"호위": "shield",
+	"모래 정화": "placeholder_buff",
+	"보물": "placeholder_buff",
+	"분신": "placeholder_buff",
+	"받는 피해": "exposed",
+	"가호": "boon",
+	"광폭화": "berserk",
+	"가시": "thorns",
+	"단단함": "sturdy",
+	"재빠름 준비": "swift",
 }
 
 
 static func status(text: String, tooltip: String, enemy := false) -> Dictionary:
-	var status_id := "buff"
-	for entry in [
-		["약화", "weak"], ["취약", "vulnerable"], ["부식", "corrosion"],
-		["마비", "paralysis"], ["혼란", "confusion"],
-	]:
-		if text.begins_with(entry[0]):
-			status_id = entry[1]
+	var status_id := "placeholder_buff"
+	var category := "buff"
+	for kind in StatusRules.DEBUFFS:
+		if text.begins_with(StatusRules.LABELS[kind]):
+			category = "debuff"
+			status_id = kind if ICONS.has(kind) else "placeholder_debuff"
 			break
-	var category := "debuff" if status_id != "buff" else "buff"
-	if status_id == "buff":
-		if text.begins_with("강인함") or text.begins_with("방어 "):
+	if category == "buff":
+		if text.begins_with("힘 "):
+			status_id = "strength"
+		elif text.begins_with("임시 힘 ") or text.begins_with("이번 턴 힘 "):
+			status_id = "temporary_strength"
+		elif text.begins_with("강인함"):
+			status_id = "fortitude"
+		elif text.begins_with("방어 "):
 			status_id = "shield"
 		elif text.begins_with("무적"):
 			status_id = "invincible"
 		elif text.contains("마법 저항"):
 			status_id = "magic_resistance"
-		elif text.begins_with("다음 공격") or text.begins_with("다음 카드"):
+		elif text.begins_with("다음 공격 피해"):
+			status_id = "double_damage"
+		elif text.begins_with("다음 카드"):
+			status_id = "repeat_card"
+		elif text.begins_with("다음 공격"):
 			status_id = "repeat_attack"
 		elif text.begins_with("주사위"):
 			status_id = "dice"
-		elif text.begins_with("거미줄"):
-			status_id = "web"
-			category = "trait"
 		elif text.begins_with("행동 불가"):
 			status_id = "stunned"
-		elif enemy and not (text.begins_with("힘 ") or text.begins_with("임시 힘 ")):
-			status_id = "trait"
+		elif enemy or text.begins_with("거미줄"):
 			category = "trait"
+			status_id = "trait"
+			for prefix in ENEMY_TRAITS:
+				if text.begins_with(prefix):
+					status_id = ENEMY_TRAITS[prefix]
+					break
 	var parts := text.split(" ", false)
 	var title := text
 	var number := ""
@@ -85,29 +152,27 @@ static func status(text: String, tooltip: String, enemy := false) -> Dictionary:
 
 static func create(indicator: Dictionary, _font_size := 13) -> Control:
 	var category := str(indicator.get("category", "trait"))
-	var icon_id := str(indicator.get("id", category))
+	var icon_id := str(indicator.get("id", ""))
 	if category == "edition":
-		icon_id = "edition"
+		icon_id = "edition_" + str(indicator.get("edition_id", ""))
 	if not ICONS.has(icon_id):
-		icon_id = category if ICONS.has(category) else "trait"
-	var badge := Control.new()
+		if category in ["buff", "debuff"]:
+			icon_id = "placeholder_" + category
+		else:
+			icon_id = category if ICONS.has(category) else "trait"
+	var number := str(indicator.get("number", ""))
+	var below := not number.is_empty() and icon_id != "dice"
+	# Let the flow measure the complete icon and count together.
+	var badge: Control = VBoxContainer.new() if below else Control.new()
 	badge.custom_minimum_size = Vector2(36, 36)
 	var icon_size := 36 if category == "edition" or icon_id == "dice" else 32
-	var icon := _icon(icon_id, icon_size)
-	icon.position = (Vector2(36, 36) - icon.size) * 0.5
+	var icon := create_icon(ICONS[icon_id], icon_size)
+	if below:
+		badge.add_theme_constant_override("separation", 0)
+		icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	else:
+		icon.position = (Vector2(36, 36) - icon.size) * 0.5
 	badge.add_child(icon)
-	if category == "debuff":
-		var aura := TextureRect.new()
-		aura.name = "DebuffAura"
-		aura.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		aura.texture = _debuff_aura()
-		aura.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-		aura.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		aura.position = Vector2(-4, -4)
-		aura.size = Vector2(44, 44)
-		aura.z_index = -1
-		badge.add_child(aura)
-	var number := str(indicator.get("number", ""))
 	badge.set_meta("tooltip_effect_number", number)
 	if not number.is_empty():
 		var count_label := Label.new()
@@ -126,22 +191,18 @@ static func create(indicator: Dictionary, _font_size := 13) -> Control:
 			count_label.add_theme_color_override("font_outline_color", Color.BLACK)
 			count_label.add_theme_constant_override("outline_size", 10)
 		else:
-			count_label.anchor_left = 1.0
-			count_label.anchor_top = 1.0
-			count_label.anchor_right = 1.0
-			count_label.anchor_bottom = 1.0
-			count_label.offset_left = -27
-			count_label.offset_top = -15
-			count_label.offset_right = 4
-			count_label.offset_bottom = 10
-			count_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-			count_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-			count_label.add_theme_font_override("font", preload("res://assets/fonts/PretendardVariable700.tres"))
-			count_label.add_theme_font_size_override("font_size", 20)
+			var font := preload("res://scripts/game_fonts.gd").make(780)
+			var font_size := 20
+			while font_size > 12 and font.get_string_size(number, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > 36:
+				font_size -= 1
+			count_label.add_theme_font_override("font", font)
+			count_label.add_theme_font_size_override("font_size", font_size)
+			count_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			count_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			var is_block := str(indicator.get("title", "")) == "방어"
 			count_label.add_theme_color_override("font_color", preload("res://scripts/card_role_mark.gd").DEFENSE if is_block else Color.WHITE)
 			count_label.add_theme_color_override("font_outline_color", Color.BLACK)
-			count_label.add_theme_constant_override("outline_size", 12)
+			count_label.add_theme_constant_override("outline_size", 5)
 		badge.add_child(count_label)
 	badge.mouse_filter = Control.MOUSE_FILTER_PASS
 	var tooltip_kind := str(indicator.get("tooltip_kind", ""))
@@ -160,30 +221,12 @@ static func create(indicator: Dictionary, _font_size := 13) -> Control:
 	return badge
 
 
-static func _icon(icon_id: String, size: int) -> TextureRect:
+static func create_icon(texture: Texture2D, size: int) -> TextureRect:
 	var icon := TextureRect.new()
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	icon.texture = DeckIconArt.RARE if icon_id == "edition" else ICONS[icon_id]
-	if icon_id == "edition":
-		icon.material = DeckIconArt.palette_material()
-		icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	icon.texture = texture
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	icon.custom_minimum_size = Vector2(size, size)
 	icon.size = Vector2(size, size)
 	return icon
-
-
-static func _debuff_aura() -> GradientTexture2D:
-	if _debuff_aura_texture == null:
-		var gradient := Gradient.new()
-		gradient.offsets = PackedFloat32Array([0.0, 0.55, 1.0])
-		gradient.colors = PackedColorArray([Color("#9847cf", 0.95), Color("#9847cf", 0.70), Color("#9847cf", 0.0)])
-		_debuff_aura_texture = GradientTexture2D.new()
-		_debuff_aura_texture.width = 64
-		_debuff_aura_texture.height = 64
-		_debuff_aura_texture.gradient = gradient
-		_debuff_aura_texture.fill = GradientTexture2D.FILL_RADIAL
-		_debuff_aura_texture.fill_from = Vector2(0.5, 0.5)
-		_debuff_aura_texture.fill_to = Vector2(1.0, 0.5)
-	return _debuff_aura_texture

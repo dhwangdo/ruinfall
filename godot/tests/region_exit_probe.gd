@@ -12,11 +12,11 @@ const EnemyCodex = preload("res://scripts/map_debug_enemy_codex.gd")
 const ROOM := Rect2i(104, Rules.REGION_STRIDE + 48, 5, 5)
 const APPROACH := Vector2i(106, Rules.REGION_STRIDE + 46)
 const EXIT_TILE := Vector2i(106, Rules.REGION_STRIDE + 50)
+const FRONT := EXIT_TILE + Vector2i.UP
 
 
 class Game extends "res://scripts/main.gd":
 	var checkpoint := {}
-	var result_title := ""
 
 	func _ready() -> void:
 		set_process(false)
@@ -30,9 +30,8 @@ class Game extends "res://scripts/main.gd":
 	func _show_battle(_keep_draw_phase: bool = false) -> void:
 		screen_name = "battle"
 
-	func _show_battle_result(title_text: String, _save_on_close: bool = true) -> void:
+	func _show_battle_result() -> void:
 		screen_name = "reward"
-		result_title = title_text
 
 	func _refresh_map_after_turn() -> void:
 		pass
@@ -88,7 +87,7 @@ func _win(game: Game, enemy: Vector2i) -> void:
 	game.run_state.encounter_position = enemy
 	game.battle_state = {"player_hp": game.run_state.player_hp, "enemies": []}
 	game._finish_battle_win()
-	assert(game.result_title == "승리!")
+	assert(game.screen_name == "reward")
 	game.screen_name = "map"
 
 
@@ -102,13 +101,17 @@ func _check_milestones() -> void:
 	assert(markers == [EXIT_TILE + Vector2i(-1, 1), EXIT_TILE + Vector2i.DOWN, EXIT_TILE + Vector2i(1, 1)])
 	for marker in markers:
 		assert(ROOM.has_point(marker) and Rules.is_walkable(map, marker) and not map.choice_altar_tiles.has(marker))
-	game.run_state.position = EXIT_TILE + Vector2i.UP
+	game.run_state.position = FRONT
+	Rules.reveal_visible(map, FRONT)
+	assert(Exit.can_enter(map, EXIT_TILE) and Exit.can_enter(_restore(game.run_state).map, EXIT_TILE))
+	Exit.on_battle_started(map, enemies[0])
+	assert(not Exit.can_enter(_restore(game.run_state).map, EXIT_TILE))
 	game._try_move(EXIT_TILE)
-	assert(game.run_state.position == EXIT_TILE and not Exit.can_enter(map, EXIT_TILE))
+	assert(game.run_state.position == FRONT and not Exit.can_enter(map, EXIT_TILE))
 	var view := MapView.new()
 	game.add_child(view)
 	game.active_map_view = view
-	view.configure(map, EXIT_TILE, [], Vector2(EXIT_TILE) + Vector2(0.5, 0.5), 72.0)
+	view.configure(map, FRONT, [], Vector2(EXIT_TILE) + Vector2(0.5, 0.5), 72.0)
 	var floor_entries: Array = view._ensure_region_topology(Rules.region_index_at(EXIT_TILE)).walkable.filter(
 		func(entry: Array) -> bool: return ROOM.has_point(entry[0]) and entry[1] == 2)
 	assert(floor_entries.size() == 3)
@@ -118,7 +121,7 @@ func _check_milestones() -> void:
 	assert(view._cursor_hint_kind == "portal" and view._cursor_hint_tile == EXIT_TILE)
 	assert(view.misfire_popup_remaining == 0.0)
 	game._on_map_tile_pressed(EXIT_TILE)
-	assert(game.run_state.position == EXIT_TILE and game.screen_name == "map")
+	assert(game.run_state.position == FRONT and game.screen_name == "map")
 	assert(view.misfire_popup_remaining == view.MISFIRE_POPUP_DURATION)
 	game.active_map_view = null
 	view.free()
@@ -134,8 +137,8 @@ func _check_milestones() -> void:
 	assert(saved.ok and Exit.can_enter(saved.state.map, EXIT_TILE) and saved.state.floor_cards.is_empty())
 	Rules.reveal_visible(map, EXIT_TILE)
 	var route := Travel.find_enemy_avoiding_route(map, EXIT_TILE + Vector2i.UP, EXIT_TILE + Vector2i.DOWN, [])
-	assert(not route.is_empty())
-	assert(Travel.is_safe_known_tile(map, EXIT_TILE, EXIT_TILE + Vector2i.UP, [], {}))
+	assert(not route.is_empty() and not route.has(EXIT_TILE))
+	assert(not Travel.is_safe_known_tile(map, EXIT_TILE, FRONT, [], {}))
 	game._prompt_for_battle_deck(enemies[3])
 	assert(Exit.can_enter(map, EXIT_TILE), "Deck selection does not start a battle")
 	_start(game, enemies[3])
@@ -143,12 +146,11 @@ func _check_milestones() -> void:
 	var closed := _restore(game.checkpoint)
 	assert(not Exit.can_enter(closed.map, EXIT_TILE) and closed.encounter_position == enemies[3])
 	assert(closed.floor_cards == game.run_state.floor_cards)
-	await game._flee_battle()
-	assert(game.result_title == "도주!" and game.run_state.player_hp == 65)
 	assert(game.run_state.region_battle_wins == 3 and not Exit.can_enter(map, EXIT_TILE))
 	assert(not Exit.can_enter(_restore(game.checkpoint).map, EXIT_TILE))
 	assert(not game.run_state.defeated_enemies.has(enemies[3]))
-	for index in range(3, 12):
+	_win(game, enemies[3])
+	for index in range(4, 12):
 		_start(game, enemies[index])
 		_win(game, enemies[index])
 		var wins := index + 1
@@ -169,29 +171,90 @@ func _check_milestones() -> void:
 	for step in 3:
 		if game.map_travel_active:
 			game._process_map_travel(0.1)
-	assert(game.run_state.position == EXIT_TILE and game.run_state.region_battle_wins == 14)
-	game._try_move(EXIT_TILE + Vector2i.UP)
+	assert(game.run_state.position == FRONT and game.run_state.region_battle_wins == 14)
 	game._try_move(EXIT_TILE)
-	assert(game.run_state.position == EXIT_TILE and Exit.can_enter(map, EXIT_TILE))
+	assert(game.run_state.position == FRONT and Exit.can_enter(map, EXIT_TILE))
 	# A card on the portal must not intercept a click on the bare tile.
 	game.run_state.floor_cards.append({"x": EXIT_TILE.x, "y": EXIT_TILE.y, "card": game.run_state.deck[0]})
 	var exit_view := MapView.new()
 	game.add_child(exit_view)
 	exit_view.size = Vector2(640, 480)
-	exit_view.configure(map, EXIT_TILE, [], Vector2(EXIT_TILE) + Vector2(0.5, 0.5), 72.0, game.run_state.floor_cards)
+	exit_view.configure(map, FRONT, [], Vector2(EXIT_TILE) + Vector2(0.5, 0.5), 72.0, game.run_state.floor_cards)
+	game.active_map_view = exit_view
 	exit_view.tile_pressed.connect(game._on_map_tile_pressed)
+	exit_view.portal_pointer_changed.connect(game._on_portal_pointer_changed)
 	exit_view.floor_items_pressed.connect(game._quick_pick_up_floor_items)
 	var click := InputEventMouseButton.new()
 	click.button_index = MOUSE_BUTTON_LEFT
-	click.position = exit_view._cell_rect(EXIT_TILE).get_center()
+	click.position = exit_view._cell_rect(EXIT_TILE).position + Vector2(7, 7)
 	for pressed in [true, false]:
 		click.pressed = pressed
 		exit_view._gui_input(click)
-	assert(game.run_state.floor_cards.size() == 1)
+	assert(game.run_state.position == FRONT and exit_view._portal_progress < 0.0)
+	_check_portal_cancellation(game, exit_view, click.position)
+	click.pressed = true
+	exit_view._gui_input(click)
+	var start := game._portal_hold_started_ms
+	assert(start >= 0)
+	game._tick_portal_hold(start + 500)
+	assert(exit_view._portal_progress == 0.5)
+	game._tick_portal_hold(start + 999)
+	assert(game.run_state.position == FRONT)
+	game._tick_portal_hold(start + 1000)
+	assert(exit_view._portal_progress < 0.0 and game.run_state.floor_cards.size() == 1)
 	assert(game.run_state.position == map.safe_area_entries[1] and game.run_state.region_battle_wins == 0)
 	game.free()
 
 
+func _check_portal_cancellation(game: Game, view: MapView, point: Vector2) -> void:
+	var origin := view.position
+	var key := InputEventKey.new()
+	for code in [KEY_DOWN, KEY_S, KEY_KP_2, KEY_E, KEY_ENTER, KEY_KP_ENTER, KEY_GREATER, KEY_PERIOD]:
+		key.keycode = code
+		key.shift_pressed = code == KEY_PERIOD
+		key.pressed = true
+		game._unhandled_key_input(key)
+		var start := game._portal_hold_started_ms
+		assert(start >= 0 and view._portal_progress == 0.0)
+		assert(not view._charging_leap)
+		view._portal_reduced_motion = false
+		game._tick_portal_hold(start + 149)
+		assert(view.position == origin)
+		game._tick_portal_hold(start + 150)
+		assert(view.position == origin + Vector2.RIGHT)
+		game._tick_portal_hold(start + 750)
+		assert(view.position == origin + view._portal_shake and view._portal_shake.length() <= 1.5)
+		key.pressed = false
+		game._input(key)
+		assert(view.position == origin)
+		game._tick_portal_hold(start + 1200)
+		assert(game.run_state.position == FRONT and view._portal_progress < 0.0)
+	key.pressed = true
+	game._unhandled_key_input(key)
+	game._notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	assert(game._portal_hold_started_ms < 0)
+
+	var touch := InputEventScreenTouch.new()
+	touch.position = point
+	touch.pressed = true
+	view._gui_input(touch)
+	assert(view._portal_progress == 0.0)
+	view._portal_reduced_motion = true
+	game._tick_portal_hold(game._portal_hold_started_ms + 940)
+	assert(view.position == origin and view._portal_shake == Vector2.ZERO)
+	var drag := InputEventScreenDrag.new()
+	drag.position = point + Vector2(12, 0)
+	view._gui_input(drag)
+	assert(view._portal_progress < 0.0)
+	touch.pressed = false
+	view._gui_input(touch)
+	touch.pressed = true
+	view._gui_input(touch)
+	touch.index = 1
+	view._gui_input(touch)
+	assert(view._portal_progress < 0.0)
+	view.reset_touch_input()
+	assert(game.run_state.position == FRONT)
 
 
 func _check_saved_reward_pages() -> void:
@@ -261,6 +324,7 @@ func _set_previous_room_layout(map: Dictionary) -> void:
 func _check_portal_art() -> void:
 	var opened := Appearance.region_exit_portal_texture(true)
 	var closed := Appearance.region_exit_portal_texture(false)
+	var lit := Appearance.lit_portal_texture().get_image()
 	assert(is_same(opened, Appearance.PORTAL_TEXTURE))
 	var source := opened.get_image()
 	var off := closed.get_image()
@@ -268,6 +332,11 @@ func _check_portal_art() -> void:
 	for y in range(source.get_height()):
 		for x in range(source.get_width()):
 			var pixel := off.get_pixel(x, y)
+			var base := source.get_pixel(x, y)
+			var bright := lit.get_pixel(x, y)
+			assert(is_equal_approx(bright.a, base.a))
+			if base.a > 0.0 and base.b > base.g:
+				assert(bright.get_luminance() > base.get_luminance() + 0.3)
 			assert(is_equal_approx(pixel.a, source.get_pixel(x, y).a))
 			if pixel.a > 0.0:
 				assert(is_equal_approx(pixel.r, pixel.g) and is_equal_approx(pixel.r, pixel.b))
@@ -296,5 +365,5 @@ func _run() -> void:
 	assert(game.run_state.region_battle_wins == 5 and Exit.can_enter(map, EXIT_TILE))
 	assert(game.run_state.floor_cards.is_empty())
 	game.free()
-	print("PASS: portal milestones without rewards, save restore, retreat and last encounter safety")
+	print("PASS: portal milestones without rewards, save restore and last encounter safety")
 	quit()

@@ -26,7 +26,7 @@ func enter_time_room(host: Node, gate_position: Vector2i) -> bool:
 	run_state["overworld_floor_cards"] = run_state.get("floor_cards", [])
 	run_state["overworld_floor_deck_drops"] = run_state.get("floor_deck_drops", [])
 	run_state["overworld_floor_consumable_drops"] = run_state.get("floor_consumable_drops", [])
-	run_state["time_room_return_position"] = gate_position
+	run_state["time_room_return_position"] = run_state["position"]
 	run_state["time_room_entry_region"] = entry_region
 	var map_seed := int(run_state.get("map_seed", overworld_map.get("seed", 0)))
 	var time_map: Dictionary = {}
@@ -34,7 +34,7 @@ func enter_time_room(host: Node, gate_position: Vector2i) -> bool:
 		time_map = run_state["time_room_map"]
 	else:
 		time_map = MapRules.create_time_room_map(map_seed)
-	var portal_tile := MapRules.ensure_time_room(time_map, entry_region)
+	var arrival_tile := MapRules.ensure_time_room(time_map, entry_region)
 	run_state["in_time_room"] = true
 	run_state["time_room_map"] = time_map
 	run_state["map"] = time_map
@@ -67,7 +67,7 @@ func enter_time_room(host: Node, gate_position: Vector2i) -> bool:
 		run_state["floor_deck_drops"] = floor_drops
 		run_state["time_room_floor_deck_drops"] = floor_drops
 	host.safe_area_unlock_pending_animation = false
-	run_state["position"] = portal_tile
+	run_state["position"] = arrival_tile
 	return true
 
 
@@ -190,7 +190,7 @@ func use_leap_of_faith(host: Node, origin: Vector2i, xom3_active: bool = false) 
 	var run_state: Dictionary = host.run_state
 	var map_data: Dictionary = run_state.get("map", {})
 	var region_index := MapRules.region_index_at(origin)
-	var dest := pick_leap_of_faith_destination(run_state, origin, null, xom3_active)
+	var dest := pick_leap_of_faith_destination(run_state, run_state["position"], null, xom3_active)
 	map_data["room_types"][origin] = "empty"
 	if dest.x >= 0:
 		run_state["position"] = dest
@@ -239,7 +239,7 @@ static func pick_leap_of_faith_destination(run_state: Dictionary, origin: Vector
 		head += 1
 		for direction in MapRules.MOVE_EIGHT_DIRECTIONS:
 			var nxt := cur + direction
-			if visited.has(nxt) or nxt.y < start_y or nxt.y > end_y or not walkable.has(nxt):
+			if visited.has(nxt) or nxt.y < start_y or nxt.y > end_y or not walkable.has(nxt) or MapRules.is_bump_tile(map_data, nxt):
 				continue
 			if boss_blocks_exit and nxt == exit_entrance:
 				continue
@@ -326,6 +326,11 @@ static func _best_leap_components(run_state: Dictionary, region: int, component_
 	var consumed_rooms: Dictionary = map_data.get("consumed_choice_altars", {})
 	for position in room_types:
 		var component := int(component_by_tile.get(position, -1))
+		if MapRules.is_bump_tile(map_data, position):
+			for direction in MapRules.MOVE_EIGHT_DIRECTIONS:
+				if component_by_tile.has(position + direction):
+					component = component_by_tile[position + direction]
+					break
 		if not scores.has(component):
 			continue
 		var kind: String = room_types[position]

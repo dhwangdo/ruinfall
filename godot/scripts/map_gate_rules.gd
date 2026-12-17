@@ -11,13 +11,9 @@ const GOLD_COST_MAX_STEPS := 20
 const HP_COST_MIN := 1
 const HP_COST_MAX := 20
 
-const STICKER_OPTIONS := ["inv_sticker_card", "inv_specific_sticker_card", "proof_deck_sticker_count"]
 const ALL_OPTION_KINDS: Array[String] = [
 	"gold",
 	"hp",
-	"inv_rare_card",
-	"inv_sticker_card",
-	"inv_specific_sticker_card",
 	"proof_low_hp",
 	"proof_deck_rare_count",
 	"proof_deck_sticker_count",
@@ -71,6 +67,8 @@ static func kill_options_for_encounters(encounter_counts: Dictionary) -> Array[D
 	var enemy_counts := {}
 	for encounter_id: int in encounter_counts:
 		for enemy in EnemyCatalog.encounter_blueprints(encounter_id):
+			if enemy.get("treasure_jar", false):
+				continue
 			var enemy_name: String = enemy["name"]
 			enemy_counts[enemy_name] = int(enemy_counts.get(enemy_name, 0)) + int(encounter_counts[encounter_id])
 	var eligible: Array[Dictionary] = []
@@ -98,7 +96,9 @@ static func _gate_rng(position: Vector2i, region_index: int, map_seed: int) -> R
 static func _option_enabled(kind: String) -> bool:
 	if kind == "gold":
 		return RunEconomy.GOLD_ENABLED
-	return Stickers.ENABLED or kind not in STICKER_OPTIONS
+	if kind.begins_with("inv_"):
+		return false
+	return Stickers.ENABLED or kind != "proof_deck_sticker_count"
 
 
 static func _legacy_options(region_index: int, rng: RandomNumberGenerator) -> Array[Dictionary]:
@@ -121,13 +121,6 @@ static func _build_option(kind: String, region_number: int, rng: RandomNumberGen
 			return {"category": "cost", "kind": "gold", "amount": rng.randi_range(GOLD_COST_MIN_STEPS, GOLD_COST_MAX_STEPS) * GOLD_COST_STEP}
 		"hp":
 			return {"category": "cost", "kind": "hp", "amount": rng.randi_range(HP_COST_MIN, HP_COST_MAX)}
-		"inv_rare_card":
-			return {"category": "cost", "kind": "inv_rare_card", "count": 1}
-		"inv_sticker_card":
-			return {"category": "cost", "kind": "inv_sticker_card", "count": 1}
-		"inv_specific_sticker_card":
-			var sticker_id: String = Stickers.SPAWN_STICKER_IDS[rng.randi_range(0, Stickers.SPAWN_STICKER_IDS.size() - 1)]
-			return {"category": "cost", "kind": "inv_specific_sticker_card", "sticker_id": sticker_id, "count": 1}
 		"proof_low_hp":
 			return {"category": "condition", "kind": "proof_low_hp", "threshold": rng.randi_range(1, 15)}
 		"proof_deck_rare_count":
@@ -205,7 +198,7 @@ static func _replace_retired_options(gate: Dictionary, position: Vector2i, map_s
 
 static func category_label(category: String) -> String:
 	match category:
-		"cost", "currency", "inventory_card":
+		"cost", "currency":
 			return "대가"
 		"condition", "proof":
 			return "조건"
@@ -233,17 +226,6 @@ static func option_display_parts(option: Dictionary, eval: Dictionary = {}) -> D
 			return {"tag": tag, "before": "", "currency": true, "sticker_id": "", "after": "%d 소모" % int(option.get("amount", 0))}
 		"hp":
 			return {"tag": tag, "before": "체력 %d 소모" % int(option.get("amount", 0)), "sticker_id": "", "after": ""}
-		"inv_rare_card":
-			return {"tag": tag, "before": "인벤토리의 희귀 카드 1장 선택 제거", "sticker_id": "", "after": ""}
-		"inv_sticker_card":
-			return {"tag": tag, "before": "인벤토리의 스티커 카드 1장 선택 제거", "sticker_id": "", "after": ""}
-		"inv_specific_sticker_card":
-			return {
-				"tag": tag,
-				"before": "인벤토리의 ",
-				"sticker_id": str(option.get("sticker_id", "")),
-				"after": " 스티커가 붙은 카드 1장 선택 제거",
-			}
 		"proof_low_hp":
 			return {"tag": tag, "before": "체력 %d 이하" % int(option.get("threshold", 10)), "sticker_id": "", "after": ""}
 		"proof_deck_rare_count":
@@ -318,32 +300,6 @@ static func card_matches_keyword(card: Dictionary, keyword: String) -> bool:
 	return false
 
 
-static func card_matches_inventory_option(card: Dictionary, option: Dictionary) -> bool:
-	var kind := str(option.get("kind", ""))
-	match kind:
-		"inv_rare_card":
-			return str(card.get("rarity", "")) == "rare"
-		"inv_sticker_card":
-			return not Stickers.card_sticker_ids(card).is_empty()
-		"inv_specific_sticker_card":
-			return Stickers.has_sticker(card, str(option.get("sticker_id", "")))
-	return false
-
-
-static func matching_inventory_cards(run_state: Dictionary, option: Dictionary) -> Array[Dictionary]:
-	var matches: Array[Dictionary] = []
-	for raw_card in run_state.get("inventory_cards", []):
-		if raw_card is Dictionary:
-			var card: Dictionary = raw_card
-			if card_matches_inventory_option(card, option):
-				matches.append(card)
-	return matches
-
-
-static func requires_card_selection(option: Dictionary) -> bool:
-	return str(option.get("kind", "")).begins_with("inv_")
-
-
 static func evaluate_option(run_state: Dictionary, option: Dictionary, region_index: int = -1) -> Dictionary:
 	var kind := str(option.get("kind", ""))
 	match kind:
@@ -357,9 +313,6 @@ static func evaluate_option(run_state: Dictionary, option: Dictionary, region_in
 			var need_hp := int(option.get("amount", 0))
 			var have_hp := int(run_state.get("player_hp", 0))
 			return {"ok": have_hp > need_hp, "status": "현재 HP %d (지불 후 %d)" % [have_hp, maxi(0, have_hp - need_hp)]}
-		"inv_rare_card", "inv_sticker_card", "inv_specific_sticker_card":
-			var found := matching_inventory_cards(run_state, option).size()
-			return {"ok": found >= 1, "status": "제출 가능 카드 %d장" % found}
 		"proof_low_hp":
 			var threshold := int(option.get("threshold", 10))
 			var cur_hp := int(run_state.get("player_hp", 0))
@@ -442,7 +395,7 @@ static func evaluate_option(run_state: Dictionary, option: Dictionary, region_in
 	return {"ok": false, "status": ""}
 
 
-static func apply_option(run_state: Dictionary, option: Dictionary, selected_card_id: int = -1, region_index: int = -1) -> bool:
+static func apply_option(run_state: Dictionary, option: Dictionary, region_index: int = -1) -> bool:
 	var eval := evaluate_option(run_state, option, region_index)
 	if not bool(eval.get("ok", false)):
 		return false
@@ -454,15 +407,6 @@ static func apply_option(run_state: Dictionary, option: Dictionary, selected_car
 		"hp":
 			run_state["player_hp"] = maxi(1, int(run_state.get("player_hp", 1)) - int(option.get("amount", 0)))
 			return true
-		"inv_rare_card", "inv_sticker_card", "inv_specific_sticker_card":
-			var inv: Array = run_state.get("inventory_cards", [])
-			for idx in range(inv.size()):
-				var card: Dictionary = inv[idx]
-				if int(card.get("id", -1)) == selected_card_id and card_matches_inventory_option(card, option):
-					inv.remove_at(idx)
-					run_state["inventory_cards"] = inv
-					return true
-			return false
 		"proof_low_hp", "proof_deck_rare_count", "proof_deck_sticker_count", \
 				"proof_deck_edition_count", "proof_deck_keyword", "proof_region_wins", \
 				"proof_kill_enemy", "proof_leap_of_faith":

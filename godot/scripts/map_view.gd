@@ -39,8 +39,9 @@ const ICON_MIN_DECK_SIZE := 35.0
 const ICON_MIN_ENEMY_SIZE := 34.0
 const ICON_MIN_ENEMY_GROUP_SIZE := 28.0
 const ICON_MIN_PLAYER_SIZE := 40.0
-const TRAVEL_MOVE_SECONDS := 0.04
-const TRAVEL_HOLD_SECONDS := 0.01
+const TRAVEL_MOVE_SECONDS := 0.03
+const TRAVEL_HOLD_SECONDS := 0.02
+const MAP_DRAG_THRESHOLD := 6.0
 const ENEMY_BADGE_MIN_TILE_SIZE := 34.0
 const HOVER_PREVIEW_DELAY := 0.05
 const SIMPLE_CARD_TILE_SIZE_THRESHOLD := 44.0
@@ -70,8 +71,11 @@ const WALL_DIRS_8: Array[Vector2i] = [
 ]
 
 signal tile_pressed(position: Vector2i)
+signal portal_pointer_changed(pressed: bool, tile: Vector2i)
 signal floor_items_pressed
 signal misfired
+signal travel_footstep
+signal wall_bumped(mirror: bool)
 signal camera_changed(center: Vector2, zoom: float)
 signal ping_clear_requested
 signal deck_preview_requested(position: Vector2i, anchor_global_rect: Rect2)
@@ -109,6 +113,11 @@ var gold_popup_text := ""
 var gold_popup_amount := 0
 var gold_popup_remaining := 0.0
 var misfire_popup_remaining := 0.0
+var _portal_progress := -1.0
+var _portal_target := Vector2i(-1, -1)
+var _charging_leap := false
+var _portal_shake := Vector2.ZERO
+var _portal_reduced_motion := false
 var time_room_entry_price := 0
 var _terrain_price_failure_tile := Vector2i(-1, -1)
 var _terrain_price_failure_remaining := 0.0
@@ -166,6 +175,7 @@ var _deck_hover_targets: Array[Dictionary] = []
 var _player_sprite_draw: Dictionary = {}
 var _arrival_tween: Tween
 var _arrival_offset := Vector2.ZERO
+var _before_impact: Texture2D
 var _reflections: Node2D
 var _mirror_items := {}
 var _mercury_flash := 0.0
@@ -1142,15 +1152,16 @@ func _ensure_region_topology(region_index: int) -> Dictionary:
 	var walk_entries: Array = []
 	var chasm_entries: Array = []
 
+	var spent_floor: Dictionary = map_data.get("spent_demolition_floor", {})
 	for pos in w_list:
 		var px := pos.x
 		var py := pos.y
 		var iy := py + barrier_h
-		var is_choice := choice_altars.has(pos) or service_slots.has(pos)
+		var is_choice := choice_altars.has(pos) or service_slots.has(pos) or spent_floor.has(pos)
 		var is_safe := edit_area.has_point(pos)
 		var kind := 0
 		if is_choice:
-			kind = 2 if service_slots.get(pos, {}).get("kind") == "demolitionSite" else 1
+			kind = 2 if spent_floor.has(pos) or service_slots.get(pos, {}).get("kind") == "demolitionSite" else 1
 		elif is_safe or victory_tiles.has(pos):
 			kind = 2
 		elif room_types.has(pos):
@@ -1813,6 +1824,7 @@ func _ensure_debug_terrain_texture() -> void:
 	var room_types: Dictionary = map_data.get("room_types", {})
 	var choice_altars: Dictionary = map_data.get("choice_altar_tiles", {})
 	var service_slots: Dictionary = map_data.get("service_slot_tiles", {})
+	var spent_floor: Dictionary = map_data.get("spent_demolition_floor", {})
 	var barrier_h := MapRules.ROCK_BARRIER_HEIGHT
 
 	# Precompute per-region palette bytes to avoid dict/Color lookups inside inner loops.
@@ -1865,7 +1877,7 @@ func _ensure_debug_terrain_texture() -> void:
 				continue
 			var idx := iy * width + px
 			var off := idx * 4
-			if choice_altars.has(pos) or service_slots.has(pos):
+			if choice_altars.has(pos) or service_slots.has(pos) or spent_floor.has(pos):
 				_debug_terrain_bytes[off] = 16
 				_debug_terrain_bytes[off + 1] = 17
 				_debug_terrain_bytes[off + 2] = 19
@@ -2049,6 +2061,85 @@ func _draw_ping_arrow(canvas: CanvasItem) -> void:
 		HORIZONTAL_ALIGNMENT_LEFT, label_width - 16.0, 13, Color.WHITE)
 
 
+func set_portal_progress(ratio: float, target := Vector2i(-1, -1)) -> void:
+	if ratio < 0.0 and _portal_progress >= 0.0 and _portal_target != player_position:
+		var contact := _arrival_offset
+		_cancel_travel_arrival()
+		_set_arrival_offset(contact)
+		if contact != Vector2.ZERO:
+			_arrival_tween = create_tween()
+			_return_from_bump(contact)
+	if _portal_progress < 0.0 and ratio >= 0.0:
+		_portal_target = target if target.x >= 0 else player_position
+		_charging_leap = MapRules.room_type_at(map_data, _portal_target) == "leapOfFaith"
+		_portal_reduced_motion = DisplayServer.accessibility_should_reduce_animation() == 1
+	_portal_progress = ratio
+	var shake := Vector2.ZERO
+	if not _portal_reduced_motion:
+		if _charging_leap:
+			var strength := smoothstep(0.45, 1.0, ratio)
+			shake = (Vector2(sin(53.0 * ratio), cos(74.0 * ratio)) * strength * 1.4).round()
+		elif ratio >= 0.15:
+			var elapsed := ratio - 0.15
+			var strength := lerpf(0.6, 1.4, smoothstep(0.15, 1.0, ratio))
+			shake = (Vector2(cos(53.0 * elapsed), sin(74.0 * elapsed)) * strength).round()
+	if shake != _portal_shake:
+		set_position(get_position() + shake - _portal_shake)
+		_portal_shake = shake
+	if not _charging_leap and is_instance_valid(_terrain_sprite_layer):
+		_terrain_sprite_layer.queue_redraw()
+	if is_instance_valid(_overlay_layer):
+		_overlay_layer.queue_redraw()
+
+
+func _draw_leap_charge(center: Vector2, unit: float) -> void:
+	var t := _portal_progress
+	var light := smoothstep(0.0, 0.16, t) * (0.42 + 0.58 * t)
+	var pixel := maxf(1.0, roundf(unit / 42.0))
+	var radius := unit * (0.55 if _portal_reduced_motion else lerpf(0.64, 0.50, t))
+	# Keep the center clear so the destination remains visible at every zoom.
+	for layer in range(3, 0, -1):
+		_overlay_layer.draw_arc(center, radius, 0.0, TAU, 48,
+			Color("#a25cff", light * 0.14), pixel * layer * 3.0, true)
+	_overlay_layer.draw_arc(center, radius, 0.0, TAU, 48, Color("#d5aaff", light * 0.65), pixel, true)
+	if _portal_reduced_motion:
+		return
+	var spin := TAU * (0.22 * t + 0.58 * t * t)
+	for arm in 3:
+		var angle := spin + TAU * arm / 3.0
+		_overlay_layer.draw_arc(center, radius, angle - 0.25 - t, angle, 14,
+			Color("#f4deff", light), pixel * 1.5, true)
+		var tip := (center + Vector2.from_angle(angle) * radius).round()
+		_overlay_layer.draw_rect(Rect2(tip - Vector2.ONE * pixel, Vector2.ONE * pixel * 2.0),
+			Color("#fff4d6", light))
+	for i in 18:
+		var phase := fposmod(i * 0.618 + t * 0.65 + t * t, 1.0)
+		var distance := radius + unit * 0.53 * (1.0 - phase * phase)
+		var angle := i * 2.4 + spin * 0.6 + phase * phase * 0.75
+		var point := (center + Vector2.from_angle(angle) * distance).round()
+		var alpha := light * sin(PI * phase)
+		var color := Color("#f4e5ff" if i % 3 == 0 else "#c091ff", alpha)
+		_overlay_layer.draw_rect(Rect2(point - Vector2.ONE * pixel, Vector2.ONE * pixel * 2.0), color)
+		if i % 4 == 0:
+			_overlay_layer.draw_rect(Rect2(point - Vector2(0, 3) * pixel, Vector2(1, 6) * pixel), color)
+			_overlay_layer.draw_rect(Rect2(point - Vector2(2, 0) * pixel, Vector2(5, 1) * pixel), color)
+
+
+func _draw_portal_progress() -> void:
+	var cell := _cell_rect(player_position)
+	if _charging_leap:
+		_draw_leap_charge(_cell_rect(_portal_target).get_center(), maxf(tile_size, ICON_MIN_PLAYER_SIZE))
+	var width := clampf(roundf(tile_size * 1.15), 64.0, 112.0)
+	var top := minf(cell.position.y, _player_visual_rect(cell).position.y)
+	var x := clampf(cell.get_center().x - width * 0.5, 4.0, maxf(4.0, size.x - width - 4.0))
+	var track := Rect2(roundf(x), maxf(4.0, roundf(top) - 16.0), width, 7.0)
+	_overlay_layer.draw_rect(track.grow(2.0), Color("#100d19"))
+	_overlay_layer.draw_rect(track.grow(1.0), Color("#b396dc"))
+	_overlay_layer.draw_rect(track, Color("#312644"))
+	track.size.x = roundf(width * _portal_progress)
+	_overlay_layer.draw_rect(track, Color("#dfc2ff"))
+
+
 func _draw_overlay_markers() -> void:
 	if map_data.is_empty() or tile_size <= 0.0:
 		return
@@ -2083,6 +2174,8 @@ func _draw_overlay_markers() -> void:
 	_draw_wayfinder_reveal(_overlay_layer)
 	_draw_cursor_interact_badge(_overlay_layer)
 	_draw_enemy_hover(_overlay_layer)
+	if _portal_progress >= 0.0:
+		_draw_portal_progress()
 
 
 func _draw_enemy_hover(canvas: CanvasItem) -> void:
@@ -2409,10 +2502,40 @@ func _deck_visual_rect(rect: Rect2) -> Rect2:
 
 
 func _cancel_travel_arrival() -> void:
+	_before_impact = null
 	if _arrival_tween != null:
 		_arrival_tween.kill()
 		_arrival_tween = null
 		_arrival_offset = Vector2.ZERO
+
+
+func play_wall_bump(direction: Vector2i, avatar: String, mirror: bool) -> void:
+	_cancel_travel_arrival()
+	if mirror:
+		_before_impact = PlayerTileArt.texture_for(player_avatar)
+		player_avatar = avatar
+		queue_redraw()
+	if DisplayServer.accessibility_should_reduce_animation() == 1:
+		_wall_impact(mirror)
+		return
+	var contact := Vector2(direction) * 0.29
+	_arrival_tween = create_tween()
+	_arrival_tween.tween_method(_set_arrival_offset, Vector2.ZERO, contact, 0.055) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	_arrival_tween.tween_callback(_wall_impact.bind(mirror))
+	if _portal_progress < 0.0:
+		_return_from_bump(contact)
+
+
+func _return_from_bump(contact: Vector2) -> void:
+	_arrival_tween.tween_method(_set_arrival_offset, contact, Vector2.ZERO, 0.105) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+
+
+func _wall_impact(mirror: bool) -> void:
+	_before_impact = null
+	_terrain_sprite_layer.queue_redraw()
+	wall_bumped.emit(mirror)
 
 
 func play_travel_arrival(origins: Array[Vector2i]) -> void:
@@ -2425,6 +2548,7 @@ func play_travel_arrival(origins: Array[Vector2i]) -> void:
 		var destination := origins[i + 1] if i + 1 < origins.size() else player_position
 		_arrival_tween.tween_method(_set_arrival_offset, Vector2(origins[i] - player_position),
 			Vector2(destination - player_position), TRAVEL_MOVE_SECONDS)
+		_arrival_tween.tween_callback(travel_footstep.emit)
 		_arrival_tween.tween_interval(TRAVEL_HOLD_SECONDS)
 
 
@@ -2634,12 +2758,16 @@ func _draw_terrain_sprites() -> void:
 		var room_type: String = item.room_type
 		var icon_mod := Color.WHITE if bool(item.get("visible", true)) else Color(0.68, 0.70, 0.74, 1.0)
 		var position: Vector2i = item.position
+		if room_type == "heal" and map_data.get("choice_altar_tiles", {}).has(position):
+			icon_rect = icon_rect.grow(-icon_rect.size.x * 0.125)
 		if room_type == "portal" and MapRules.is_region_exit_portal(map_data, position):
 			var region := MapRules.region_index_at(position)
 			var lit := RegionExit.lit_grooves(map_data, region)
 			var markers := MapRules.region_exit_marker_tiles(MapRules.exit_room_at(position))
 			_draw_victory_markers(_terrain_sprite_layer, markers, lit)
 			TileAppearance.draw_region_exit_portal(_terrain_sprite_layer, icon_rect, RegionExit.is_open(map_data, region), icon_mod)
+			if _portal_progress > 0.0 and position == _portal_target:
+				TileAppearance.draw_portal_charge(_terrain_sprite_layer, icon_rect, _portal_progress)
 			continue
 		var face := -1
 		if room_type == "leapOfFaith":
@@ -2654,6 +2782,8 @@ func _draw_terrain_sprites() -> void:
 				leap_altar_appearances[tile] = {"face": face, "on_screen": true}
 			leap_altars_on_screen[tile] = true
 		TileAppearance.draw_room_art(_terrain_sprite_layer, icon_rect, room_type, icon_mod, face)
+		if _portal_progress > 0.0 and position == _portal_target and not _charging_leap:
+			TileAppearance.draw_portal_charge(_terrain_sprite_layer, icon_rect, _portal_progress)
 	for tile in leap_altar_appearances:
 		if not leap_altars_on_screen.has(tile):
 			leap_altar_appearances[tile]["on_screen"] = false
@@ -2674,6 +2804,8 @@ func _draw_terrain_sprites() -> void:
 			_terrain_sprite_layer.draw_circle(center, radius, Color("#0c1210", 0.84 * alpha))
 			_terrain_sprite_layer.draw_arc(center, radius, 0.0, TAU, 28, Color(1.0, 1.0, 1.0, 0.95 * alpha), 2.0, true)
 		var player_tex: Texture2D = _player_sprite_draw.get("texture", null)
+		if _before_impact != null:
+			player_tex = _before_impact
 		if player_tex != null:
 			var tint := Color.WHITE.lerp(Color(1.7, 0.21, 0.25), _mercury_flash)
 			_terrain_sprite_layer.draw_texture_rect(player_tex, player_rect, false, tint)
@@ -2765,7 +2897,7 @@ const STAR_CORE_RGB := [
 
 
 static func _compile_star_tile(entry: Dictionary) -> Array:
-	const SLOTS_BY_REGION := [0, 1, 1, 2, 2, 3, 4, 6]
+	const SLOTS_BY_REGION := [0, 1, 1, 2, 2, 3, 4, 14]
 	const PERIOD_MIN_BY_REGION := [999.0, 4.4, 2.8, 3.7, 2.4, 2.4, 2.1, 2.0]
 	const PERIOD_MAX_BY_REGION := [999.0, 8.8, 5.8, 7.5, 5.0, 5.0, 4.4, 4.2]
 	const PEAK_BY_REGION := [0.0, 0.18, 0.32, 0.46, 0.60, 0.74, 0.88, 1.0]
@@ -3115,14 +3247,32 @@ func _floor_item_hit_test(position: Vector2i, point: Vector2) -> bool:
 	return false
 
 
+func _is_portal_press(point: Vector2) -> bool:
+	var tile := _world_position(point)
+	return (tile - player_position).length_squared() <= 2 and not _is_ping_arrow_at(point) \
+		and MapRules.room_type_at(map_data, tile) in MapRules.HOLD_TERRAINS \
+		and not _floor_item_hit_test(tile, point)
+
+
+func _check_portal_drag(point: Vector2) -> void:
+	# Local pointer coordinates move with the canvas, even for a stationary finger.
+	point += _portal_shake
+	if _portal_progress >= 0.0 and (point.distance_to(_press_position) > MAP_DRAG_THRESHOLD \
+			or _world_position(point) != _portal_target):
+		_dragged = true
+		portal_pointer_changed.emit(false, _portal_target)
+
+
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mouse_button := event as InputEventMouseButton
 		if mouse_button.button_index == MOUSE_BUTTON_WHEEL_UP and mouse_button.pressed:
+			portal_pointer_changed.emit(false, _portal_target)
 			_clear_deck_hover()
 			_zoom_at(mouse_button.position, MAP_WHEEL_ZOOM_SENSITIVITY)
 			accept_event()
 		elif mouse_button.button_index == MOUSE_BUTTON_WHEEL_DOWN and mouse_button.pressed:
+			portal_pointer_changed.emit(false, _portal_target)
 			_clear_deck_hover()
 			_zoom_at(mouse_button.position, -MAP_WHEEL_ZOOM_SENSITIVITY)
 			accept_event()
@@ -3132,7 +3282,10 @@ func _gui_input(event: InputEvent) -> void:
 				_mouse_down = true
 				_dragged = false
 				_press_position = mouse_button.position
+				if mouse_button.device != InputEvent.DEVICE_ID_EMULATION and _is_portal_press(_press_position):
+					portal_pointer_changed.emit(true, _world_position(_press_position))
 			else:
+				portal_pointer_changed.emit(false, _portal_target)
 				if _ignore_touch_mouse_release:
 					_ignore_touch_mouse_release = false
 					_mouse_down = false
@@ -3163,8 +3316,15 @@ func _gui_input(event: InputEvent) -> void:
 		if touch.pressed:
 			_screen_touches[touch.index] = touch.position
 			if _screen_touches.size() == 1:
-				touch_inspection_requested.emit(touch.index, touch.position)
+				if _is_portal_press(touch.position):
+					_press_position = touch.position
+					portal_pointer_changed.emit(true, _world_position(touch.position))
+				else:
+					touch_inspection_requested.emit(touch.index, touch.position)
+			else:
+				portal_pointer_changed.emit(false, _portal_target)
 		else:
+			portal_pointer_changed.emit(false, _portal_target)
 			_screen_touches.erase(touch.index)
 		if _screen_touches.size() >= 2:
 			_mouse_down = false
@@ -3176,6 +3336,7 @@ func _gui_input(event: InputEvent) -> void:
 		if _screen_touches.has(touch_drag.index):
 			var previous_touches: Dictionary = _screen_touches.duplicate()
 			_screen_touches[touch_drag.index] = touch_drag.position
+			_check_portal_drag(touch_drag.position)
 			if _screen_touches.size() >= 2:
 				var points := _screen_touches.values()
 				var previous_points := previous_touches.values()
@@ -3188,6 +3349,7 @@ func _gui_input(event: InputEvent) -> void:
 				_clear_deck_hover()
 				accept_event()
 	elif event is InputEventMagnifyGesture:
+		portal_pointer_changed.emit(false, _portal_target)
 		var magnify := event as InputEventMagnifyGesture
 		_zoom_at_factor(magnify.position, magnify.factor)
 		_clear_deck_hover()
@@ -3199,7 +3361,8 @@ func _gui_input(event: InputEvent) -> void:
 				return
 			clear_touch_preview()
 		if _mouse_down:
-			if not _dragged and motion.position.distance_to(_press_position) > 6.0:
+			_check_portal_drag(motion.position)
+			if not _dragged and (motion.position + _portal_shake).distance_to(_press_position) > MAP_DRAG_THRESHOLD:
 				_dragged = true
 				_last_ping_arrow_click_msec = 0
 				_clear_deck_hover()

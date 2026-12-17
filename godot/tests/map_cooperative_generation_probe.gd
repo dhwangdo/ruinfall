@@ -33,7 +33,7 @@ func _run() -> void:
 		assert(entrance.x == Rules.START.x)
 		assert(not actual.enemy_encounters.has(entrance) and not actual.walkable.has(entrance + Vector2i.RIGHT))
 		assert(actual.enemy_positions.size() >= Rules.REGION_EXIT_WINS_PER_OPEN)
-		assert(actual.region_exit_progress[item.region] == 0)
+		assert(actual.region_exit_progress[item.region] == Rules.REGION_EXIT_WINS_PER_OPEN)
 		assert(not actual.choice_altar_tiles.keys().any(func(tile): return room.has_point(tile)))
 		assert(not actual.enemy_encounters.values().any(func(id): return id in [14, 15, 16, 91]))
 		assert(JSON.stringify(actual, "", true) == JSON.stringify(expected, "", true),

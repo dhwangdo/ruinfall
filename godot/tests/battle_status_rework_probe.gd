@@ -136,6 +136,7 @@ func _initialize() -> void:
 	assert(after.cards_played_this_turn == 3 and after.energy == energy and after.player_block == 15)
 	after = Rules.end_turn(after)
 	assert(after.cards_played_this_turn == 0 and after.player_paralysis == 1)
+	after = Rules.draw_refilled_hand(after)
 	after = play(after, "defend")
 	assert(after.cards_played_this_turn == 1)
 

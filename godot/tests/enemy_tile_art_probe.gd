@@ -54,7 +54,8 @@ func _run() -> void:
 	fallback.free()
 	assert(Art.battle_rect({"name": "새끼 바퀴"}, Vector2(70, 75)).size.x == 48)
 	var encountered_names := {}
-	for encounter_index in range(1, 88):
+	for encounter_index in range(1, 88) + Catalog.REGION_ONE_PAIR_IDS + Catalog.REGION_TWO_PAIR_IDS + Catalog.REGION_TWO_SINGLES \
+			+ Catalog.REGION_THREE_SINGLES + Catalog.REGION_THREE_PAIR_IDS:
 		var rng := RandomNumberGenerator.new()
 		rng.seed = encounter_index
 		var encounter := Catalog.create_encounter(encounter_index, rng)
@@ -62,9 +63,13 @@ func _run() -> void:
 			assert(Art.texture_for(enemy) != null, "Unmapped enemy: " + str(enemy.name))
 			encountered_names[enemy.name] = true
 	# Summons and retired enemies can still have art without an encounter.
-	for enemy_name in ["유리 기사", "유리 벌"]:
+	for enemy_name in ["유리 기사", "유리 벌", "썩은 송장", "해골 궁수", "녹슨 갑옷", "채찍 간수", "부식성 슬라임"]:
 		assert(encountered_names.has(enemy_name))
 		assert(Art.texture_for({"name": enemy_name}).get_size() == Vector2(32, 32))
+	for enemy_name in Art.EQUIPMENT:
+		var equipped := Art.texture_for({"name": enemy_name})
+		assert(equipped == Art.texture_for({"name": enemy_name}))
+		assert(equipped.get_image().get_data() != Art.TILES[enemy_name].get_image().get_data())
 	var swarm := Art.map_rects(Rect2(0, 0, 100, 100), 4)
 	assert(swarm.size() == 4 and swarm[0].position.y < swarm[2].position.y)
 	assert(swarm[0].position.x < swarm[1].position.x)

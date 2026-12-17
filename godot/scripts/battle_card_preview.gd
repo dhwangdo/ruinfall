@@ -25,13 +25,16 @@ static func describe(card: Dictionary, source: String, state: Dictionary, target
 
 static func _preview_attack_text(card: Dictionary, source: String, state: Dictionary, target_index: int) -> String:
 	var effect := str(card.get("effect", ""))
-	if effect == "exploit_opening":
+	if effect in ["exploit_opening", "guillotine"]:
 		var selected_index := _selected_index(state, target_index)
 		var base_val := int(card.get("value", 11))
 		var normal_damage := _damage_per_hit_for_base(card, state, base_val, selected_index)
 		var bonus_damage := _damage_per_hit_for_base(card, state, base_val * 2, selected_index)
-		var result := source.replace("피해를 %d 줍니다." % base_val, "피해를 %d 줍니다." % normal_damage)
-		return result.replace("피해를 %d 줍니다." % (base_val * 2), "피해를 %d 줍니다." % bonus_damage)
+		var split := source.split("\n", true, 1)
+		split[0] = split[0].replace("피해를 %d 줍니다." % base_val, "피해를 %d 줍니다." % normal_damage)
+		if split.size() > 1:
+			split[1] = split[1].replace("피해를 %d 줍니다." % (base_val * 2), "피해를 %d 줍니다." % bonus_damage)
+		return "\n".join(split)
 	var damage := _damage_per_hit(card, state, target_index)
 	if effect == "shield_bash":
 		var damage_label := "{damage}피해" if source.contains("{damage}") else "피해"

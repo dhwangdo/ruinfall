@@ -113,6 +113,8 @@ func _run() -> void:
 	assert(turn_view.explosion == {"player_hp": 68, "player_block": 0, "damage": 2})
 	blast.hand = [slash]
 	result = Rules.play_card(blast, slash.id, trace)
+	assert(result.cards_played == 1 and result.damage_dealt == 9)
+	assert(Rules.play_card(blast, slash.id).damage_dealt == 9)
 	assert(trace.hits.size() == 2 and trace.hits[0].attack and not trace.hits[1].attack)
 	assert(trace.hits[1].remaining_hp == 94 and result.enemies[1].hp == 94)
 	audio.played.clear()
@@ -124,9 +126,7 @@ func _run() -> void:
 	Rules.end_turn(wisp, null, wisp_view)
 	assert(wisp_view.steps.back().get("self_destruct", false))
 	audio.played.clear()
-	game._show_battle_result("도주!", false)
-	assert(audio.played.is_empty())
-	game._show_battle_result("승리!", false)
+	game._show_battle_result()
 	assert(audio.played == ["victory"])
 	game.queue_free()
 	await process_frame
