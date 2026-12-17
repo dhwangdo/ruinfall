@@ -156,11 +156,13 @@ func _run() -> void:
 
 	var strike_tile := player + Vector2i.DOWN
 	var transmuter_tile := player + Vector2i.RIGHT
+	var card_tile := transmuter_tile + Vector2i.DOWN
 	var resting_position := map_view.position
 	overlay_before = map_view.overlay_draws
 	map_view.start_destruction_strike({"position": strike_tile, "card": {"name": "제물", "rarity": "basic"}})
-	map_view.start_destruction_strike({"position": transmuter_tile, "terrain_kind": "cardTransmuter"})
-	assert(map_view._destruction_strikes[transmuter_tile].target_layer == map_view._terrain_sprite_layer)
+	map_view.start_destruction_strike({"position": card_tile, "terrain_pos": transmuter_tile, "terrain_kind": "cardTransmuter"})
+	assert(map_view._destruction_strikes[card_tile].target_layer == map_view._terrain_sprite_layer)
+	assert(not map_view._destruction_strikes.has(transmuter_tile))
 	map_view.set_process(false)
 	await process_frame
 	await process_frame
@@ -170,7 +172,7 @@ func _run() -> void:
 	map_view._process(0.5)
 	assert(map_view._destruction_strikes.has(strike_tile))
 	assert(map_view._destruction_strikes[strike_tile].elapsed == map_view.DESTRUCTION_IMPACT_TIME)
-	assert(map_view._destruction_strikes[transmuter_tile].elapsed == map_view.DESTRUCTION_IMPACT_TIME)
+	assert(map_view._destruction_strikes[card_tile].elapsed == map_view.DESTRUCTION_IMPACT_TIME)
 	var shake_distance := map_view.position.distance_to(resting_position)
 	assert(shake_distance > 0.0 and shake_distance <= 3.0)
 	map_view._process(map_view.DESTRUCTION_SHAKE_DURATION)
@@ -194,9 +196,11 @@ func _run() -> void:
 	var altar := player + Vector2i(2, 0)
 	var preview_slot := altar + Vector2i.DOWN
 	var input_slot := preview_slot + Vector2i.LEFT
-	map_data["room_types"] = {altar: "stickerAltar", player: "timeRoomGate"}
+	# Use active one-slot facilities for the preview and the empty groove.
+	map_data["room_types"] = {altar: "cardTransmuter", transmuter_tile: "cardTransmuter", player: "timeRoomGate"}
 	map_data["service_slot_tiles"] = {
-		input_slot: {"terrain_pos": altar, "kind": "stickerAltar"}, preview_slot: {"terrain_pos": altar, "kind": "stickerAltar"},
+		input_slot: {"terrain_pos": transmuter_tile, "kind": "cardTransmuter"},
+		preview_slot: {"terrain_pos": altar, "kind": "cardTransmuter"},
 	}
 	map_view.time_room_entry_price = 500
 	map_view.set_nonmodal_evals({altar: {"slots_ok": true, "price": 150,
@@ -319,7 +323,7 @@ func _check_gateway_views(map_view: AuditedView) -> void:
 	MapRules.generate_region(map, 1, 718)
 	var center: Vector2i = map.gateway_centers[1]
 	var entry: Vector2i = map.safe_area_entries[1]
-	var heal := entry + Vector2i.RIGHT
+	var heal := entry + Vector2i(1, -1)
 	var outside: Vector2i = map.portal_positions[0]
 	var near_chasm := entry + Vector2i.LEFT
 	var far_chasm := entry + Vector2i.LEFT * (MapRules.PLAYER_VISION_RADIUS + 1)

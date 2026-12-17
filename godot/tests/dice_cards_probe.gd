@@ -106,6 +106,38 @@ func _initialize() -> void:
 	s = play_effect(s, "dice_gamble_strike")
 	assert(s["enemies"][0]["hp"] == 470 and s["dice"] == [5, 7])
 
+	var seven_view := {}
+	s = make_state()
+	var seven := make_card("dice_lucky_seven")
+	s.hand = [seven]
+	s = Rules.play_card(s, seven.id, seven_view)
+	assert(s.energy == 98 and s.enemies[0].hp == 493 and s.player_block == 7)
+	assert(s.dice == [7, 7] and seven_view.dice_rolls == [7, 7])
+
+	var keepsake := make_card("dice_keepsake")
+	s = make_state()
+	s.hand = [keepsake]
+	s = Rules.play_card(s, keepsake.id)
+	assert(s.hand.size() == 1 and s.dice.is_empty())
+	assert(Rules.end_turn(s).dice.is_empty())
+	var discard_view := {}
+	var keepsake_toss := make_card("dice_daring_toss")
+	s.hand.append(keepsake_toss)
+	s = Rules.play_card(s, keepsake_toss.id, discard_view)
+	assert(s.dice.size() == 5 and discard_view.dice_rolls == s.dice)
+	s = make_state()
+	s.piles = [[keepsake]]
+	s.pending_pile_operation = "discardTop"
+	var file_view := {}
+	s = Rules.resolve_pile_operation(s, 0, file_view)
+	assert(s.dice.size() == 3 and file_view.dice_rolls == s.dice)
+	s = make_state()
+	s.dice = [2, 3, 4, 5]
+	s.piles = [[keepsake]]
+	s.enemies[0].discard_pile_index = 0
+	Rules._discard_targeted_file_top(s, 0, 1, discard_view)
+	assert(s.dice.size() == 6 and discard_view.dice_rolls.size() == 2)
+
 	s = make_state()
 	var initial_stars := int(s.stars)
 	s = play_effect(s, "dice_shooting_star")

@@ -11,6 +11,7 @@ const Keywords = preload("res://scripts/card_keywords.gd")
 const DescriptionText = preload("res://scripts/card_description_text.gd")
 const Formatter = preload("res://scripts/card_description_formatter.gd")
 const Preview = preload("res://scripts/battle_card_preview.gd")
+const Presentation = preload("res://scripts/battle_card_presentation.gd")
 const TARGETS := [[.40, 0, 0], [.35, .05, 0], [.26, .14, 0], [.20, .17, .03], [.13, .18, .09], [.09, .17, .14], [.06, .14, .20]]
 
 
@@ -147,6 +148,10 @@ func _check_new_permanent_effects() -> void:
 	var view := {}
 	var after := Battle.play_card(Battle.select_enemy_target(before, 1), dagger.id, view)
 	assert(view.hits.size() == 15 and view.hits.all(func(hit): return hit.damage == 1 and hit.enemy_index == 1))
+	assert(Presentation.hit_gap_ms(5) == 220)
+	assert(Presentation.hit_gap_ms(9) == 110)
+	assert(Presentation.hit_gap_ms(view.hits.size()) == 63)
+	assert(Presentation.hit_gap_ms(30) == 60)
 	assert(after.enemies[1].hp == 85 and after.permanent_consumed.has(dagger.id) and after.energy == before.energy)
 
 	var chart := _card("meteor", 201)

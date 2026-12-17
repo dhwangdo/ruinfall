@@ -234,6 +234,7 @@ static func _build_owned_deck_rows(host: Node, editor_board: VBoxContainer,
 			if DeckStorageService.is_rare_slot_card(card):
 				deck_rare_count += 1
 		var deck_capacity := int(deck.get("capacity", 25))
+		var used_slots := DeckEditorRules.used_slots(deck_cards)
 		var rare_slot_capacity := maxi(DeckEditions.rare_slot_capacity(deck), deck_rare_count)
 		var deck_row := _new_row(104.0, Color("#0c0d0c", 0.85),
 			Color("#0c0d0c", 0.80), Color("#db8a3d"), 5, Color("#db8a3d"), "deck:%s" % deck_id)
@@ -255,7 +256,7 @@ static func _build_owned_deck_rows(host: Node, editor_board: VBoxContainer,
 		select_deck.set_script(DeckCaseDragButtonScript)
 		select_deck.set("deck_drag_payload", {"kind": "deck-case", "source_area": "owned", "deck_id": deck_id})
 		select_deck.set("deck_preview_data", {"name": deck_name, "editions": deck.get("editions", []),
-			"count": deck_cards.size(), "capacity": deck_capacity, "show_icon": true})
+			"count": used_slots, "capacity": deck_capacity, "show_icon": true})
 		select_deck.set("deck_drop_host", deck_drop_area)
 		select_deck.set("deck_drop_zone", "swap")
 		select_deck.disabled = false
@@ -284,7 +285,7 @@ static func _build_owned_deck_rows(host: Node, editor_board: VBoxContainer,
 		var heading_visual := DeckCaseHeadingScript.new()
 		var allow_free := DeckStorageService.deck_allows_free_edit(run_state, deck_id)
 		var deck_can_edit := can_change_deck or allow_free
-		heading_visual.configure(deck_name, deck.get("editions", []), deck_cards.size(), deck_capacity,
+		heading_visual.configure(deck_name, deck.get("editions", []), used_slots, deck_capacity,
 			deck_can_edit, animate_safe_area_unlock and not allow_free, true, false, true)
 		select_deck.add_child(heading_visual)
 		select_deck.gui_input.connect(Callable(PortDeckEditorView, "_on_owned_deck_header_gui_input").bind(host, deck_id))
@@ -315,12 +316,12 @@ static func _build_owned_deck_rows(host: Node, editor_board: VBoxContainer,
 			else:
 				normal_card_groups.append(group)
 		_append_deck_card_groups(host, deck_card_list, rare_card_groups, deck_id, deck_can_edit, deck_drop_area)
-		for _empty_rare_slot in range(maxi(0, rare_slot_capacity - (deck_cards.size() if royal else deck_rare_count))):
+		for _empty_rare_slot in range(maxi(0, rare_slot_capacity - (used_slots if royal else deck_rare_count))):
 			deck_card_list.add_child(empty_slot("rare"))
 		if rare_slot_capacity > 0 and not royal:
 			deck_card_list.add_child(empty_slot("divider"))
 		_append_deck_card_groups(host, deck_card_list, normal_card_groups, deck_id, deck_can_edit, deck_drop_area)
-		var normal_card_count := deck_cards.size() - deck_rare_count
+		var normal_card_count := used_slots - deck_rare_count
 		var normal_slot_capacity := maxi(0, deck_capacity - rare_slot_capacity)
 		for _empty_normal_slot in range(maxi(0, normal_slot_capacity - normal_card_count)):
 			deck_card_list.add_child(empty_slot("normal"))
@@ -351,7 +352,7 @@ static func _append_deck_card_groups(host: Node, deck_card_list: HBoxContainer, 
 		if deck_drop_host != null:
 			deck_card_widget.set("deck_drop_host", deck_drop_host)
 			deck_card_widget.set("deck_drop_zone", "transfer")
-		if not deck_can_edit:
+		if not deck_can_edit and not card.get("free_edit", false):
 			_apply_pending_deck_add_effect(host, deck_card_widget, card_ids)
 		_configure_deck_card_ticket_drop(host, deck_card_widget, deck_id, card)
 		if not host.extraction_ticket_mode:

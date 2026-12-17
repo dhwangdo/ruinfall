@@ -311,7 +311,7 @@ static func can_remove_deck_card(host: Node, card: Dictionary, safe_area: bool, 
 	var source_deck_id := deck_id if deck_id != "" else str(host.run_state.get("active_deck_id", "starter"))
 	if host.extraction_ticket_mode:
 		return host.deck_editor_origins_by_card_id.has(card_id) and origin_deck_id_for_card(host, card_id) == source_deck_id
-	if safe_area or deck_allows_free_edit(host.run_state, source_deck_id):
+	if safe_area or card.get("free_edit", false) or deck_allows_free_edit(host.run_state, source_deck_id):
 		return true
 	if str(host.deck_editor_high_rarity_return_area_by_card_id.get(card_id, "")) != "":
 		return true
@@ -322,7 +322,7 @@ static func can_remove_deck_card(host: Node, card: Dictionary, safe_area: bool, 
 static func can_transfer_deck_card(host: Node, card: Dictionary, safe_area: bool, deck_id: String = "") -> bool:
 	if DeckEditorRules.is_bound(card):
 		return false
-	if safe_area or deck_allows_free_edit(host.run_state, deck_id):
+	if safe_area or card.get("free_edit", false) or deck_allows_free_edit(host.run_state, deck_id):
 		return true
 	return not is_rare_slot_card(card) and origin_deck_id_for_card(host, int(card.get("id", -1))) == ""
 
@@ -361,7 +361,7 @@ static func can_card_move_to_target_by_safe_rules(target: Dictionary, data: Dict
 		if card.is_empty() or DeckEditorRules.is_bound(card):
 			return false
 		var safe_area := _is_safe_area_for_deck(run_state, source_deck_id)
-		if safe_area:
+		if safe_area or card.get("free_edit", false):
 			return true
 		var original_deck_id := origin_deck_id_for_card(host, card_id)
 		var rare_card := is_rare_slot_card(card)
@@ -400,7 +400,7 @@ static func will_schedule_removal_on_floor_drop(target: Dictionary, data: Dictio
 		if int(c.get("id", -1)) == card_id:
 			card = c
 			break
-	if card.is_empty() or DeckEditorRules.is_bound(card):
+	if card.is_empty() or DeckEditorRules.is_bound(card) or card.get("free_edit", false):
 		return false
 	var return_area := str(host.deck_editor_high_rarity_return_area_by_card_id.get(card_id, ""))
 	if is_rare_slot_card(card) and return_area != "":
@@ -410,7 +410,7 @@ static func will_schedule_removal_on_floor_drop(target: Dictionary, data: Dictio
 
 static func deck_card_remove_label(host: Node, card: Dictionary, safe_area: bool, deck_id: String = "") -> String:
 	var source_deck_id := deck_id if deck_id != "" else str(host.run_state.get("active_deck_id", "starter"))
-	safe_area = safe_area or deck_allows_free_edit(host.run_state, source_deck_id)
+	safe_area = safe_area or card.get("free_edit", false) or deck_allows_free_edit(host.run_state, source_deck_id)
 	if host.extraction_ticket_mode:
 		return "추출 티켓 사용"
 	if not safe_area and host.deck_editor_high_rarity_return_area_by_card_id.has(int(card.get("id", -1))):
@@ -586,7 +586,7 @@ static func move_deck_card_to_floor(host: Node, card_id: int, source_deck_id: St
 			continue
 		if DeckEditorRules.is_bound(card):
 			return
-		var safe_area := _is_safe_area_for_deck(run_state, source_deck_id)
+		var safe_area: bool = _is_safe_area_for_deck(run_state, source_deck_id) or card.get("free_edit", false)
 		var original_deck_id := origin_deck_id_for_card(host, card_id)
 		var rare_card := is_rare_slot_card(card)
 		var return_area := str(host.deck_editor_high_rarity_return_area_by_card_id.get(card_id, "")) if rare_card else ""
@@ -675,15 +675,8 @@ static func restore_pending_deck_card(host: Node, card_id: int) -> void:
 		var deck_cards: Array = target_deck.get("cards", [])
 		var capacity := int(target_deck.get("capacity", 0))
 		var rare_capacity := DeckEditions.rare_slot_capacity(target_deck)
-		if deck_cards.size() >= capacity:
+		if not DeckEditorRules.add_card_error(deck_cards, card, capacity, rare_capacity).is_empty():
 			return
-		if is_rare_slot_card(card):
-			var rare_count := 0
-			for existing in deck_cards:
-				if is_rare_slot_card(existing):
-					rare_count += 1
-			if rare_count >= rare_capacity:
-				return
 		host.deck_editor_pending_removals.remove_at(index)
 		host.game_audio.effect("insert")
 		if deck_id == str(run_state.get("active_deck_id", "starter")):
@@ -722,7 +715,7 @@ static func move_deck_card_to_inventory(host: Node, card_id: int, requested_deck
 			return
 		var return_area := str(host.deck_editor_high_rarity_return_area_by_card_id.get(card_id, ""))
 		var original_deck_id := origin_deck_id_for_card(host, card_id)
-		if not safe_area and ((is_rare_slot_card(card) and return_area != "inventory") \
+		if not safe_area and not card.get("free_edit", false) and ((is_rare_slot_card(card) and return_area != "inventory") \
 				or (not is_rare_slot_card(card) and original_deck_id != "")):
 			return
 		if inventory_space_available(host) <= 0:

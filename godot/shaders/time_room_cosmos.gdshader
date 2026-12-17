@@ -61,7 +61,7 @@ float fbm(vec2 p) {
 void fragment() {
 	vec2 screen_px = UV * viewport_size;
 	vec2 world_tile = camera_center + (screen_px - viewport_size * 0.5) / max(tile_size, 1.0);
-	vec2 p = (world_tile - (room_origin + vec2(0.5, 4.0))) * 0.085;
+	vec2 p = (world_tile - (room_origin + vec2(0.5, 3.5))) * 0.085;
 
 	// Two-stage domain-warped FBM for irregular, non-periodic organic cosmic clouds.
 	float active_time = cosmos_time;

@@ -159,7 +159,27 @@ func _run() -> void:
 	assert(game.run_state.floor_deck_drops[0].deck.editions.has("giftFromFuture"))
 	var future_drop: Dictionary = game.run_state.floor_deck_drops[0]
 	var arrival: Vector2i = game.run_state.position
-	assert(arrival == Rules.time_room_tile_at(1) and not Rules.is_walkable(game.run_state.map, Rules.time_room_tile_at(0)))
+	var gate_region := Rules.region_index_at(gate)
+	assert(arrival == Rules.time_room_tile_at(gate_region))
+	assert(Rules.time_room_region(Vector2i(future_drop.x, future_drop.y)) == gate_region + 2)
+	var legacy: Dictionary = bytes_to_var(var_to_bytes(game.run_state))
+	legacy.map.walkable[Vector2i.ZERO] = true
+	legacy.map.room_types[Vector2i.ZERO] = "timeReturnPortal"
+	legacy.position = arrival + Vector2i.UP
+	legacy.map.room_types[legacy.position] = "empty"
+	legacy.floor_deck_drops[0].y = legacy.position.y
+	Save.normalize_loaded_run(legacy, func(): return "테스트")
+	assert(legacy.map.walkable.size() == 7 and legacy.position == arrival)
+	assert(legacy.floor_deck_drops[0].y == arrival.y)
+	assert(legacy.map.room_types[arrival + Vector2i.UP] == "timeReturnPortal")
+	for region in range(1, 6):
+		var room := Rules.create_time_room_map(SEED)
+		var spawn := Rules.ensure_time_room(room, region)
+		assert(room.room_types.size() == 7 and room.room_types.values().count("timeReturnPortal") == 1)
+		assert(room.room_types[spawn + Vector2i.UP] == "timeReturnPortal")
+		assert(not Rules.is_walkable(room, spawn + Vector2i.UP) and Rules.is_walkable(room, spawn))
+		for i in range(7):
+			assert(Rules.time_room_region(Rules.time_room_tile_at(i)) == i + 1)
 	game.run_state.position = Vector2i(future_drop.x, future_drop.y)
 	Storage.quick_pick_up_floor_items(game)
 	assert(game.run_state.owned_decks.size() == 1 and game.run_state.floor_deck_drops.is_empty())

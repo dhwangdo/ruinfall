@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Catalog = preload("res://scripts/enemy_catalog.gd")
+const Cards = preload("res://scripts/card_catalog.gd")
 const Rules = preload("res://scripts/battle_rules.gd")
 const Art = preload("res://scripts/enemy_tile_art.gd")
 const Codex = preload("res://scripts/map_debug_enemy_codex.gd")
@@ -63,6 +64,7 @@ func _initialize() -> void:
 	assert(weakened.player_weak == 2 and weakened.enemies[0].strength == 2)
 	var puppeteer: Dictionary = puppet_encounter.enemies[1]
 	assert(puppeteer.name == "인형술사" and puppeteer.hp == 6 and puppeteer.max_hp == 6)
+	_check_puppeteer_death(puppet_encounter)
 	for index in range(1000):
 		assert(Catalog.pick_region_encounter(0, rng) != 22)
 		assert(Catalog.pick_region_encounter_from_roll(0, float(index) / 1000.0) != 22)
@@ -143,12 +145,21 @@ func _check_regional_patterns(rng: RandomNumberGenerator) -> void:
 		assert(armor.enemies.size() == 2 and armor.enemies[0].name == "녹슨 갑옷")
 		var fight := Rules.start_battle([], 100, armor, 100)
 		fight = Rules.end_turn(fight)
-		assert(fight.player_hp == 82)
+		assert(fight.player_hp == 84)
 		fight.magic_resistance = resistance
 		fight = Rules.end_turn(fight)
-		assert(fight.player_hp == 82 and fight.player_corrosion == 2 * (1 - resistance))
+		assert(fight.player_hp == 84 and fight.player_corrosion == 2 * (1 - resistance))
 		fight = Rules.end_turn(fight)
-		assert(fight.player_hp == 58 and fight.enemies.all(func(e): return e.action_index == 0))
+		assert(fight.player_hp == 62 and fight.enemies.all(func(e): return e.action_index == 0 and e.strength == 2))
+		for hp in [42, 42, 16]:
+			fight = Rules.end_turn(fight)
+			assert(fight.player_hp == hp)
+		assert(fight.enemies.all(func(e): return e.strength == 4))
+	for check in [[136, 0, 0, 8], [157, 0, 1, 12], [13, 0, 0, 10], [13, 1, 0, 10]]:
+		var attacker: Dictionary = Catalog.create_encounter(check[0], rng).enemies[check[1]]
+		attacker.action_index = check[2]
+		var result := Rules.end_turn(Rules.start_battle([], 100, attacker, 100))
+		assert(result.player_hp == 100 - check[3] and result.enemies[0].strength == 2)
 	var archer := Catalog.create_encounter(113, rng).enemies[0] as Dictionary
 	assert(archer.name == "해골 궁수")
 	var volley := Rules.end_turn(Rules.start_battle([], 100, archer, 100))
@@ -238,6 +249,24 @@ func _check_region_scaling(rng: RandomNumberGenerator) -> void:
 	assert(after.player_hp == 70 and after.enemies.size() == 3)
 	for child in after.enemies.slice(1):
 		assert(child.hp == 23 and child.max_hp == 23 and child.actions[0].damage == 11)
+
+
+func _check_puppeteer_death(encounter: Dictionary) -> void:
+	var sweep: Dictionary = Cards.SPECIAL_CARDS.filter(func(c): return c.effect == "sweep")[0].duplicate()
+	sweep.merge({"id": 101, "revealed": true, "token": true, "exhaust": true}, true)
+	for selected in [0, 1]:
+		var battle := Rules.start_battle([], 70, encounter, 70)
+		battle.hand.append(sweep.duplicate())
+		battle = Rules.play_card(Rules.select_enemy_target(battle, selected), sweep.id)
+		assert(battle.enemies[1].hp == 0 and battle.enemies[0].hp > 0)
+		assert(not Rules.enemy_intends_to_attack(battle.enemies[0]))
+		assert(battle.enemy_attack == 0 and battle.enemy_intent == "행동 취소")
+		battle = Rules.end_turn(battle)
+		assert(battle.player_hp == 70 and battle.player_weak == 0 and battle.player_vulnerable == 0)
+		assert(battle.enemies[0].strength == 0 and Rules.enemy_intends_to_attack(battle.enemies[0]))
+		assert(Rules.end_turn(battle).player_hp < 70)
+	var single := _strike(Rules.start_battle([], 70, encounter, 70), 1, 6)
+	assert(Rules.end_turn(single).player_hp == 70)
 
 
 func _strike(state: Dictionary, index: int, value := 300) -> Dictionary:

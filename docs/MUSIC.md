@@ -1,5 +1,7 @@
 # RUINFALL 배경 음악과 효과음
 
+여신상에 33번째로 부딪히면 `statue_break.ogg`가 한 번 재생된다. 돌이 갈라지는 충격음과 파편 소리, 짧은 종소리를 합성한 1.1초 효과음이며 효과음 음량 설정을 따른다.
+
 제목 화면에서 탐험을 시작하거나 지역·안전구역 사이를 이동하면 1.5초 동안 두 곡을 크로스페이드한다. 전투 진입은 0.5초, 전투에서 탐험으로 돌아올 때는 2초다. 곡별 음량 보정에 이퀄 파워 곡선을 적용한다. 전환 중 이전 곡으로 돌아가면 재생 중인 곡을 그대로 살리고, 완전히 사라진 곡은 멈춘 위치에서 다음에 이어 듣는다. 패배와 제목 화면 복귀 시에는 화면이 어두워지는 속도에 맞춰 음악도 줄인다.
 
 새 지역에 처음 진입할 때 쓰는 `region_gong.ogg`는 cdiupe가 녹음한 [Gong.wav](https://freesound.org/people/cdiupe/sounds/112507/) ([CC0](https://creativecommons.org/publicdomain/zero/1.0/))의 고음질 MP3 미리듣기에서 한 타를 사용한다. 앞부분의 무음을 줄이고 음량과 끝부분의 페이드아웃을 조정해 6.8초 Ogg Vorbis로 변환했다. 포탈 충전이 끝나고 다음 지역에 도착할 때 징이 한 번 울린다. 효과음 음량 설정을 따른다.
@@ -16,6 +18,8 @@
 | 적 처치 | `enemy_death.ogg` | [monster_sound_medium_death.wav](https://freesound.org/people/Leadstarson/sounds/559621/) · Leadstarson | 0.845초 |
 | 파일 재배치 CLEAR! | `pile_clear.ogg` | [Game Sound - Chime](https://freesound.org/people/gh0stfounder/sounds/853090/) · gh0stfounder | 0.52초 |
 | 전투 주사위 굴림 | `dice_roll_1.ogg` ~ `dice_roll_3.ogg` | [20-Sided Die Rolled on Wood Table](https://freesound.org/people/aunrea/sounds/485944/) · aunrea | 각 0.32초 |
+| 적의 디버프 부여 | `debuff.ogg` | [Power down - Rpg](https://freesound.org/people/colorsCrimsonTears/sounds/577960/) · colorsCrimsonTears | 0.412초 |
+| 마법 저항으로 완전 차단 | `magic_resist.ogg` | [Magic Shield.wav](https://freesound.org/people/spookymodem/sounds/249818/) · spookymodem | 0.353초 |
 
 주사위 효과음은 나무 탁자에서 20면체를 굴린 세 구간의 타격 간격을 줄여 기본 회전 시간에 맞췄다. 주사위 하나가 굴러가기 시작할 때마다 세 소리를 순서대로 번갈아 재생한다.
 

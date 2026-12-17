@@ -8,6 +8,8 @@ const StatusRules = preload("res://scripts/battle_status_rules.gd")
 const DESCRIPTIONS := {
 	"룰": "사용하면 소멸하며, 효과는 전투가 끝날 때까지 유지됩니다.",
 	"소멸": "사용 시 이번 전투 동안 사라집니다.",
+	"자유 편집": "어디서든 이 카드를 덱에 넣거나 뺄 수 있습니다.",
+	"선천성": "전투 시작 시 첫 손패에 추가됩니다. 기본 드로우 수는 줄어들지 않습니다.",
 	"영구 소멸": "사용하면 이 카드가 덱에서 영구적으로 제거됩니다.",
 	"보존": "턴이 끝나도 손패에서 버려지지 않습니다.",
 	"토큰": "사용하거나 버리면 사라지는 임시 카드입니다.",
@@ -33,6 +35,8 @@ const PREVIEWS := {"광채": "radiance"}
 const MARKERS := {
 	"rule": ["룰", "룰"],
 	"exhaust": ["소멸", "소멸"],
+	"free_edit": ["자유 편집", "자유 편집"],
+	"innate": ["선천성", "선천성"],
 	"permanent": ["영구 소멸", "영구 소멸"],
 	"retain": ["보존", "보존"],
 	"token": ["토큰", "토큰"],
@@ -98,6 +102,10 @@ static func tooltip_sections(card: Dictionary, display_description: String = "")
 		_add_keyword(keywords, "토큰")
 	if bool(card.get("retain", false)):
 		_add_keyword(keywords, "보존")
+	if card.get("free_edit", false):
+		_add_keyword(keywords, "자유 편집")
+	if card.get("innate", false):
+		_add_keyword(keywords, "선천성")
 	if not CardUse.is_playable(card):
 		_add_keyword(keywords, "사용 불가")
 	if card.has("discard_cost"):

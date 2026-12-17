@@ -245,14 +245,21 @@ func _commit_or_cancel(game: Control, point: Vector2) -> void:
 	_cancel(game)
 
 
-func capture_origin(game: Control) -> Dictionary:
+func hand_preview(game: Control) -> Control:
 	var data: Variant = game.get_viewport().gui_get_drag_data()
-	if not data is Dictionary:
-		return {}
+	if not data is Dictionary or data.get("kind") != "battle-card" or data.get("source") != "hand":
+		return null
 	var widget: Control = game.battle_hand_card_widgets.get(int(data.get("card_id", -1)))
 	if not is_instance_valid(widget) or not is_instance_valid(widget.active_drag_preview):
+		return null
+	return widget.active_drag_preview
+
+
+func capture_origin(game: Control) -> Dictionary:
+	var preview := hand_preview(game)
+	if preview == null:
 		return {}
-	var visual: Control = widget.active_drag_preview.get_child(0)
+	var visual: Control = preview.get_child(0)
 	return {"pose": visual.get_global_transform_with_canvas(), "size": visual.size}
 
 

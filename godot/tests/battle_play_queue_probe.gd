@@ -66,21 +66,30 @@ func run() -> void:
 	await process_frame
 	assert(game.battle_play_queue.busy and game.battle_draw_presentation.active)
 	assert(game._battle_drop_available(), "presentation must accept next input")
-	var next_card: Control = game.battle_hand_card_widgets[101]
+	enqueue(game, 101, 0)
+	enqueue(game, 101, 0)
+	assert(game.battle_play_queue.entries.size() == 1, "duplicate or lost queued input")
+	assert(game.battle_state["enemies"][0]["hp"] == 100, "queued card resolved early")
+	var next_card: Control = game.battle_hand_card_widgets[102]
 	assert(next_card.mouse_filter != Control.MOUSE_FILTER_IGNORE, "hand is locked")
 	assert(not next_card.drag_payload.is_empty(), "next card cannot start drag")
-	assert(game._can_begin_card_play(game._battle_hand_card(101)))
-	game.battle_keyboard_drag._select(game, 101)
+	assert(game._can_begin_card_play(game._battle_hand_card(102)))
+	game.battle_keyboard_drag._select(game, 102)
 	assert(root.gui_is_dragging(), "keyboard could not hold next card during use")
-	await create_timer(0.75).timeout
-	assert(root.gui_is_dragging() and is_instance_valid(next_card), "view rebuild destroyed held card")
-	assert(game.battle_play_queue.busy, "active action did not preserve held input")
-	root.gui_cancel_drag()
-	enqueue(game, 101, 0)
-	enqueue(game, 102, 1)
-	enqueue(game, 101, 0)
-	assert(game.battle_play_queue.entries.size() == 2, "duplicate or lost queued input")
-	assert(game.battle_state["enemies"][0]["hp"] == 100, "queued card resolved early")
+	var preview: Control = next_card.active_drag_preview
+	await settled(game)
+	await process_frame
+	await process_frame
+	assert(game.order == [100, 101] and game.battle_state.player_block == 5)
+	assert(game.battle_card_presentation.view_hp(0, game.battle_state.enemies[0].hp) == 94, "hit stalled while aiming")
+	assert(root.gui_is_dragging() and is_instance_valid(preview), "view rebuild destroyed held card")
+	assert(game.battle_hand_card_widgets[102].active_drag_preview == preview)
+	assert(not game.battle_keyboard_drag.capture_origin(game).is_empty())
+	await create_timer(preload("res://scripts/battle_drop_button.gd").HAND_FILE_DROP_LOCK_SEC + 0.1).timeout
+	var file: Control = game.battle_pile_widgets[0]
+	assert(file._can_drop_data(file.size * 0.5, root.gui_get_drag_data()), "file did not rearm after the queue drained")
+	var target := preload("res://scripts/battle_enemy_target_area.gd").global_rect(game.battle_enemy_widgets[1])
+	game.battle_keyboard_drag._commit_or_cancel(game, target.get_center())
 	await settled(game)
 	assert(game.order == [100, 101, 102], "not FIFO")
 	assert(game.battle_state["enemies"][0]["hp"] == 94)
@@ -132,6 +141,8 @@ func run() -> void:
 	enqueue(game, 200, -1)
 	enqueue(game, 201, -1)
 	enqueue(game, 202, 0)
+	game.battle_keyboard_drag._select(game, 203)
+	assert(root.gui_is_dragging())
 	for frame in 300:
 		await process_frame
 		if not game.battle_play_queue.busy and int(game.battle_state.get("pending_discard_count", 0)) > 0:
@@ -139,6 +150,7 @@ func run() -> void:
 	assert(game.order == [200, 201], "queue skipped mandatory discard selection")
 	assert(game.battle_state.get("pending_discard_count", 0) == 1)
 	assert(game.battle_play_queue.entries.size() == 1)
+	assert(not root.gui_is_dragging(), "held card blocked mandatory discard")
 	game._discard_for_pending_play(203)
 	await settled(game)
 	assert(game.order == [200, 201, 202], "queue did not resume after selection")

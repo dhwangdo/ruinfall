@@ -137,9 +137,6 @@ static func _star_gain_description(card: Dictionary, fallback: String) -> String
 			if bool(card.get("exhaust", false)):
 				parts.append("{exhaust}소멸.")
 			return "\n".join(parts)
-		"aries":
-			return "{energy}에너지를 5 얻습니다.\n%s을 얻습니다." % "{star}★".repeat(5) \
-				+ ("\n{exhaust}소멸." if bool(card.get("exhaust", false)) else "")
 	return fallback
 
 

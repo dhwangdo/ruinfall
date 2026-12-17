@@ -21,7 +21,7 @@ static func create(deck: Dictionary, show_normal_empty_slots := true) -> Diction
 		# Capacity counts physical cards, even when identical cards share a stack.
 		if DeckEditorRules.is_high_rarity(card):
 			rare_count += 1
-		else:
+		elif not card.get("slotless", false):
 			normal_count += 1
 		var key := _group_key(card)
 		if groups_by_key.has(key):
@@ -52,7 +52,7 @@ static func create(deck: Dictionary, show_normal_empty_slots := true) -> Diction
 	for group in rare_cards:
 		items.append({"kind": "card", "group": group,
 			"width": 82 + mini(5, maxi(0, group["card_ids"].size() - 1)) * 7})
-	for slot_index in range(maxi(0, rare_capacity - (cards.size() if royal else rare_count))):
+	for slot_index in range(maxi(0, rare_capacity - (normal_count + rare_count if royal else rare_count))):
 		items.append({"kind": "rare-slot", "slot": slot_index, "width": 82})
 	if rare_capacity > 0 and not royal and (not normal_cards.is_empty() or (show_normal_empty_slots and normal_capacity > normal_count)):
 		items.append({"kind": "divider", "width": 11})

@@ -35,7 +35,7 @@ func button(point: Vector2, pressed: bool) -> void:
 	root.push_input(event, true)
 
 
-func play_by_pointer(game: Game, id: int) -> void:
+func play_by_pointer(game: Game, id: int, hold_until_settled := false) -> void:
 	var widget: Control = game.battle_hand_card_widgets[id]
 	var start: Vector2 = widget.get_global_transform_with_canvas() * (widget.size * 0.5)
 	move_pointer(start)
@@ -71,6 +71,19 @@ func play_by_pointer(game: Game, id: int) -> void:
 	move_pointer(point, point - start, true)
 	await process_frame
 	assert(root.gui_is_dragging(), "pointer could not pick up card " + str(id))
+	if hold_until_settled:
+		var preview: Control = widget.active_drag_preview
+		game.battle_draw_presentation.active_flights.set_process(true)
+		for frame in 600:
+			await process_frame
+			if not game.battle_play_queue.busy and game.battle_play_queue.entries.is_empty():
+				break
+		await process_frame
+		await process_frame
+		assert(game.battle_state.energy == 6, "earlier cards stalled while holding the last card")
+		assert(root.gui_is_dragging() and is_instance_valid(preview))
+		assert(game.battle_hand_card_widgets[id].active_drag_preview == preview)
+		assert(game.battle_hand_card_widgets[id].modulate.a < 0.2)
 	button(point, false)
 	assert(not root.gui_is_dragging(), "release was not accepted for " + str(id))
 
@@ -112,7 +125,9 @@ func run() -> void:
 	assert(is_instance_valid(first_flight))
 	first_flight.set_process(false)
 	assert(game.get_node_or_null("ReleasedCardSource") == null, "transparent carrier must be removed")
-	for id in range(501, 505):
+	var hold_last := OS.get_cmdline_user_args().has("--hold-last") and not keyboard and not discard_first
+	var last_queued_id := 503 if hold_last else 504
+	for id in range(501, last_queued_id + 1):
 		await play_by_pointer(game, id)
 		assert(game.battle_play_queue.entries.size() == id - 500, "release did not enqueue " + str(id))
 		assert(game.battle_play_queue.executing_id == 500, "first card must still be in progress")
@@ -120,13 +135,17 @@ func run() -> void:
 	var queue_view: Control = game.battle_play_queue.view
 	for frame in 120:
 		await process_frame
-		if not queue_view.is_advancing(504):
+		if not queue_view.is_advancing(last_queued_id):
 			break
-	for index in range(1, 5):
+	for index in range(1, last_queued_id - 500 + 1):
 		var visual: Control = queue_view.cards[500 + index]
 		var goal := queue_view.size * 0.5 - visual.size * 0.5 + Vector2(22, 22) * index
 		assert(visual.position.distance_to(goal) < 0.5, "queued cards not stacked in FIFO order")
 		assert(visual.mouse_filter == Control.MOUSE_FILTER_IGNORE, "queue view must not block input")
+	if hold_last:
+		await play_by_pointer(game, 504, true)
+		await wait_for_result(game)
+		return
 	first_flight.set_process(true)
 	for frame in 180:
 		await process_frame
@@ -157,6 +176,10 @@ func run() -> void:
 			root.push_input(key, true)
 		else:
 			game._discard_for_pending_play(505)
+	await wait_for_result(game)
+
+
+func wait_for_result(game: Game) -> void:
 	for frame in 600:
 		await process_frame
 		if not game.battle_play_queue.busy and game.battle_play_queue.entries.is_empty():
@@ -165,7 +188,7 @@ func run() -> void:
 	assert(game.battle_state["player_block"] == (8 if discard_first else 25 if untargeted else 0))
 	assert(game.battle_state["energy"] == (6 if discard_queued else 5))
 	assert(game.battle_play_queue.view.cards.is_empty(), "processed cards left in stack")
-	print("PASS: five real press-drag-release inputs accepted before first flight finishes; all resolve once")
+	print("PASS: five press-drag-release inputs each resolve once")
 	if not (untargeted or keyboard or discard_first):
 		await check_eridanus(game)
 	game.queue_free()

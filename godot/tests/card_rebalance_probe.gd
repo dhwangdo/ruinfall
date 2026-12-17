@@ -100,9 +100,13 @@ func _initialize() -> void:
 	_check_play_stickers()
 	_check_special_defense()
 	var old_quill := {"effect": "sulfur_quill", "rarity": "permanent"}
-	var old_save := {"deck": [old_quill], "floor_cards": [{"card": old_quill}]}
+	var old_aries := {"effect": "aries", "rarity": "legendary", "edition_bound": true}
+	var old_deck := {"cards": [old_aries, card("strike")], "editions": ["legendAries", "recycle"]}
+	var old_save := {"deck": [old_quill, old_aries], "floor_cards": [{"card": old_quill}],
+		"owned_decks": [old_deck], "inventory_cards": [old_aries]}
 	RunSave._remove_retired_cards(old_save)
-	assert(old_save.deck.is_empty() and old_save.floor_cards.is_empty())
+	assert(old_save.deck.is_empty() and old_save.floor_cards.is_empty() and old_save.inventory_cards.is_empty())
+	assert(old_deck.cards.size() == 1 and old_deck.cards[0].effect == "strike" and old_deck.editions == ["recycle"])
 	var before := state()
 	var after := play(before, "scale_armor")
 	assert(after.energy == 97 and after.player_block == 7)
@@ -244,7 +248,7 @@ func _initialize() -> void:
 	after = Rules.play_card(before, 9000)
 	assert(after.energy == 0 and after.player_block == 13 and after.hand.is_empty())
 
-	assert(Catalog.LEGENDARY_CARDS.size() == 9 and Catalog.LEGENDARY_CARDS[0].effect == "leo" \
+	assert(Catalog.LEGENDARY_CARDS.size() == 8 and Catalog.LEGENDARY_CARDS[0].effect == "leo" \
 		and Catalog.LEGENDARY_CARDS[0].cost == 1)
 	for pool in [Catalog.SPECIAL_CARDS, Catalog.RARE_CARDS]:
 		for item in pool:

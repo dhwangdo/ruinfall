@@ -58,6 +58,8 @@ func present(game, before: Dictionary, final_state: Dictionary, draw_view: Dicti
 	if player_popup_kind == "damage":
 		_clear_popup()
 	game.battle_turn_resolving = false
+	if turn_view.has("dice_rolls"):
+		game._present_dice(turn_view, final_state)
 	if draw_view.has("before"):
 		await presenter.begin_prepared(game, draw_view, final_state)
 	else:
@@ -158,6 +160,8 @@ func _present_enemy_step(game, ticket: int, step: Dictionary) -> bool:
 	if not await _wait(game, ticket, impact):
 		return false
 	_render_vitals(game, step)
+	if step.has("debuff_applied"):
+		game.game_audio.effect("debuff" if step.debuff_applied > 0 else "magic_resist")
 	if attack:
 		if step.get("self_destruct", false):
 			game.game_audio.effect("enemy_death")

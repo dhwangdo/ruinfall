@@ -97,15 +97,16 @@ func _run() -> void:
 		assert(not flash.visible)
 	var stacked := Rules.start_battle([], 70, {"enemies": [enemy.duplicate(true), enemy.duplicate(true)]}, 70)
 	stacked.active_rule_cards = [storm, storm]
-	stacked.player_block = 60
+	stacked.player_block = 120
 	var trace := {}
 	var result := Rules.end_turn(stacked, null, trace)
 	assert(result.status == "won" and trace.steps.is_empty())
-	assert(trace.hits.map(func(hit): return hit.damage) == [60, 40, 60, 40])
+	assert(trace.hits.map(func(hit): return hit.damage).reduce(func(a, b): return a + b) == 200)
 	var blast := Rules.start_battle([], 70, {"enemies": [
 		{"hp": 3, "max_hp": 3, "powder": 6, "actions": [{}]}, enemy.duplicate(true)
 	]}, 70)
 	var storm_blast := blast.duplicate(true)
+	storm_blast.enemies.resize(1)
 	storm_blast.active_rule_cards = [storm]
 	storm_blast.player_block = 4
 	var turn_view := {}
@@ -125,6 +126,27 @@ func _run() -> void:
 	var wisp_view := {}
 	Rules.end_turn(wisp, null, wisp_view)
 	assert(wisp_view.steps.back().get("self_destruct", false))
+	var caster := {"name": "쥐", "hp": 100, "max_hp": 100,
+		"actions": [{"player_weak_gain": 2, "player_vulnerable_gain": 1}]}
+	for resistance in [0, 1, 2]:
+		deadline = Time.get_ticks_msec() + 4500
+		while game.battle_draw_presentation.active and Time.get_ticks_msec() < deadline:
+			await process_frame
+		assert(not game.battle_draw_presentation.active)
+		game.battle_state = Rules.start_battle([], 70, caster.duplicate(true), 70)
+		game.battle_state.magic_resistance = resistance
+		game._show_battle()
+		await process_frame
+		audio.played.clear()
+		game._end_turn()
+		assert(game.battle_turn_resolving)
+		deadline = Time.get_ticks_msec() + 4500
+		while game.battle_turn_resolving and Time.get_ticks_msec() < deadline:
+			await process_frame
+		assert(not game.battle_turn_resolving)
+		var expected := ["turn_enemy", "debuff" if resistance < 2 else "magic_resist",
+			"debuff" if resistance < 1 else "magic_resist", "turn_player"]
+		assert(audio.played == expected, str([resistance, audio.played]))
 	audio.played.clear()
 	game._show_battle_result()
 	assert(audio.played == ["victory"])

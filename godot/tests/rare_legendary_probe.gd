@@ -42,26 +42,33 @@ func _initialize() -> void:
 	var guillotine := card("기요틴")
 	var preview := Preview.describe(guillotine, guillotine.description, {"strength": 24})
 	assert(preview.contains("피해를 48") and preview.contains("피해를 72"))
+	var old_zero := card("절대영도")
+	old_zero.erase("exhaust")
+	old_zero.merge({"cost": 2, "block_value": 12, "description": "{defense}방어를 12 얻습니다.\n모든 적에게 {weak}약화를 2 부여합니다."}, true)
+	var original := old_zero.duplicate(true)
+	Save._update_saved_cards({"deck": [old_zero]})
+	assert(old_zero == original)
 	s = battle()
 	s.enemies.append(s.enemies[0].duplicate(true))
 	s = play(s, "절대영도")
-	assert(s.player_block == 12 and s.enemies.all(func(e): return e.weak == 2))
+	assert(s.energy == 19 and s.player_block == 8 and s.exhausted.back().name == "절대영도")
+	assert(s.enemies.all(func(e): return e.weak == 2))
 	s = play(s, "장송곡")
-	assert(s.player_block == 12)
+	assert(s.player_block == 8)
 	var forging := s.duplicate(true)
 	var dagger := card("흑요석 단검")
 	forging.hand.append(dagger)
 	forging.piles[0].append(card("기초 연격"))
 	forging = Rules.move_hand_card_to_file(forging, dagger.id, 0)
-	assert(forging.player_block == 18 and forging.exhausted.back().name == "기초 연격")
+	assert(forging.player_block == 14 and forging.exhausted.back().name == "기초 연격")
 	s = play(s, "천벌")
-	assert(s.player_block == 18 and s.enemies.all(func(e): return e.hp == 68))
+	assert(s.player_block == 14 and s.enemies.all(func(e): return e.hp == 68))
 	s = play(s, "중갑")
-	assert(s.player_block == 49 and s.exhausted.back().name == "중갑")
+	assert(s.player_block == 45 and s.exhausted.back().name == "중갑")
 	s = Rules.end_turn(s)
 	assert(s.player_block == 25 and s.pending_iron_song.is_empty())
 	s = Rules.end_turn(play(battle(12), "성채"))
-	assert(s.player_hp == 66)
+	assert(s.player_hp == 62)
 	s = play(battle(), "타우루스")
 	assert(s.strength == 3 and s.agility == 3 and s.energy == 19 and s.discard.back().name == "타우루스")
 	for kind in Rules.StatusRules.DEBUFFS:
@@ -71,18 +78,86 @@ func _initialize() -> void:
 		assert(s["player_" + kind] == 0)
 	assert(s.energy == 19 and s.pending_draws == 3 and s.discard.back().name == "비르고")
 	assert(s.magic_resistance == 0)
-	s = play(play(battle(100), "아리에스"), "크럭스")
+	s = play(battle(100), "크럭스")
 	s = play(s, "벨라")
 	assert(s.player_invulnerability_turns == 3 and s.exhausted.back().name == "벨라")
 	for turn in 3:
 		s = Rules.end_turn(s)
-		assert(s.energy == 6 and s.stars == 5 * (turn + 1) and s.player_hp == 70)
+		assert(s.energy == 3 and s.stars == 5 * (turn + 1) and s.player_hp == 70)
 	assert(s.player_invulnerability_turns == 0)
 	assert(Rules.end_turn(s).status == "lost")
+	check_turn_priority()
 	check_file_plays()
 	check_phoenix()
 	print("PASS: new rare and legendary effects, Eridanus limits and Phoenix consumption")
 	quit()
+
+
+func check_turn_priority() -> void:
+	var split := battle()
+	split.enemies.append(split.enemies[0].duplicate(true))
+	split.player_block = 13
+	split.active_rule_cards = [card("강철의 폭풍")]
+	var outcomes := {}
+	for battle_seed in range(12):
+		split.battle_seed = battle_seed
+		var result := Rules.end_turn(split)
+		assert(result.enemies[0].hp + result.enemies[1].hp == 187)
+		outcomes[result.enemies[0].hp] = true
+	assert(outcomes.size() > 2)
+
+	var stacked := battle()
+	stacked.enemies.append(stacked.enemies[0].duplicate(true))
+	stacked.enemies[0].hp = 1
+	stacked.enemies[1].hp = 1
+	stacked.player_block = 1
+	stacked.active_rule_cards = [card("강철의 폭풍"), card("강철의 폭풍")]
+	stacked = Rules.end_turn(stacked)
+	assert(stacked.status == "won")
+
+	for reverse in [false, true]:
+		var s := battle(4)
+		s.active_rule_cards = [card("성채"), card("강철의 폭풍"), card("견고한 태세")]
+		if reverse:
+			s.active_rule_cards.reverse()
+		s.player_block = 20
+		s.player_corrosion = 1
+		var turn_view := {}
+		s = Rules.end_turn(s, null, turn_view)
+		assert(turn_view.citadel.player_block == 24 and turn_view.corrosion.player_block == 12)
+		assert(s.enemy_hp == 88 and s.player_block == 8)
+
+		s = battle()
+		s.active_rule_cards = [card("진화론"), card("별의 샘"), card("크럭스"), card("역장")]
+		if reverse:
+			s.active_rule_cards.reverse()
+		s.piles[0].append(card("전투 교본"))
+		s = play(play(s, "철의 노래"), "중갑")
+		var draw_view := {}
+		s = Rules.end_turn(s, draw_view)
+		assert(draw_view.before.agility == 1 and draw_view.before.strength == 1)
+		assert(draw_view.before.energy == 3 and draw_view.before.stars == 6)
+		assert(s.agility == 4 and s.player_block == 1 + (5 + 4) + (25 + 4))
+		assert(s.pending_iron_song.is_empty())
+
+	var refill := battle()
+	refill.active_rule_cards = [card("진화론"), card("크럭스")]
+	refill.piles = [[card("수비")]]
+	refill.pending_extra_turns = 1
+	refill = Rules.end_turn(play(refill, "철의 노래"))
+	assert(refill.has("refill_draw_files") and refill.agility == 1 and refill.stars == 5 and refill.energy == 3)
+	assert(refill.player_block == 0)
+	refill = Rules.draw_refilled_hand(refill)
+	assert(refill.player_block == 6 and refill.agility == 1 and refill.stars == 5 and refill.energy == 3)
+
+	var draws := battle()
+	draws.active_rule_cards = [card("사서의 특권"), card("역장"), card("광학 연구")]
+	draws.pending_random_turn_draws = 1
+	draws.pending_foresight_draws = 1
+	draws.piles[0].append(card("수비"))
+	draws = Rules.end_turn(draws)
+	assert(draws.hand.size() == 3 and draws.hand[1].effect == "radiance")
+	assert(draws.player_block == 2 and draws.pending_draws == 3)
 
 
 func check_file_plays() -> void:

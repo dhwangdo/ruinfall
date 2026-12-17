@@ -1689,7 +1689,9 @@ func _refresh_map_after_turn() -> void:
 		map_visual_motion, pending_map_camera_duration_ms)
 	active_map_view.set_nonmodal_evals(_compute_nonmodal_terrain_evals())
 	pending_map_camera_duration_ms = 0.0
-	if not _map_hud.has("well_tween") or not _map_hud.well_tween.is_running():
+	if not _well_animation_active():
+		if _map_hud.has("well_tween") and _map_hud.well_tween.is_valid():
+			_rebuild_map_top_hud()
 		_map_hud.hp.value = clampi(int(run_state["player_hp"]), 0, int(_map_hud.hp.max_value))
 		var low_hp := float(run_state["player_hp"]) <= float(run_state["max_hp"]) * 0.30
 		MapHudStyle.style_hp_fill_only(_map_hud.hp, map_hud_theme, low_hp)
@@ -2340,10 +2342,28 @@ func _bump_terrain(tile: Vector2i, key: Key) -> void:
 		elif key != KEY_NONE:
 			_begin_portal_hold(key, tile)
 		return
-	if kind != "appearanceMirror":
+	if kind == "heartStatue":
+		_bump_heart_statue(tile)
+	elif kind != "appearanceMirror":
 		_activate_terrain(tile, kind)
 	if screen_name == "map" and run_state.position == origin and tile != origin:
 		_bump_wall(tile - origin, kind == "appearanceMirror")
+
+
+func _bump_heart_statue(tile: Vector2i) -> void:
+	var map_data: Dictionary = run_state.map
+	var hits := int(map_data.get("heart_statue_hits", 0)) + 1
+	map_data["heart_statue_hits"] = hits
+	if hits == MapRules.HEART_STATUE_HITS:
+		map_data.room_types.erase(tile)
+		var card := CardCatalog.create_god_heart(run_state.next_card_id)
+		run_state.next_card_id += 1
+		run_state.floor_cards.append({"x": tile.x, "y": tile.y, "card": card})
+		_refresh_map_after_turn()
+		game_audio.effect("statue_break")
+		if is_instance_valid(active_map_view):
+			active_map_view.play_statue_break(tile)
+	_save_run()
 
 
 func _activate_terrain(current: Vector2i, room_type: String) -> void:
@@ -2442,6 +2462,12 @@ func _health_width(maximum: float) -> float:
 	return clampf(170.0 + (maximum - RunSave.PLAYER_MAX_HP) * HP_WIDTH_PER_POINT, 170.0, 340.0)
 
 
+func _well_animation_active() -> bool:
+	return _map_hud.has("well_tween") and _map_hud.well_tween.is_valid() \
+		and is_instance_valid(_map_hud.hp) and is_same(_map_hud.well_map, run_state.get("map")) \
+		and _map_hud.well_hp == run_state.player_hp and _map_hud.well_max == run_state.max_hp
+
+
 func _animate_well(hp: int, maximum: int, overflow: int) -> void:
 	if _map_hud.is_empty():
 		return
@@ -2454,6 +2480,9 @@ func _animate_well(hp: int, maximum: int, overflow: int) -> void:
 		return
 	var tween := bar.create_tween()
 	_map_hud.well_tween = tween
+	_map_hud.well_map = run_state.map
+	_map_hud.well_hp = run_state.player_hp
+	_map_hud.well_max = run_state.max_hp
 	var display := func(value: float, limit: float) -> void:
 		bar.max_value = limit
 		bar.value = value
@@ -3147,7 +3176,7 @@ func _show_battle_deck_check() -> void:
 			var editions := DeckEditionList.build(deck.get("editions", []), deck.get("edition_colors", {}), DeckEditorHeadingFont, 13, Color("#d7caa8"), 5)
 			editions.alignment = FlowContainer.ALIGNMENT_CENTER
 			deck_button_content.add_child(editions)
-		var deck_count := _label("%d / %d장" % [deck_cards.size(), int(deck.get("capacity", 25))], 13, Color("#c7bfb0"))
+		var deck_count := _label("%d / %d장" % [DeckEditorRules.used_slots(deck_cards), int(deck.get("capacity", 25))], 13, Color("#c7bfb0"))
 		deck_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		deck_count.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		deck_button_content.add_child(deck_count)
@@ -3289,6 +3318,14 @@ func _show_battle(keep_draw_phase: bool = false) -> void:
 	if screen_name in ["reward", "defeat"]:
 		return
 	battle_draw_presentation.prepare_rebuild(self, keep_draw_phase)
+	# The viewport owns the held visual. Only the hand widget changes on rebuild.
+	var held_preview := battle_keyboard_drag.hand_preview(self)
+	var held_id := -1
+	if held_preview != null:
+		held_id = int(get_viewport().gui_get_drag_data().card_id)
+		if battle_turn_resolving or not battle_play_queue.ready(battle_state) or _battle_hand_card(held_id).is_empty():
+			get_viewport().gui_cancel_drag()
+			held_preview = null
 	battle_hand_card_widgets.clear()
 	battle_pile_widgets.clear()
 	battle_piles_scroll = null
@@ -3297,7 +3334,7 @@ func _show_battle(keep_draw_phase: bool = false) -> void:
 		_show_defeat(str(battle_state.get("defeat_reason", battle_state.get("message", ""))))
 		return
 	screen_name = "battle"
-	_clear_screen()
+	_clear_screen(false, held_preview)
 	var battlefield_background := _battle_background()
 	battlefield_background.name = "BattleBackground"
 	battlefield_background.z_index = -10
@@ -3482,6 +3519,10 @@ func _show_battle(keep_draw_phase: bool = false) -> void:
 		battle_hand_card_widgets[int(card.get("id", -1))] = card_widget
 		hand_cards.append(card_widget)
 	hand_fan.set_cards(hand_cards)
+	if held_preview != null:
+		var held_widget: Control = battle_hand_card_widgets[held_id]
+		held_widget.active_drag_preview = held_preview
+		held_widget.notification(NOTIFICATION_DRAG_BEGIN)
 	battle_draw_presentation.lock_hand_input(hand_fan)
 	for pile_widget in battle_pile_widgets:
 		var exclusions: Array[Control] = []
@@ -3539,6 +3580,8 @@ func _show_battle(keep_draw_phase: bool = false) -> void:
 			add_child(draw_focus)
 		else:
 			_add_battle_choice_focus()
+		if held_preview != null and _is_valid_battle_drop(get_viewport().gui_get_drag_data(), "center", -1):
+			battle_free_play_drop.begin(self)
 
 
 func _add_battle_choice_focus() -> void:
@@ -4190,9 +4233,10 @@ func _execute_card_play(card_id: int, held_origin: Dictionary = {}) -> void:
 		var phase_ticket := await battle_draw_presentation.play_departures(self, items, next_state, mode, destination)
 		if phase_ticket < 0:
 			return
-	# Keep a newly held card alive until release; rebuilding would destroy its drag.
+	# File drags still depend on the old pile layout.
 	var session := battle_session_generation
-	while get_viewport().gui_is_dragging() and screen_name == "battle" and session == battle_session_generation:
+	while get_viewport().gui_is_dragging() and battle_keyboard_drag.hand_preview(self) == null \
+			and screen_name == "battle" and session == battle_session_generation:
 		await get_tree().process_frame
 	if screen_name != "battle" or session != battle_session_generation:
 		return
@@ -4378,8 +4422,10 @@ func _on_pile_pressed(pile_index: int) -> void:
 		if not has_pile_operation:
 			selected_source = {}
 		var origins := battle_draw_presentation.capture_origins(self)
-		var resolved := BattleRules.resolve_pile_operation(battle_state, pile_index) if has_pile_operation \
-			else BattleRules.draw_from_file(battle_state, pile_index)
+		var file_view := {}
+		var resolved := BattleRules.resolve_pile_operation(battle_state, pile_index, file_view) if has_pile_operation \
+			else BattleRules.draw_from_file(battle_state, pile_index, file_view)
+		_present_dice(file_view, resolved)
 		var next_state := battle_card_presentation.prepare_action(self, battle_state, resolved, {})
 		battle_card_presentation.commit_queued(self)
 		battle_draw_presentation.apply_state(self, next_state, origins)
@@ -5079,30 +5125,13 @@ func _button(text: String, callback: Callable, minimum_size: Vector2 = Vector2(1
 	return button
 
 
-func _build_map_top_hud() -> Control:
-	var tid := MapHudStyle.normalize_theme(map_hud_theme)
-	var toolbar_frame := MarginContainer.new()
-	toolbar_frame.name = "MapTopHudOverlay"
-	toolbar_frame.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	toolbar_frame.offset_left = 20.0
-	toolbar_frame.offset_top = 14.0
-	toolbar_frame.offset_right = -20.0
-	toolbar_frame.offset_bottom = 86.0
-	toolbar_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var toolbar := HBoxContainer.new()
-	toolbar.add_theme_constant_override("separation", 8)
-	toolbar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	toolbar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	toolbar_frame.add_child(toolbar)
-	var run_stats_margin := MarginContainer.new()
-	run_stats_margin.add_theme_constant_override("margin_top", 4 if tid == "classic" else 2)
-	run_stats_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	toolbar.add_child(run_stats_margin)
-	var run_stats := VBoxContainer.new()
-	run_stats.add_theme_constant_override("separation", 5 if tid != "classic" else 4)
-	run_stats.custom_minimum_size.x = 205
-	run_stats.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	run_stats_margin.add_child(run_stats)
+func _attach_map_health(run_stats: VBoxContainer, tid: String, activate_debug: Callable) -> void:
+	# The tween is bound to the bar. Move it out of the retired HUD before it is freed.
+	if _well_animation_active():
+		var panel: Control = _map_hud.hp.get_parent().get_parent()
+		panel.reparent(run_stats, false)
+		_map_hud.layout_key = _map_layout_key()
+		return
 	var health_width := _health_width(run_state.max_hp)
 	var health_panel := PanelContainer.new()
 	health_panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -5129,9 +5158,39 @@ func _build_map_top_hud() -> Control:
 	MapHudStyle.style_hp_panel(health_panel, health_bar, health_label, tid, health_width, low_hp_now, map_health_font)
 	run_stats.add_child(health_panel)
 	_map_hud = {"hp": health_bar, "hp_text": health_label, "layout_key": _map_layout_key()}
+	if not RunEconomy.GOLD_ENABLED:
+		health_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+		health_panel.gui_input.connect(activate_debug)
+
+
+func _build_map_top_hud() -> Control:
+	var tid := MapHudStyle.normalize_theme(map_hud_theme)
+	var toolbar_frame := MarginContainer.new()
+	toolbar_frame.name = "MapTopHudOverlay"
+	toolbar_frame.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	toolbar_frame.offset_left = 20.0
+	toolbar_frame.offset_top = 14.0
+	toolbar_frame.offset_right = -20.0
+	toolbar_frame.offset_bottom = 86.0
+	toolbar_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var toolbar := HBoxContainer.new()
+	toolbar.add_theme_constant_override("separation", 8)
+	toolbar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	toolbar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	toolbar_frame.add_child(toolbar)
+	var run_stats_margin := MarginContainer.new()
+	run_stats_margin.add_theme_constant_override("margin_top", 4 if tid == "classic" else 2)
+	run_stats_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	toolbar.add_child(run_stats_margin)
+	var run_stats := VBoxContainer.new()
+	run_stats.add_theme_constant_override("separation", 5 if tid != "classic" else 4)
+	run_stats.custom_minimum_size.x = 205
+	run_stats.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	run_stats_margin.add_child(run_stats)
 	var activate_debug := func(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
 			map_debug_controller.count_activation(self)
+	_attach_map_health(run_stats, tid, activate_debug)
 	if RunEconomy.GOLD_ENABLED:
 		var gold_pill := PanelContainer.new()
 		gold_pill.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -5149,9 +5208,6 @@ func _build_map_top_hud() -> Control:
 		MapHudStyle.style_gold_container(gold_pill, gold_label, tid, map_currency_font)
 		_map_hud["gold"] = gold_label
 		run_stats.add_child(gold_pill)
-	else:
-		health_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-		health_panel.gui_input.connect(activate_debug)
 	var toolbar_spacer := Control.new()
 	toolbar_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	toolbar_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -5330,7 +5386,7 @@ func _card_header_style(card: Dictionary) -> StyleBoxFlat:
 	return style
 
 
-func _clear_screen(keep_location_title := false) -> void:
+func _clear_screen(keep_location_title := false, held_preview: Control = null) -> void:
 	_cancel_portal_hold()
 	_sync_build_stamp_visibility()
 	_cancel_touch_inspection()
@@ -5362,7 +5418,8 @@ func _clear_screen(keep_location_title := false) -> void:
 	map_encounter_generation += 1
 	_hide_card_hover_preview()
 	active_map_view = null
-	_map_hud.clear()
+	if screen_name != "map" or not _well_animation_active():
+		_map_hud.clear()
 	active_map_surface = null
 	active_map_top_hud = null
 	active_map_wait_button = null
@@ -5370,6 +5427,8 @@ func _clear_screen(keep_location_title := false) -> void:
 	map_settings_overlay = null
 	deck_editor_overlay = null
 	for child in get_children():
+		if child == held_preview:
+			continue
 		if child == _descending_title or map_debug_controller.owns_persistent_control(child) or child == _ui_glyph_warm_box:
 			continue
 		if screen_name == "map" and child == active_map_wait_notice:

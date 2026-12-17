@@ -29,7 +29,9 @@ const LEAP_OF_FAITH_FACES: Array[Texture2D] = [
 ]
 const LEAP_OF_FAITH_PEDESTAL := Rect2i(0, 24, 32, 8)
 const GATE_TEXTURE = preload("res://assets/terrain/dcss/runed_clear_door.png")
+const HeartStatueArt = preload("res://scripts/heart_statue_art.gd")
 const ROOM_TEXTURES := {
+	"heartStatue": HeartStatueArt.STATUE,
 	"appearanceMirror": preload("res://assets/terrain/appearance_mirror.png"),
 	"stickerAltar": ALTAR_TEXTURE,
 	"cardTransmuter": TRANSMUTER_TEXTURE,
@@ -186,7 +188,10 @@ static func room_art_draw_rect(rect: Rect2, src: Rect2) -> Rect2:
 
 
 static func draw_room_art(canvas: CanvasItem, rect: Rect2, room_type: String, modulate: Color = Color.WHITE,
-		leap_of_faith_face: int = -1) -> void:
+		leap_of_faith_face: int = -1, statue_hits: int = 0) -> void:
+	if room_type == "heartStatue":
+		canvas.draw_texture_rect(HeartStatueArt.texture(statue_hits), rect.grow(-rect.size.x * 0.06), false, modulate)
+		return
 	var tex := room_art_texture(room_type, leap_of_faith_face)
 	if tex == null:
 		return

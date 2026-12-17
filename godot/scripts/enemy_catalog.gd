@@ -153,17 +153,17 @@ static func _single_encounter_blueprints(encounter_index: int) -> Array[Dictiona
 			return rats
 		6:
 			return [_enemy("저주술사", 85, [
-				{"damage": 17, "random_no_repeat": true},
-				{"damage": 6, "hits": 3, "random_no_repeat": true},
-				{"player_confusion_gain": 2, "random_no_repeat": true},
+				{"damage": 15, "random_no_repeat": true},
+				{"damage": 4, "hits": 3, "random_no_repeat": true},
+				{"player_confusion_gain": 2, "strength_gain": 2, "random_no_repeat": true},
 			], {"opening_action_index": 2})]
 		93:
 			var armor: Array[Dictionary] = []
 			for _index in 2:
 				armor.append(_enemy("녹슨 갑옷", 48, [
-					{"damage": 9, "cycle": true},
+					{"damage": 8, "cycle": true},
 					{"player_corrosion_gain": 1, "cycle": true},
-					{"damage": 12, "cycle": true},
+					{"damage": 11, "strength_gain": 2, "cycle": true},
 				]))
 			return armor
 		11:
@@ -337,7 +337,7 @@ static func _region_two_pair_candidates(legacy := false) -> Array[Dictionary]:
 			{"player_corrosion_gain": 2, "random_no_repeat": true},
 		]),
 		_enemy("압수관", 52, [
-			{"damage": 9, "random_no_repeat": true},
+			{"damage": 8, "strength_gain": 2, "random_no_repeat": true},
 			{"block_gain": 10, "player_weak_gain": 1, "random_no_repeat": true},
 			{"player_vulnerable_gain": 2, "random_no_repeat": true},
 		], {"confiscates_rare": true, "trait": "파일 배치 후 첫 드로우 전에 파일의 무작위 희귀 카드 1장을 압수합니다. 처치하면 즉시 손패로 돌려줍니다."}),
@@ -363,8 +363,8 @@ static func _region_three_pair_candidates() -> Array[Dictionary]:
 		], {"opening_ally_block": 20, "trait": "전투 시작 시 동료에게 방어를 20 줍니다."}),
 		_enemy("독사", 60, [
 			{"player_paralysis_gain": 1, "random_no_repeat": true},
-			{"damage": 13, "random_no_repeat": true},
-			{"damage": 10, "hits": 2, "random_no_repeat": true},
+			{"damage": 12, "strength_gain": 2, "random_no_repeat": true},
+			{"damage": 9, "hits": 2, "random_no_repeat": true},
 		], {"opening_action_index": 0}),
 		_enemy("모래 정령", 76, [
 			{"player_weak_gain": 2, "player_vulnerable_gain": 2, "random_no_repeat": true},
@@ -381,7 +381,7 @@ static func _region_three_pair_candidates() -> Array[Dictionary]:
 
 static func _beetle(enemy_name: String, kind: String) -> Dictionary:
 	return _enemy(enemy_name, 64, [
-		{"damage": 12, "random_no_repeat": true},
+		{"damage": 10, "strength_gain": 2, "random_no_repeat": true},
 		{"damage": 5, "hits": 2, "random_no_repeat": true},
 		{"player_" + kind + "_gain": 1, "random_no_repeat": true},
 	], {"thorns": 4, "trait": "공격받을 때마다 피해 4로 반격합니다."})
@@ -467,7 +467,7 @@ static func intent_text(enemy: Dictionary, player_energy: int = 3, hand_count: i
 		var label: String = StatusRules.LABELS[kind]
 		var own_amount := int(action.get(kind + "_gain", 0))
 		if own_amount > 0:
-			parts.append("%s %d" % [label, own_amount])
+			parts.append("자신에게 %s %d" % [label, own_amount])
 		var amount := int(action.get("player_" + kind + "_gain", action.get("next_turn_player_" + kind + "_gain", 0)))
 		if amount > 0:
 			parts.append("%s %d 부여" % [label, amount])
@@ -476,7 +476,7 @@ static func intent_text(enemy: Dictionary, player_energy: int = 3, hand_count: i
 	if action.get("summon") == "mirage":
 		parts.append("분신 %d기까지 소환 (체력 1, 피해 %d)" % [MIRAGE_LIMIT, MIRAGE_DAMAGE])
 	if action.has("team_strength_gain"):
-		parts.append("적 전체 힘 +%d" % action.team_strength_gain)
+		parts.append("자신과 동료 힘 +%d" % action.team_strength_gain)
 	var toxic_slime_count := maxi(0, int(action.get("toxic_slime_count", 0)))
 	if toxic_slime_count > 0:
 		parts.append("손패에 유독성 점액 %d장 추가" % toxic_slime_count)

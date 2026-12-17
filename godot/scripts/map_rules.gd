@@ -12,13 +12,15 @@ const HEIGHT := REGION_COUNT * REGION_HEIGHT + (REGION_COUNT - 1) * ROCK_BARRIER
 const START := Vector2i(106, 23)
 const REGION_ONE_START := Vector2i(START.x, REGION_STRIDE)
 const APPEARANCE_MIRROR := REGION_ONE_START + Vector2i.RIGHT
+const HEART_STATUE_HITS := 33
 const HOLD_TERRAINS := ["portal", "safePortal", "timeReturnPortal", "leapOfFaith"]
-const BUMP_TERRAINS := HOLD_TERRAINS + ["appearanceMirror", "heal", "wayfinder",
+const BUMP_TERRAINS := HOLD_TERRAINS + ["appearanceMirror", "heartStatue", "heal", "wayfinder",
 	"cardTransmuter", "demolitionSite", "timeRoomGate"]
 const REGION_EXIT_ROOM_SIDE := 5
+const REGION_EXIT_MIN_X_GAP := 40
 const REGION_EXIT_WINS_PER_OPEN := 3
-const TIME_ROOM_ORIGIN := Vector2i(0, 0)
-const TIME_ROOM_LENGTH := 8
+const TIME_ROOM_ORIGIN := Vector2i(0, 1) # Keep saved floor items at y = region.
+const TIME_ROOM_LENGTH := REGION_COUNT - 1
 const MAP_VERSION := 38
 const MIN_REGION_GATE_COUNT := 4
 const MAX_REGION_GATE_COUNT := 6
@@ -362,6 +364,7 @@ static func generate_region(map_data: Dictionary, region_index: int, map_seed: i
 				map_data.chasms.erase(floor_tile)
 				map_data.walkable[floor_tile] = true
 		map_data.room_types[APPEARANCE_MIRROR] = "appearanceMirror"
+		_place_heart_statue(map_data, post_features, enemy_cells, map_seed, reserved_cells)
 	await _open_diagonal_chasm_corners(map_data, start_y, reserved_cells, budget)
 	if budget != null and budget.cancelled:
 		return
@@ -370,6 +373,72 @@ static func generate_region(map_data: Dictionary, region_index: int, map_seed: i
 	if not map_data.has("generated_regions"):
 		map_data["generated_regions"] = {}
 	map_data["generated_regions"][region_index] = true
+
+
+static func _place_heart_statue(map_data: Dictionary, features: Dictionary, enemies: Array[Vector2i],
+		map_seed: int, reserved: PackedByteArray) -> void:
+	# Measure actual walking distance after the landing and all facilities are in place.
+	var distance := {REGION_ONE_START: 0}
+	var queue: Array[Vector2i] = [REGION_ONE_START]
+	var index := 0
+	while index < queue.size():
+		var tile := queue[index]
+		index += 1
+		for step: Vector2i in MOVE_EIGHT_DIRECTIONS:
+			var next := tile + step
+			if distance.has(next) or not is_walkable(map_data, next) or map_data.gates.has(next) \
+					or map_data.enemy_encounters.has(next) or _room_type(map_data, next) == "mercury":
+				continue
+			distance[next] = int(distance[tile]) + 1
+			queue.append(next)
+
+	var occupied: Dictionary = features.locations.duplicate()
+	for spawn in features.floor_card_spawns:
+		occupied[spawn.pos] = true
+	var best := Vector2i(-1, -1)
+	var best_score := INF
+	for tile in queue:
+		if (tile - REGION_ONE_START).length_squared() < 9 or not features.comp_of.has(tile) \
+				or occupied.has(tile) or map_data.room_types.has(tile) or map_data.service_slot_tiles.has(tile) \
+				or map_data.choice_altar_tiles.has(tile) or not _can_place_facility(tile, distance, map_data.room_types, enemies):
+			continue
+		# Tuck the statue against a wall, near five steps from spawn. Break ties by seed.
+		var sides := 0
+		for step: Vector2i in MapGenerationRules.CARDINAL_DIRECTIONS:
+			sides += int(distance.has(tile + step))
+		var score := absi(int(distance[tile]) - 5) + (1.5 if sides == 4 else 0.0) \
+				+ MapGenerationRules.seeded_roll(tile, map_seed, 17333)
+		if score < best_score:
+			best = tile
+			best_score = score
+	# In narrow starts, recess the statue into the wall without joining two paths.
+	if best_score >= 2.0:
+		for approach in queue:
+			if distance[approach] < 3 or distance[approach] > 5 or not features.comp_of.has(approach):
+				continue
+			for step: Vector2i in MapGenerationRules.CARDINAL_DIRECTIONS:
+				var tile := approach + step
+				if tile.y < REGION_ONE_START.y or reserved[(tile.y - REGION_ONE_START.y) * WIDTH + tile.x] \
+						or map_data.walkable.has(tile) or map_data.chasms.has(tile) \
+						or (tile - REGION_ONE_START).length_squared() < 9:
+					continue
+				var score := absi(int(distance[approach]) - 4) + MapGenerationRules.seeded_roll(tile, map_seed, 17333)
+				if score < best_score and _statue_alcove_fits(map_data, distance, tile, approach):
+					best_score = score
+					best = tile
+	if best.x >= 0:
+		map_data.walkable[best] = true
+		map_data.room_types[best] = "heartStatue"
+
+
+static func _statue_alcove_fits(map_data: Dictionary, distance: Dictionary, tile: Vector2i, approach: Vector2i) -> bool:
+	for step: Vector2i in MOVE_EIGHT_DIRECTIONS:
+		var neighbor := tile + step
+		if not map_data.walkable.has(neighbor):
+			continue
+		if not distance.has(neighbor) or (neighbor - approach).length_squared() > 1:
+			return false
+	return true
 
 
 static func _add_gateway_chamber(map_data: Dictionary, region: int, center: Vector2i) -> void:
@@ -404,10 +473,9 @@ static func _add_gateway_chamber(map_data: Dictionary, region: int, center: Vect
 
 static func _region_exit_rooms(layout_seed: int, reserved: PackedByteArray) -> Array[Rect2i]:
 	var rng := MapGenerationRules.create_rng(layout_seed ^ 0x504f5254)
-	# Keep the bottom room first as the primary exit in region_exit_rooms.
 	var margin := WIDTH / 3
 	var bottom_x := margin + floori(MapGenerationRules.next_random(rng) * (WIDTH - 2 * margin))
-	var rooms: Array[Rect2i] = [exit_room_at(Vector2i(bottom_x, REGION_HEIGHT - 2 - REGION_EXIT_ROOM_SIDE / 2))]
+	var rooms: Array[Rect2i] = []
 	var min_y := ceili((REGION_HEIGHT - 1) * 0.35)
 	var max_y := floori((REGION_HEIGHT - 1) * 0.75)
 	for right_side in [false, true]:
@@ -427,6 +495,14 @@ static func _region_exit_rooms(layout_seed: int, reserved: PackedByteArray) -> A
 				candidates.append(x)
 		var index := floori(MapGenerationRules.next_random(rng) * candidates.size())
 		rooms.append(exit_room_at(Vector2i(candidates[index], y)))
+	# Preserve the seeded layout unless the bottom portal crowds a side portal.
+	var min_x := maxi(margin, rooms[0].get_center().x + REGION_EXIT_MIN_X_GAP)
+	var max_x := mini(WIDTH - 1 - margin, rooms[1].get_center().x - REGION_EXIT_MIN_X_GAP)
+	assert(min_x <= max_x)
+	if bottom_x < min_x or bottom_x > max_x:
+		bottom_x = min_x + floori(MapGenerationRules.next_random(rng) * (max_x - min_x + 1))
+	# The primary exit must remain first in region_exit_rooms.
+	rooms.push_front(exit_room_at(Vector2i(bottom_x, REGION_HEIGHT - 2 - REGION_EXIT_ROOM_SIDE / 2)))
 	return rooms
 
 
@@ -3045,10 +3121,10 @@ static func time_room_tile_at(index: int) -> Vector2i:
 	return Vector2i(TIME_ROOM_ORIGIN.x, TIME_ROOM_ORIGIN.y + clampi(index, 0, TIME_ROOM_LENGTH - 1))
 
 
-static func time_room_tile_index(position: Vector2i) -> int:
+static func time_room_region(position: Vector2i) -> int:
 	if not is_time_room_tile(position):
 		return -1
-	return position.y - TIME_ROOM_ORIGIN.y
+	return position.y - TIME_ROOM_ORIGIN.y + 1
 
 
 static func create_time_room_map(seed_value: int) -> Dictionary:
@@ -3095,13 +3171,16 @@ static func ensure_time_room(map_data: Dictionary, entry_region: int) -> Vector2
 		room_types[tile] = "empty"
 		seen[tile] = true
 		visible_now[tile] = true
-	room_types[time_room_tile_at(0)] = "timeReturnPortal"
+	# Older rooms had an extra portal above region 1.
+	for cells in [walkable, room_types, seen, visible_now]:
+		cells.erase(TIME_ROOM_ORIGIN + Vector2i.UP)
+	room_types[time_room_tile_at(entry_region - 1)] = "timeReturnPortal"
 	map_data["is_time_room_map"] = true
 	map_data["walkable"] = walkable
 	map_data["room_types"] = room_types
 	map_data["seen"] = seen
 	map_data["visible_now"] = visible_now
-	return time_room_tile_at(clampi(entry_region, 1, TIME_ROOM_LENGTH - 1))
+	return time_room_tile_at(entry_region)
 
 
 static func _is_sight_transparent(map_data: Dictionary, cell: Vector2i) -> bool:

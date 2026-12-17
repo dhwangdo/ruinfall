@@ -31,6 +31,17 @@ static func normalize_loaded_run(run_state: Dictionary, random_player_name: Call
 	for map_key in ["map", "overworld_map", "time_room_map"]:
 		var map_data = run_state.get(map_key)
 		if map_data is Dictionary:
+			if MapRules.is_time_room_map(map_data) and map_data.get("room_types", {}).has(Vector2i.ZERO):
+				var region := int(run_state.get("time_room_entry_region", 1))
+				var arrival := MapRules.ensure_time_room(map_data, region)
+				var portal := MapRules.time_room_tile_at(region - 1)
+				if map_key == "map" and run_state["position"] in [Vector2i.ZERO, portal]:
+					run_state["position"] = arrival
+				var prefix := "time_room_" if map_key == "time_room_map" else ""
+				for key in ["floor_cards", "floor_deck_drops", "floor_consumable_drops"]:
+					for drop in run_state.get(prefix + key, []):
+						if Vector2i(drop.x, drop.y) in [Vector2i.ZERO, portal]:
+							drop.y = arrival.y
 			MapGateRules.normalize_closed_gate_costs(map_data)
 			_remove_retired_bosses(run_state, map_data, map_key == "map")
 			if not CardStickers.ENABLED:
@@ -124,8 +135,6 @@ static func _keep_legacy_access(state: Dictionary, map_key: String, prefix: Stri
 		for step in MapRules.MOVE_EIGHT_DIRECTIONS:
 			approaches[enemy + step] = true
 	cells.erase(MapRules.APPEARANCE_MIRROR)
-	if MapRules.is_time_room_map(data) and occupied.has(MapRules.TIME_ROOM_ORIGIN):
-		exceptions[MapRules.TIME_ROOM_ORIGIN] = true
 	for tile: Vector2i in data.get("room_types", {}):
 		if not cells.has(tile) or not MapRules.is_bump_tile(data, tile):
 			continue
@@ -282,13 +291,15 @@ static func _remove_retired_cards(saved: Dictionary) -> void:
 	var keep_card := func(card: Variant) -> bool:
 		if not card is Dictionary:
 			return true
-		if card.get("effect") in ["iron_rampage", "sulfur_quill"]:
+		if card.get("effect") in ["iron_rampage", "sulfur_quill", "aries"]:
 			return false
 		return not (str(card.get("rarity", "")) == "basic" and RETIRED_BASIC_NAMES.has(str(card.get("name", ""))))
 	for key in ["deck", "inventory_cards"]:
 		saved[key] = saved.get(key, []).filter(keep_card)
 	for deck in _saved_decks(saved, true):
 		deck["cards"] = deck.get("cards", []).filter(keep_card)
+		if "legendAries" in deck.get("editions", []):
+			deck.editions.erase("legendAries")
 	for key in ["floor_cards", "overworld_floor_cards", "time_room_floor_cards"]:
 		if saved.has(key):
 			saved[key] = saved[key].filter(func(drop): return not drop is Dictionary or keep_card.call(drop.get("card")))
@@ -301,7 +312,7 @@ static func _update_saved_cards(saved: Dictionary) -> void:
 	for blueprint in CardCatalog.BASIC_CARDS:
 		rebalanced_basics[blueprint["name"]] = blueprint
 	for pool in [CardCatalog.BASIC_CARDS, CardCatalog.SPECIAL_CARDS,
-			CardCatalog.RARE_CARDS, CardCatalog.LEGENDARY_CARDS]:
+			CardCatalog.RARE_CARDS, CardCatalog.LEGENDARY_CARDS, [CardCatalog.GOD_HEART]]:
 		for blueprint in pool:
 			var key := _saved_description_key(blueprint)
 			descriptions[key] = blueprint["description"]
@@ -344,6 +355,10 @@ static func _update_saved_cards(saved: Dictionary) -> void:
 				if rebalanced_basics.has(name):
 					card.merge(rebalanced_basics[name], true)
 			match card.get("effect"):
+				"absolute_zero":
+					# Older copies keep their original block and do not exhaust.
+					if not card.get("exhaust", false):
+						continue
 				"diy":
 					if not CardStickers.ENABLED:
 						card["description"] = ""

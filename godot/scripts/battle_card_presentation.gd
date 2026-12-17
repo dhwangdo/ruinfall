@@ -4,6 +4,8 @@ const BattleSpeed = preload("res://scripts/battle_animation_speed.gd")
 
 # Present the primitive hit trace; never resolve a card or roll randomness here.
 const HIT_GAP_MS := 220
+const MIN_HIT_GAP_MS := 60
+const HIT_SEQUENCE_MS := 4 * HIT_GAP_MS
 const HP_RELEASE_MS := 240
 const DEFEAT_RELEASE_MS := 500
 
@@ -82,6 +84,11 @@ func invalidate() -> void:
 	_victory_action = -1
 
 
+static func hit_gap_ms(hit_count: int) -> int:
+	# Keep the five-hit rhythm, then compress longer sequences without merging hits.
+	return clampi(roundi(float(HIT_SEQUENCE_MS) / maxi(1, hit_count - 1)), MIN_HIT_GAP_MS, HIT_GAP_MS)
+
+
 func _present(game_ref: WeakRef, ticket: int, session: int, action: Dictionary) -> void:
 	var game = _current_game(game_ref, ticket, session)
 	if game == null:
@@ -90,17 +97,18 @@ func _present(game_ref: WeakRef, ticket: int, session: int, action: Dictionary) 
 	var speed := BattleSpeed.multiplier()
 	var events: Array[Dictionary] = []
 	var hits: Array = action["hits"]
+	var gap := hit_gap_ms(hits.size())
 	for index in hits.size():
-		events.append({"at": index * HIT_GAP_MS, "kind": "hit", "hit": hits[index]})
+		events.append({"at": index * gap, "kind": "hit", "hit": hits[index]})
 	var last_hits: Dictionary = action["last_hits"]
 	for index in last_hits:
-		events.append({"at": int(last_hits[index]) * HIT_GAP_MS + HP_RELEASE_MS,
+		events.append({"at": int(last_hits[index]) * gap + HP_RELEASE_MS,
 			"kind": "release_hp", "index": index})
 	for index in action["defeated"]:
-		events.append({"at": int(last_hits.get(index, 0)) * HIT_GAP_MS + DEFEAT_RELEASE_MS,
+		events.append({"at": int(last_hits.get(index, 0)) * gap + DEFEAT_RELEASE_MS,
 			"kind": "remove_dead", "index": index})
 	if int(action["id"]) == _victory_action:
-		events.append({"at": maxi(DEFEAT_RELEASE_MS, (hits.size() - 1) * HIT_GAP_MS + DEFEAT_RELEASE_MS),
+		events.append({"at": maxi(DEFEAT_RELEASE_MS, (hits.size() - 1) * gap + DEFEAT_RELEASE_MS),
 			"kind": "victory"})
 	events.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["at"]) < int(b["at"]))
 	# Rebuilt enemy controls must finish layout before the first health-bar popup.

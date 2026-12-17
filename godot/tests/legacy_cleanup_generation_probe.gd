@@ -2,14 +2,15 @@ extends SceneTree
 const Rules = preload("res://scripts/map_rules.gd")
 const Generation = preload("res://scripts/map_generation_rules.gd")
 const EXPECTED = [
-	"364d8a616048c3a0e135e84796fbe4164dff1c9b3b32e010c4689d57716d4dfc",
-	"40bb1d90f58847fa5fef6f3ada214030222a76189c925ddd80b0f01bf4d015d9",
+	"5ba0ee055d581c238b80e1ff7e1be4333d60ad762d8d42cb3582201ffbafce4e",
+	"7c92959b53458e7840be647e468bd9bf3de700edb365e7982fc9b8d1ae6f3271",
 	"5f793cec3ce76c249c2030b1debaf64fc4ceb1f326c2c86285f88bba03dc9f2e",
-	"5cab08d087d10d35b593644ad4e79c488ba9c3aaa083bda09f62b0b02e1c759b",
-	"9d430719c705f50a30e6ca9354cc574df10235a5b013810355042f7a063ea176",
+	"2677377ca50fbef4cd6788c915113f6c4cc5f02cd7fe5fa6bef242b38ffff59f",
+	"f5d28c5311891e313f725fb0d63deee1101d60c7503da76a16f68a93e0897535",
 	"ce8ced14102d2ab13d70aa1309bf1ba915d98ba00a9357f19e2d9bcbe0e57f25",
 ]
 func _initialize() -> void:
+	_check_portal_spacing()
 	await _check_diagonal_floor_corners()
 	var hashes := []
 	for seed_value in [123456, 20261118]:
@@ -20,6 +21,9 @@ func _initialize() -> void:
 			_check_exit_room(map, region)
 			_check_gateway(map, region)
 			if region == 1:
+				assert(map.room_types.values().count("heartStatue") == 1)
+				var statue: Vector2i = map.room_types.find_key("heartStatue")
+				assert(not Rules.is_walkable(map, statue) and (statue - Rules.REGION_ONE_START).length_squared() >= 9)
 				assert(22 not in map.enemy_encounters.values(), "Silk Weaver is temporarily absent from region one")
 			assert(map.gold_piles.is_empty())
 			for gate in map.gates.values():
@@ -31,6 +35,18 @@ func _initialize() -> void:
 	assert(hashes == EXPECTED, "Seeded terrain, enemy placement, gates and loot changed: %s" % JSON.stringify(hashes))
 	print("PASS: six seeded regions match the generation baseline, with isolated diamond gateways and no diagonal rock walls")
 	quit()
+
+
+func _check_portal_spacing() -> void:
+	for seed_value in range(256):
+		for region in range(1, Rules.REGION_COUNT):
+			var center := Generation.safe_area_center(seed_value, region - 1, Rules.WIDTH, Rules.REGION_HEIGHT)
+			var reserved := Generation.make_blocked_safe_area(Rules.WIDTH, Rules.REGION_HEIGHT, center)
+			var rooms := Rules._region_exit_rooms(Generation.region_layout_seed(seed_value, region), reserved)
+			var bottom_x := rooms[0].get_center().x
+			assert(bottom_x - rooms[1].get_center().x >= 40)
+			assert(rooms[2].get_center().x - bottom_x >= 40)
+			assert(bottom_x >= Rules.WIDTH / 3 and bottom_x < Rules.WIDTH - Rules.WIDTH / 3)
 
 
 func _check_exit_room(map: Dictionary, region: int) -> void:

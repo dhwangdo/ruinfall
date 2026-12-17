@@ -125,7 +125,8 @@ func _initialize() -> void:
 		run_state.floor_cards[0].erase("service_latched")
 		if result.has("destruction"):
 			breaks += 1
-			assert(result.destruction.position == tr_pos and result.destruction.terrain_kind == "cardTransmuter")
+			assert(result.destruction.position == tr_slot and result.destruction.terrain_pos == tr_pos)
+			assert(result.destruction.terrain_kind == "cardTransmuter")
 			assert(run_state.map.room_types[tr_pos] == "empty")
 			assert(not run_state.map.service_slot_tiles.has(tr_slot) and not NonmodalRules.evaluate_terrain(run_state, tr_pos).ready)
 		else:

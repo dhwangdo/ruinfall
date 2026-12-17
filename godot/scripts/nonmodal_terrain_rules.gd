@@ -370,9 +370,10 @@ static func execute_terrain(run_state: Dictionary, terrain_pos: Vector2i, rng: R
 				map_data["room_types"][terrain_pos] = "empty"
 				var service_slots: Dictionary = map_data.get("service_slot_tiles", {})
 				service_slots.erase(s0)
-				result["destruction"] = {"position": terrain_pos}
 				if kind == "cardTransmuter":
-					result["destruction"]["terrain_kind"] = kind
+					result["destruction"] = {"position": s0, "terrain_pos": terrain_pos, "terrain_kind": kind}
+				else:
+					result["destruction"] = {"position": terrain_pos}
 			return result
 
 		"stickerAltar":

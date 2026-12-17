@@ -95,8 +95,8 @@ static func _effects(action: Dictionary, enemy: Dictionary) -> Array[Effect]:
 			"heal_gain": parts.append(Effect.new("체력", "+%d" % count, preload("res://assets/ui/intent/heal.svg"), BUFF))
 			"strength_loss": parts.append(Effect.new("플레이어 힘", str(count), Icons.strength, HARM, "감소"))
 			"agility_loss": parts.append(Effect.new("플레이어 강인함", str(count), Icons.fortitude, HARM, "감소"))
-			"weak_gain": parts.append(Effect.new("약화", str(count), Icons.weak, SPECIAL))
-			"vulnerable_gain": parts.append(Effect.new("취약", str(count), Icons.vulnerable, SPECIAL))
+			"weak_gain": parts.append(Effect.new("자신에게 약화", str(count), Icons.weak, SPECIAL))
+			"vulnerable_gain": parts.append(Effect.new("자신에게 취약", str(count), Icons.vulnerable, SPECIAL))
 			"powder_gain": parts.append(Effect.new("화약", "+%d" % count, Icons.powder, SPECIAL))
 			"soil_count": parts.append(Effect.new("모든 파일에 흙", "%d장" % count, null, SPECIAL))
 			"rock_count": parts.append(Effect.new("모든 파일에 바위", "%d장" % count, null, SPECIAL))
@@ -110,7 +110,7 @@ static func _effects(action: Dictionary, enemy: Dictionary) -> Array[Effect]:
 	if slime_count > 0:
 		parts.append(Effect.new("유독성 점액", "%d장" % slime_count, Icons.slime, HARM, "추가"))
 	if action.has("team_strength_gain"):
-		parts.append(Effect.new("적 전체 힘", "+%d" % action.team_strength_gain, Icons.strength, BUFF))
+		parts.append(Effect.new("자신과 동료 힘", "+%d" % action.team_strength_gain, Icons.strength, BUFF))
 	if action.get("summon") == "mirage":
 		parts.append(Effect.new("분신 보충", "", preload("res://assets/ui/intent/summon.svg"), SPECIAL))
 	elif action.has("summon"):

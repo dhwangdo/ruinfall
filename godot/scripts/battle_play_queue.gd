@@ -99,7 +99,9 @@ func tick(game) -> void:
 			game.active_battle_end_button.disabled = not game._battle_drop_available()
 		return
 	if busy or entries.is_empty() or game.battle_turn_resolving or game.battle_draw_presentation.active \
-			or not ready(game.battle_state) or game.get_viewport().gui_is_dragging():
+			or not ready(game.battle_state):
+		return
+	if game.get_viewport().gui_is_dragging() and game.battle_keyboard_drag.hand_preview(game) == null:
 		return
 	if waiting_for_advance and is_instance_valid(view) and view.is_advancing(int(entries.front()["card_id"])):
 		return
@@ -122,7 +124,7 @@ func _run_next(game) -> void:
 		if not card.is_empty():
 			game._reject_card_play(card)
 		_restore_widget(game, card_id)
-		_retire(card_id)
+		_retire(game, card_id)
 		return
 	busy = true
 	executing_id = card_id
@@ -137,7 +139,7 @@ func _run_next(game) -> void:
 	# A refused play may have rebuilt the hand while this ID was still executing.
 	if not game._battle_hand_card(card_id).is_empty() and int(game.battle_state.get("pending_play_card_id", -1)) != card_id:
 		_restore_widget(game, card_id)
-	_retire(card_id)
+	_retire(game, card_id)
 	if is_instance_valid(game.active_battle_end_button):
 		game.active_battle_end_button.disabled = not game._battle_drop_available() or not entries.is_empty()
 
@@ -179,11 +181,15 @@ func _restore_widget(game, card_id: int) -> void:
 			game.active_battle_hand_area._layout_cards()
 
 
-func _retire(card_id: int) -> void:
+func _retire(game, card_id: int) -> void:
 	if is_instance_valid(view):
 		view.retire(card_id)
 	_arrange_view()
 	waiting_for_advance = not entries.is_empty()
+	# File drops become valid only after the last queued play has retired.
+	if entries.is_empty() and game.battle_keyboard_drag.hand_preview(game) != null:
+		for pile in game.battle_pile_widgets:
+			pile.notification(Node.NOTIFICATION_DRAG_BEGIN)
 
 
 func _arrange_view() -> void:

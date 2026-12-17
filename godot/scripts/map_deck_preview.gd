@@ -89,7 +89,7 @@ func _build_header(deck: Dictionary) -> Control:
 	var cards: Array = deck.get("cards", [])
 	var capacity := int(deck.get("capacity", 0))
 	var summary := Label.new()
-	summary.text = "%d / %d장" % [cards.size(), capacity]
+	summary.text = "%d / %d장" % [DeckCardView.DeckEditorRules.used_slots(cards), capacity]
 	summary.add_theme_font_override("font", GameFonts.make(500))
 	summary.add_theme_font_size_override("font_size", 16)
 	summary.add_theme_color_override("font_color", Color("#f0eee7"))

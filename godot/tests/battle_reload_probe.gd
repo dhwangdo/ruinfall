@@ -187,9 +187,21 @@ func _check_wells(game: Game) -> void:
 	assert(is_equal_approx(extension.position.x, bar.size.x))
 	var peak := extension.size.x
 	assert(is_equal_approx(peak, bar.size.x * 53 / 70))
+	var inside := pos + Vector2i.RIGHT
+	map.walkable[inside] = true
+	map.enemy_positions = []
+	var old_view = game.active_map_view
+	game._try_move(inside)
+	assert(game.run_state.position == inside and game.active_map_view != old_view)
+	await process_frame
+	assert(game._map_hud.hp == bar and game._map_hud.hp_text.text == "123 / 70")
+	assert(is_equal_approx(extension.size.x, peak))
 	animation.custom_step(0.45)
 	assert(bar.max_value > 70 and bar.max_value < 80)
 	assert(extension.size.x < peak and extension.size.x > 13)
+	game._try_move(pos)
+	await process_frame
+	assert(game.run_state.position == pos and game._map_hud.well_tween == animation)
 	animation.custom_step(0.45)
 	assert(extension.color.b > extension.color.g and extension.offset_right == 0)
 	assert(is_equal_approx(extension.size.x, 13))

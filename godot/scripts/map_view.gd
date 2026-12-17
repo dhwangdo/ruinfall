@@ -151,6 +151,7 @@ var _nonmodal_flash_positions: Array[Vector2i] = []
 const GATE_OPENING_DURATION := 0.26
 var _gate_openings: Dictionary = {}
 var _wayfinder_burst: Dictionary = {}
+var _statue_break: Dictionary = {}
 var _destruction_strikes: Dictionary = {}
 var _destruction_shake_offset := Vector2.ZERO
 var _service_groove_draws: Array[Dictionary] = []
@@ -418,6 +419,7 @@ func configure(data: Dictionary, player: Vector2i, defeated: Array, center: Vect
 	if map_changed:
 		_gate_openings.clear()
 		_wayfinder_burst.clear()
+		_statue_break.clear()
 		_destruction_strikes.clear()
 		_update_destruction_shake(INF)
 		_terrain_price_failure_remaining = 0.0
@@ -496,7 +498,7 @@ func configure(data: Dictionary, player: Vector2i, defeated: Array, center: Vect
 	_last_cfg_visible_size = vis_sz
 	var in_time_room := not map_data.is_empty() and MapRules.is_time_room_map(map_data)
 	set_process(in_time_room or gold_popup_remaining > 0.0 or misfire_popup_remaining > 0.0
-		or not _gate_openings.is_empty() or not _wayfinder_burst.is_empty()
+		or not _gate_openings.is_empty() or not _wayfinder_burst.is_empty() or not _statue_break.is_empty()
 		or _terrain_price_failure_remaining > 0.0 or _has_ping() or _motion_is_animating())
 	queue_redraw()
 	call_deferred("_focus_player_if_needed")
@@ -598,6 +600,12 @@ func trigger_nonmodal_flash(positions: Array) -> void:
 		set_process(true)
 		if is_instance_valid(_overlay_layer):
 			_overlay_layer.queue_redraw()
+
+
+func play_statue_break(cell: Vector2i) -> void:
+	_statue_break = {"cell": cell, "elapsed": 0.0, "reduced": DisplayServer.accessibility_should_reduce_animation() == 1}
+	set_process(true)
+	_overlay_layer.queue_redraw()
 
 
 func play_gate_opening(cell: Vector2i) -> void:
@@ -1517,7 +1525,7 @@ func _draw_time_room_contents(first_x: int, last_x: int, first_y: int, last_y: i
 			var rect := _cell_rect(pos)
 			var snapped_rect := _snapped_cell_rect(pos)
 			var cell_vis := true if debug_mode else visible_now.has(pos)
-			var region_idx := MapRules.time_room_tile_index(pos)
+			var region_idx := MapRules.time_room_region(pos)
 			var tile_mod := Color.WHITE if (pos == player_position or cell_vis) else Color(0.46, 0.47, 0.50, 1.0)
 			var base_tex: ImageTexture
 			if TileAppearance.ROOM_TEXTURES.has(rt) or rt == "tinkerer":
@@ -1552,7 +1560,7 @@ func _draw_time_room_contents(first_x: int, last_x: int, first_y: int, last_y: i
 	var drop_tile := bottom_tile + Vector2i(0, 1)
 	if drop_tile.x >= first_x and drop_tile.x <= last_x and drop_tile.y >= first_y and drop_tile.y <= last_y \
 		and (debug_mode or seen.has(bottom_tile)):
-		var bottom_region := MapRules.time_room_tile_index(bottom_tile)
+		var bottom_region := MapRules.time_room_region(bottom_tile)
 		var drop_vis := true if debug_mode else visible_now.has(bottom_tile)
 		var drop_mod := Color.WHITE if (bottom_tile == player_position or drop_vis) else Color(0.46, 0.47, 0.50, 1.0)
 		var ledge_tex := VoidTileArt.get_chasm_ledge_overlay_texture(bottom_region, drop_tile)
@@ -1717,6 +1725,11 @@ func _process(delta: float) -> void:
 			else:
 				_gate_openings[cell] = elapsed
 		overlay_dirty = true
+	if not _statue_break.is_empty():
+		_statue_break.elapsed += delta
+		if _statue_break.elapsed >= TileAppearance.HeartStatueArt.BREAK_DURATION:
+			_statue_break.clear()
+		overlay_dirty = true
 	if not _wayfinder_burst.is_empty():
 		_wayfinder_burst["elapsed"] += delta
 		if float(_wayfinder_burst["elapsed"]) >= float(_wayfinder_burst["duration"]):
@@ -1741,7 +1754,7 @@ func _process(delta: float) -> void:
 		_update_destruction_shake(latest_impact)
 		overlay_dirty = true
 	set_process(in_time_room or _mercury_flash > 0.0 or has_chasm_stars or has_nonmodal_anim or _nonmodal_flash_remaining > 0.0
-		or not _gate_openings.is_empty() or not _wayfinder_burst.is_empty()
+		or not _gate_openings.is_empty() or not _wayfinder_burst.is_empty() or not _statue_break.is_empty()
 		or not _destruction_strikes.is_empty() or gold_popup_remaining > 0.0
 		or misfire_popup_remaining > 0.0 or _terrain_price_failure_remaining > 0.0 or _has_ping() or _motion_is_animating())
 	if needs_redraw:
@@ -2171,6 +2184,9 @@ func _draw_overlay_markers() -> void:
 		var sprite := Rect2(center - Vector2.ONE * side * 0.5 - Vector2(0.0, side * 0.18 * progress), Vector2.ONE * side)
 		_overlay_layer.draw_texture_rect(TileAppearance.GATE_TEXTURE, sprite, false, Color(1.0, 0.91, 0.68, alpha))
 	_draw_destruction_strikes(_overlay_layer)
+	if not _statue_break.is_empty() and _tile_in_view_scope(_statue_break.cell):
+		TileAppearance.HeartStatueArt.draw_break(_overlay_layer, _cell_rect(_statue_break.cell),
+			_statue_break.elapsed, _statue_break.reduced)
 	_draw_wayfinder_reveal(_overlay_layer)
 	_draw_cursor_interact_badge(_overlay_layer)
 	_draw_enemy_hover(_overlay_layer)
@@ -2359,7 +2375,8 @@ func _draw_cursor_interact_badge(canvas: CanvasItem) -> void:
 		var face := -1
 		if _cursor_hint_kind == "leapOfFaith":
 			face = int(leap_altar_appearances.get(_cursor_hint_tile, {}).get("face", -1))
-		TileAppearance.draw_room_art(canvas, icon_rect.grow(4.0), _cursor_hint_kind, Color.WHITE, face)
+		TileAppearance.draw_room_art(canvas, icon_rect.grow(4.0), _cursor_hint_kind, Color.WHITE, face,
+			map_data.get("heart_statue_hits", 0))
 
 
 func _draw_preview_cards() -> void:
@@ -2781,7 +2798,8 @@ func _draw_terrain_sprites() -> void:
 				face = _pick_leap_altar_face(face)
 				leap_altar_appearances[tile] = {"face": face, "on_screen": true}
 			leap_altars_on_screen[tile] = true
-		TileAppearance.draw_room_art(_terrain_sprite_layer, icon_rect, room_type, icon_mod, face)
+		TileAppearance.draw_room_art(_terrain_sprite_layer, icon_rect, room_type, icon_mod, face,
+			map_data.get("heart_statue_hits", 0))
 		if _portal_progress > 0.0 and position == _portal_target and not _charging_leap:
 			TileAppearance.draw_portal_charge(_terrain_sprite_layer, icon_rect, _portal_progress)
 	for tile in leap_altar_appearances:
@@ -3195,7 +3213,7 @@ func _draw_struck_icons(canvas: CanvasItem) -> void:
 		if strike.has("deck"):
 			canvas.draw_texture_rect(DeckIconArt.RARE, _deck_visual_rect(_cell_rect(position)), false)
 		elif strike.has("terrain_kind"):
-			var rect := _centered_square(_snapped_cell_rect(position), maxf(tile_size, ICON_MIN_TERRAIN_SIZE))
+			var rect := _centered_square(_snapped_cell_rect(strike["terrain_pos"]), maxf(tile_size, ICON_MIN_TERRAIN_SIZE))
 			TileAppearance.draw_room_art(canvas, rect, strike["terrain_kind"])
 
 

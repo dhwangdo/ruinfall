@@ -82,6 +82,13 @@ func _initialize() -> void:
 		after = Rules.end_turn(before)
 		assert(after.player_hp == 10000 and after.player_confusion == 2 - resistance)
 		assert(after.enemies[0].action_index in [0, 1])
+		assert(after.enemies[0].strength == 2)
+		for i in 2:
+			var attack := after.duplicate(true)
+			select_action(attack, i)
+			assert(Rules.end_turn(attack).player_hp == 10000 - [17, 18][i])
+		select_action(after, 2)
+		assert(Rules.end_turn(after).enemies[0].strength == 4)
 	# Check all five combined attack/debuff variants independently of the live roster.
 	for kind in Rules.StatusRules.DEBUFFS:
 		var action := {"damage": 14}

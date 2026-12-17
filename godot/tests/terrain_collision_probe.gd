@@ -119,6 +119,31 @@ func _check_lightning(hp: int, offset: Vector2i) -> void:
 	game.free()
 
 
+func _check_transmuter(hp: int, player: Vector2i) -> void:
+	var game := _game("cardTransmuter")
+	var state := game.run_state
+	state.position = player
+	state.player_hp = hp
+	var card := {"id": 1, "name": "잽", "rarity": "basic", "type": "attack", "cost": 1, "value": 6}
+	# Re-drop a valid card until the 50% break roll triggers.
+	for trial in 64:
+		state.floor_cards = [{"x": ORIGIN.x, "y": ORIGIN.y, "card": card}]
+		game._on_map_tile_pressed(TILE)
+		assert(state.floor_cards.size() == 1 and state.floor_cards[0].service_latched)
+		if Rules.is_walkable(state.map, TILE):
+			break
+		assert(state.player_hp == hp and game.active_map_view._destruction_strikes.is_empty())
+	var strikes: Dictionary = game.active_map_view._destruction_strikes
+	assert(strikes.has(ORIGIN) and strikes[ORIGIN].terrain_pos == TILE and not strikes.has(TILE))
+	assert(state.player_hp == (maxi(0, hp - 5) if player == ORIGIN else hp))
+	if state.player_hp == 0:
+		await create_timer(MapView.DESTRUCTION_STRIKE_DURATION + 0.1).timeout
+		assert(game.cleared and game.screen_name == "defeat" and game.defeat_reason.contains("번개"))
+	else:
+		assert(not game.cleared and game.saved_hp == state.player_hp)
+	game.free()
+
+
 func _check_access() -> void:
 	var map := Rules.create_empty_map(42)
 	map.erase("legacy_floor_terrain")
@@ -139,5 +164,8 @@ func _run() -> void:
 	await _check_lightning(6, Vector2i.ZERO)
 	await _check_lightning(5, Vector2i.ZERO)
 	await _check_lightning(1, Vector2i.ZERO)
+	await _check_transmuter(5, ORIGIN + Vector2i.LEFT)
+	await _check_transmuter(6, ORIGIN)
+	await _check_transmuter(5, ORIGIN)
 	print("PASS: collision, leap cancellation, repeat protection, old corridors and lethal lightning")
 	quit()

@@ -61,7 +61,7 @@ func enter_time_room(host: Node, gate_position: Vector2i) -> bool:
 		future_deck["editions"] = editions
 		var deck_name := _ensure_unique_future_deck_name(run_state, str(future_deck.get("name", "미래 덱")))
 		future_deck["name"] = deck_name
-		var deck_tile := MapRules.time_room_tile_at(entry_region + 2)
+		var deck_tile := MapRules.time_room_tile_at(future_region - 1)
 		var floor_drops: Array = run_state.get("floor_deck_drops", [])
 		floor_drops.append({"x": deck_tile.x, "y": deck_tile.y, "deck": future_deck})
 		run_state["floor_deck_drops"] = floor_drops

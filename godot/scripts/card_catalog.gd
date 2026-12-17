@@ -12,6 +12,12 @@ const ROYAL_SINGLE_CARD_DECK_NAMES := ["소원"]
 const BLANK_CHECK_NAME := "백지 수표"
 const METEOR_DESCRIPTION := "{star}★을 모두 소모하고, 그 수만큼 무작위 적에게 {damage}피해를 9 줍니다."
 const STURDY_STANCE_BLOCK_LIMIT := 15
+const GOD_HEART := {
+	"name": "신의 심장", "kind": "skill", "effect": "god_heart", "use_mode": "untargeted", "rarity": "special",
+	"cost": 0, "grants_block": true, "block_value": 20, "draw": 2, "value": 2, "playable": true,
+	"exhaust": true, "free_edit": true, "innate": true, "slotless": true,
+	"description": "{defense}방어를 20 얻습니다.\n카드를 2장 뽑습니다.\n{star}★{star}★을 얻습니다.\n{exhaust}소멸. {free_edit}자유 편집. {innate}선천성.",
+}
 const QUICK_STEP := {"name": "퀵스텝", "kind": "skill", "effect": "quick_step", "use_mode": "untargeted", "rarity": "special",
 	"cost": 1, "draw": 2, "playable": true, "description": "카드를 2장 뽑습니다."}
 const DASH := {"name": "질주", "kind": "skill", "effect": "dash", "use_mode": "untargeted", "rarity": "special",
@@ -124,6 +130,8 @@ const SPECIAL_CARDS: Array[Dictionary] = [
 	{"name": "혈투", "kind": "strike", "effect": "blood_struggle", "use_mode": "targeted", "rarity": "special", "cost": 0, "value": 12, "playable": true, "description": "체력을 1 잃습니다.\n{damage}피해를 12 줍니다."},
 	{"name": "축전지", "kind": "skill", "effect": "battery", "use_mode": "untargeted", "rarity": "special", "cost": 1, "value": 3, "playable": true, "description": "다음 턴 시작 시 {energy}에너지를 3 얻습니다."},
 	{"name": "빈틈 찌르기", "kind": "strike", "effect": "exploit_opening", "use_mode": "targeted", "rarity": "special", "cost": 1, "value": 11, "playable": true, "description": "{damage}피해를 11 줍니다.\n적이 공격할 예정이 아니라면 {damage}피해를 22 줍니다."},
+	{"name": "유품", "kind": "skill", "effect": "dice_keepsake", "use_mode": "unplayable", "rarity": "special", "playable": false, "description": "{unusable}사용 불가.\n이 카드가 버려지면 {die}주사위를 3개 얻습니다."},
+	{"name": "행운의 숫자", "kind": "strike", "effect": "dice_lucky_seven", "use_mode": "targeted", "rarity": "special", "cost": 1, "value": 7, "block_value": 7, "grants_block": true, "playable": true, "description": "7 {die}주사위를 2개 얻습니다.\n{damage}피해를 7 줍니다.\n{defense}방어를 7 얻습니다."},
 	{"name": "별똥별", "kind": "skill", "effect": "dice_shooting_star", "use_mode": "untargeted", "rarity": "special", "cost": 0, "playable": true, "description": "{star}★을 1개 얻습니다.\n{die}주사위를 1개 얻습니다."},
 	{"name": "행운의 동전", "kind": "skill", "effect": "dice_lucky_coin", "use_mode": "untargeted", "rarity": "special", "cost": 0, "draw": 1, "exhaust": true, "playable": true, "description": "{die}주사위를 1개 얻습니다.\n눈이 11 이상이면 {energy}에너지를 1 얻습니다.\n카드를 1장 뽑습니다.\n{exhaust}소멸."},
 	{"name": "주사위 방패", "kind": "skill", "effect": "dice_shield", "use_mode": "untargeted", "rarity": "special", "cost": 1, "value": 9, "grants_block": true, "playable": true, "description": "{defense}방어를 9 얻습니다.\n{die}주사위를 1개 얻습니다."},
@@ -163,7 +171,7 @@ const BASE_RARE_CARDS: Array[Dictionary] = [
 	{"name": "아드레날린", "kind": "skill", "effect": "adrenaline", "use_mode": "untargeted", "rarity": "rare", "cost": 0, "value": 2, "draw": 2, "exhaust": true, "playable": true, "description": "체력을 3 잃습니다.\n{energy}에너지를 2 얻고 카드를 2장 뽑습니다.\n{exhaust}소멸."},
 	{"name": "과부하", "kind": "skill", "effect": "overload", "use_mode": "untargeted", "rarity": "rare", "cost": 0, "value": 3, "exhaust": true, "self_debuffs": {"paralysis": 1}, "playable": true, "description": "{energy}에너지를 3 얻습니다.\n{paralysis}마비를 1 얻습니다.\n{exhaust}소멸."},
 	{"name": "초월", "kind": "skill", "effect": "transcend", "use_mode": "untargeted", "rarity": "rare", "cost": 4, "value": 2, "exhaust": true, "playable": true, "description": "{invincible}무적을 2 얻습니다.\n{exhaust}소멸."},
-	{"name": "강철의 폭풍", "kind": "skill", "effect": "steel_storm", "use_mode": "untargeted", "rarity": "rare", "cost": 3, "value": 0, "exhaust": true, "rule": true, "playable": true, "description": "{rule}룰. 턴 종료 시 모든 적에게 현재 {defense}방어만큼 {damage}피해를 줍니다."},
+	{"name": "강철의 폭풍", "kind": "skill", "effect": "steel_storm", "use_mode": "untargeted", "rarity": "rare", "cost": 3, "value": 0, "exhaust": true, "rule": true, "playable": true, "description": "{rule}룰. 턴 종료 시 현재 {defense}방어만큼의 {damage}피해를 적들에게 무작위로 나누어 줍니다."},
 	{"name": "평행 거울", "kind": "skill", "effect": "parallel_mirror", "use_mode": "untargeted", "rarity": "rare", "cost": 3, "exhaust": true, "playable": true, "description": "손패의 {radiance}광채를 모두 복사합니다.\n{exhaust}소멸."},
 	{"name": "견고한 태세", "kind": "skill", "effect": "sturdy_stance", "use_mode": "untargeted", "rarity": "rare", "cost": 1, "value": 0, "exhaust": true, "rule": true, "playable": true, "description": "{rule}룰. 턴 종료 시 {defense}방어도를 %d까지 보존합니다." % STURDY_STANCE_BLOCK_LIMIT},
 	{"name": "흑요석 단검", "kind": "strike", "effect": "obsidian_dagger", "use_mode": "targeted", "rarity": "rare", "cost": 1, "value": 10, "playable": true, "description": "{damage}피해를 10 줍니다.\n[밑패를 {exhaust}소멸시키고 이 카드를 강화합니다.]"},
@@ -187,10 +195,10 @@ const BASE_RARE_CARDS: Array[Dictionary] = [
 	{"name": "딱정벌레 부적", "kind": "skill", "effect": "beetle_talisman", "use_mode": "unplayable", "rarity": "rare", "value": 1, "playable": false, "description": "{unusable}사용 불가.\n전투 덱에 있는 동안 {strength}힘과 {toughness}강인함을 1 얻습니다."},
 	{"name": "기요틴", "kind": "strike", "effect": "guillotine", "use_mode": "targeted", "rarity": "rare", "cost": 2, "value": 24, "playable": true, "description": "{damage}피해를 24 줍니다.\n적의 체력이 절반 이하라면 {damage}피해를 48 줍니다."},
 	{"name": "천벌", "kind": "strike", "effect": "divine_wrath", "use_mode": "untargeted", "rarity": "rare", "cost": 3, "value": 32, "all_targets": true, "exhaust": true, "playable": true, "description": "모든 적에게 {damage}피해를 32 줍니다.\n{exhaust}소멸."},
-	{"name": "절대영도", "kind": "skill", "effect": "absolute_zero", "use_mode": "untargeted", "rarity": "rare", "cost": 2, "value": 2, "block_value": 12, "grants_block": true, "playable": true, "description": "{defense}방어를 12 얻습니다.\n모든 적에게 {weak}약화를 2 부여합니다."},
+	{"name": "절대영도", "kind": "skill", "effect": "absolute_zero", "use_mode": "untargeted", "rarity": "rare", "cost": 1, "value": 2, "block_value": 8, "grants_block": true, "exhaust": true, "playable": true, "description": "{defense}방어를 8 얻습니다.\n모든 적에게 {weak}약화를 2 부여합니다.\n{exhaust}소멸."},
 	{"name": "중갑", "kind": "skill", "effect": "heavy_armor", "use_mode": "untargeted", "rarity": "rare", "cost": 3, "value": 25, "grants_block": true, "exhaust": true, "playable": true, "description": "{defense}방어를 25 얻습니다.\n다음 턴 시작 시 반복합니다.\n{exhaust}소멸."},
 	{"name": "장송곡", "kind": "skill", "effect": "requiem", "use_mode": "untargeted", "rarity": "rare", "cost": 1, "value": 6, "exhaust": true, "rule": true, "playable": true, "description": "{rule}룰. 카드가 {exhaust}소멸할 때마다 {defense}방어를 6 얻습니다."},
-	{"name": "성채", "kind": "skill", "effect": "citadel", "use_mode": "untargeted", "rarity": "rare", "cost": 2, "value": 4, "exhaust": true, "rule": true, "playable": true, "description": "{rule}룰. 턴 종료 시 비어 있는 파일 하나당 {defense}방어를 4 얻습니다."},
+	{"name": "성채", "kind": "skill", "effect": "citadel", "use_mode": "untargeted", "rarity": "rare", "cost": 2, "value": 2, "exhaust": true, "rule": true, "playable": true, "description": "{rule}룰. 턴 종료 시 비어 있는 파일 하나당 {defense}방어를 2 얻습니다."},
 ]
 const STICKER_RARE_CARDS: Array[Dictionary] = [
 	{"name": "DIY", "kind": "skill", "effect": "diy", "use_mode": "untargeted", "rarity": "rare", "cost": 0, "playable": true, "description": "서로 다른 스티커를 3개까지 붙일 수 있습니다."},
@@ -200,7 +208,6 @@ const RARE_CARDS := BASE_RARE_CARDS + STICKER_RARE_CARDS if CardStickers.ENABLED
 const LEGENDARY_CARDS: Array[Dictionary] = [
 	{"name": "레오", "kind": "skill", "effect": "leo", "use_mode": "untargeted", "rarity": "legendary", "cost": 1, "value": 0, "exhaust": true, "rule": true, "playable": true, "description": "{rule}룰. 내 모든 공격 카드가 2번씩 발동합니다."},
 	{"name": "호롤로지움", "kind": "skill", "effect": "horologium", "use_mode": "untargeted", "rarity": "legendary", "cost": 0, "value": 1, "exhaust": true, "playable": true, "description": "이 턴이 끝나면 추가 턴을 1번 얻습니다.\n{exhaust}소멸."},
-	{"name": "아리에스", "kind": "skill", "effect": "aries", "use_mode": "untargeted", "rarity": "legendary", "cost": 2, "value": 3, "exhaust": true, "rule": true, "playable": true, "description": "{rule}룰. 턴 시작 시 에너지를 3 얻습니다."},
 	{"name": "피닉스", "kind": "skill", "effect": "phoenix", "use_mode": "unplayable", "rarity": "legendary", "value": 50, "playable": false, "description": "{unusable}사용 불가.\n전투 덱에 있는 동안 사망 시 최대 체력의 50%를 회복하고 모든 적에게 {damage}피해를 50 줍니다.\n{permanent}영구 소멸."},
 	{"name": "타우루스", "kind": "skill", "effect": "taurus", "use_mode": "untargeted", "rarity": "legendary", "cost": 1, "value": 3, "playable": true, "description": "{strength}힘과 {toughness}강인함을 3 얻습니다."},
 	{"name": "비르고", "kind": "skill", "effect": "virgo", "use_mode": "untargeted", "rarity": "legendary", "cost": 0, "draw": 3, "playable": true, "description": "모든 디버프를 제거합니다.\n카드를 3장 뽑습니다."},
@@ -608,6 +615,10 @@ static func create_random_legendary_token(card_id: int, random: RandomNumberGene
 	card["revealed"] = true
 	card["token"] = true
 	return card
+
+
+static func create_god_heart(card_id: int) -> Dictionary:
+	return _make_card(GOD_HEART, card_id)
 
 
 static func create_adrenaline_card(card_id: int) -> Dictionary:

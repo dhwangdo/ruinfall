@@ -179,7 +179,7 @@ func _add_deck(deck: Dictionary, active: bool) -> void:
 	_add_divider(block)
 	var cards: Array = deck.get("cards", [])
 	block.add_child(_line("마지막 사용 덱" if active else "보유 덱", 18, GOLD, "Heading"))
-	block.add_child(_line("「%s」   %d / %d장" % [deck.name, cards.size(), deck.capacity], 24, IVORY, "DeckName"))
+	block.add_child(_line("「%s」   %d / %d장" % [deck.name, Storage.DeckEditorRules.used_slots(cards), deck.capacity], 24, IVORY, "DeckName"))
 	var editions := Editions.build(deck.get("editions", []), deck.get("edition_colors", {}), TYPEFACE, 17, GOLD, 10)
 	editions.name = "Editions"
 	editions.alignment = FlowContainer.ALIGNMENT_CENTER
