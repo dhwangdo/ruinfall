@@ -2,8 +2,6 @@ extends RefCounted
 class_name PortMapRules
 
 const RunEconomy = preload("res://scripts/run_economy.gd")
-const GoldThread = preload("res://scripts/gold_thread.gd")
-const CardStickers = preload("res://scripts/stickers.gd")
 const WIDTH := 212
 const REGION_COUNT := 8
 const REGION_HEIGHT := 54
@@ -14,7 +12,7 @@ const START := Vector2i(106, 23)
 const REGION_ONE_START := Vector2i(START.x, REGION_STRIDE)
 const APPEARANCE_MIRROR := REGION_ONE_START + Vector2i.RIGHT
 const HEART_STATUE_HITS := 33
-const HOLD_TERRAINS := ["portal", "safePortal", "timeReturnPortal", "leapOfFaith"]
+const HOLD_TERRAINS := ["blessingAltar", "portal", "safePortal", "timeReturnPortal", "leapOfFaith"]
 const BUMP_TERRAINS := HOLD_TERRAINS + ["appearanceMirror", "heartStatue", "heal", "bossWell", "wayfinder",
 	"cardTransmuter", "demolitionSite", "timeRoomGate"]
 const REGION_EXIT_ROOM_SIDE := 5
@@ -33,7 +31,6 @@ const REGION_COMPONENT_MAX_TILES := 152
 const REGION_COMPONENT_TARGET := 40
 const PRUNE_MERGE_MAX_TILES := 195
 const MIN_SPLIT_FRAGMENT_TILES := 16
-const FIELD_CARD_STICKER_CHANCE := 0.20 if CardStickers.ENABLED else 0.0
 const CHOICE_ALTAR_COUNT_PER_REGION := 3
 const MERCURY_DAMAGE := 1
 const CHOICE_ROOM_SIDE := 5
@@ -104,7 +101,6 @@ static func create_empty_map(seed_value: int) -> Dictionary:
 		"consumed_choice_altars": {},
 		"service_slot_tiles": {},
 		"mirror_rooms": {},
-		"gold_thread_rooms": {},
 		"generated_regions": {},
 		"seen": {},
 		"visible_now": {},
@@ -142,7 +138,7 @@ static func merge_region_chunk(target_map: Dictionary, chunk: Dictionary, region
 	for dict_key in ["walkable", "chasms", "room_types", "protected_cells", "gold_piles",
 			"gates", "enemy_encounters", "region_exit_rooms", "region_exit_progress", "gateway_centers", "safe_area_entries",
 			"safe_portals", "region_zero_vault_presets",
-			"choice_altar_tiles", "service_slot_tiles", "mirror_rooms", "gold_thread_rooms"]:
+			"choice_altar_tiles", "service_slot_tiles", "mirror_rooms"]:
 		if not target_map.has(dict_key):
 			target_map[dict_key] = {}
 		var dst: Dictionary = target_map[dict_key]
@@ -345,10 +341,6 @@ static func generate_region(map_data: Dictionary, region_index: int, map_seed: i
 				map_data.walkable[floor_tile] = true
 		map_data.room_types[APPEARANCE_MIRROR] = "appearanceMirror"
 		_place_heart_statue(map_data, post_features, enemy_cells, map_seed, reserved_cells)
-	if not await _place_event_room(map_data, layout["main"], reserved_cells, region_index, map_seed, budget, GoldThread.TERRAIN):
-		if budget != null and budget.cancelled:
-			return
-		push_warning("No space for gold thread room in region %d" % region_index)
 	await _open_diagonal_chasm_corners(map_data, start_y, reserved_cells, budget)
 	if budget != null and budget.cancelled:
 		return
@@ -592,7 +584,6 @@ static func _add_choice_altar(tiles: Array[Vector2i], region: int, group_id: Str
 			"pos": tile,
 			"region": region,
 			"rarity": tier,
-			"sticker_chance": 1.0 if CardStickers.ENABLED and tier == "rare" else FIELD_CARD_STICKER_CHANCE,
 			"choice_group": group_id,
 			"altar_tier": tier,
 		})
@@ -646,13 +637,9 @@ static func _place_event_room(map_data: Dictionary, main_floor: PackedByteArray,
 	for cell in map_data["service_slot_tiles"]:
 		reserved[cell] = true
 	var side := LAKE_SIDE if kind == "mercury" else CHOICE_ROOM_SIDE
-	if kind == GoldThread.TERRAIN:
-		side = GoldThread.SIDE
 	var max_approach := 9
 	var random := RandomNumberGenerator.new()
 	random.seed = (map_seed ^ (region * 2654435761) ^ 0x269ef733) & 0x7fffffffffffffff
-	if kind == GoldThread.TERRAIN:
-		random.seed ^= 0x73696c6b
 	var first_cell := random.randi_range(0, main_floor.size() - 1)
 	var directions: Array = MapGenerationRules.CARDINAL_DIRECTIONS
 	var first_direction := random.randi_range(0, directions.size() - 1)
@@ -694,8 +681,6 @@ static func _place_event_room(map_data: Dictionary, main_floor: PackedByteArray,
 					_add_mirror_room(map_data, door, step, across)
 				elif kind == "mercury":
 					_add_mercury_lake(map_data, door, step, across, region, random)
-				elif kind == GoldThread.TERRAIN:
-					GoldThread.add_room(map_data, door, step, across, random)
 				else:
 					_add_fork_room(map_data, door, step, across, region)
 				return true
@@ -739,7 +724,7 @@ static func _add_choice_room(map_data: Dictionary, door: Vector2i, step: Vector2
 			walkable[cell] = true
 			altars[cell] = {"group_id": group_id}
 			spawns.append({"pos": cell, "region": region, "rarity": "mixed",
-				"choice_group": group_id, "sticker_chance": FIELD_CARD_STICKER_CHANCE})
+				"choice_group": group_id})
 
 
 static func _add_mercury_lake(map_data: Dictionary, door: Vector2i, step: Vector2i,
@@ -1780,7 +1765,7 @@ static func _place_post_enemy_features(
 			if budget.cancelled:
 				return {}
 		service_list.append("wayfinder")
-	for kind in ["stickerAltar", "demolitionSite", "tinkerer", "cardTransmuter", "leapOfFaith", "timeRoomGate"]:
+	for kind in ["demolitionSite", "cardTransmuter", "leapOfFaith", "timeRoomGate"]:
 		if budget != null and budget.should_yield():
 			await budget.next_frame()
 			if budget.cancelled:
@@ -2099,7 +2084,6 @@ static func _place_post_enemy_features(
 			"region": content_region + 1,
 			"rarity": rarity,
 			"permanent_tier": int(rarity.trim_prefix("permanent")) if rarity.begins_with("permanent") else 0,
-			"sticker_chance": FIELD_CARD_STICKER_CHANCE,
 			"choice_group": "",
 			"altar_tier": "",
 		})
@@ -2119,15 +2103,9 @@ static func _place_post_enemy_features(
 
 static func _service_slot_defs_for(kind: String) -> Array[Dictionary]:
 	match kind:
-		"cardTransmuter", "tinkerer":
+		"cardTransmuter":
 			return [
 				{"offset": Vector2i(0, 1), "role": "input", "index": 0},
-			]
-		"stickerAltar":
-			return [
-				{"offset": Vector2i(-1, 1), "role": "donor", "index": 0},
-				{"offset": Vector2i(0, 1), "role": "target", "index": 1},
-				{"offset": Vector2i(1, 1), "role": "result", "index": 2},
 			]
 		"demolitionSite":
 			return [
@@ -3259,10 +3237,10 @@ static func _reveal_visible(map_data: Dictionary, position: Vector2i, vision_rad
 				var tile := _fov_quadrant_cell(position, quadrant, depth, col)
 				var in_bounds := tile.x >= 0 and tile.x < WIDTH and tile.y >= -ROCK_BARRIER_HEIGHT and tile.y < HEIGHT
 				var in_radius := depth * depth + col * col <= max_dist_sq
-				var transparent := in_bounds and (walkable.has(tile) or chasms.has(tile))
+				var transparent : bool = in_bounds and (map_data.get("blessing_sight", false) or walkable.has(tile) or chasms.has(tile))
 				# Prevent diagonal sight leaks through a 0-width pinhole between two orthogonal walls at origin.
 				var pinched_diag := false
-				if depth == 1 and absi(col) == 1 and transparent:
+				if not map_data.get("blessing_sight", false) and depth == 1 and absi(col) == 1 and transparent:
 					var orth_a := Vector2i(tile.x, position.y)
 					var orth_b := Vector2i(position.x, tile.y)
 					var a_open := orth_a.x >= 0 and orth_a.x < WIDTH and orth_a.y >= -ROCK_BARRIER_HEIGHT and orth_a.y < HEIGHT \
@@ -3375,14 +3353,6 @@ static func display_visibility(map_data: Dictionary, position: Vector2i, debug_m
 
 static func reveal_visible(map_data: Dictionary, position: Vector2i, vision_radius: int = PLAYER_VISION_RADIUS) -> void:
 	_reveal_visible(map_data, position, vision_radius)
-	# The thread lights its own board, even under a vision penalty.
-	var room := GoldThread.room_at(map_data, position)
-	if not room.is_empty():
-		for y in range(-3, 4):
-			for x in range(-3, 4):
-				var cell: Vector2i = room.center + Vector2i(x, y)
-				map_data.visible_now[cell] = true
-				map_data.seen[cell] = true
 	# Entering the gateway reveals its guardian even with a vision penalty.
 	var boss := visible_gateway_boss(map_data, position)
 	if boss.x >= 0:
@@ -3685,6 +3655,9 @@ static func is_gateway_tile(map_data: Dictionary, position: Vector2i) -> bool:
 		# Stored single-island maps have a three-tile entry offset.
 		if center.x - entry.x == MapGenerationRules.GATEWAY_RADIUS:
 			var midpoint := center + Vector2i.RIGHT * MapGenerationRules.GATEWAY_ISLAND_OFFSET
+			var right := position - midpoint - Vector2i.RIGHT * MapGenerationRules.GATEWAY_ISLAND_OFFSET
+			if right.y == 2 and absi(right.x) == 1 and map_data.walkable.has(position):
+				return true
 			return MapGenerationRules.gateway_floor(position - midpoint)
 		var offset := (position - center).abs()
 		return offset.x + offset.y <= center.x - entry.x
@@ -3765,10 +3738,8 @@ static func _region_index(y: int) -> int:
 
 static func is_walkable(map_data: Dictionary, position: Vector2i) -> bool:
 	if not map_data.get("walkable", {}).get(position, false):
-		return false
+		return map_data.get("flyable", {}).has(position)
 	var kind := _room_type(map_data, position)
-	if kind == GoldThread.TERRAIN:
-		return not GoldThread.room_at(map_data, position).items.has(position)
 	return not _blocks_movement(map_data, position, kind)
 
 

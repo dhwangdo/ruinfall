@@ -1,9 +1,12 @@
 extends RefCounted
 
 const IDS := ["normal", "fast", "very_fast"]
-const LABELS := ["보통", "빠르게", "매우 빠르게"]
 const MULTIPLIERS := [1.0, 1.5, 2.0]
 static var preset := "normal"
+
+
+static func label(index: int) -> String:
+	return "x%.1f" % MULTIPLIERS[index]
 
 
 static func select(value: String) -> void:

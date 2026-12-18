@@ -9,7 +9,12 @@ const DeckCaseDropAreaScript = preload("res://scripts/deck_case_drop_area.gd")
 const DeckCaseHeadingScript = preload("res://scripts/deck_case_heading.gd")
 const DeckEditions = preload("res://scripts/deck_editions.gd")
 const DeckEditorEmptySlotScript = preload("res://scripts/deck_editor_empty_slot.gd")
-const DeckEditorHeadingFont = preload("res://assets/fonts/PretendardVariable700.tres")
+const CardTypefaces = preload("res://scripts/card_typefaces.gd")
+const RowShader = preload("res://shaders/deck_editor_row.gdshader")
+const ROW_HEIGHT := 110
+const HEADING_WIDTH := 180
+const CARD_GAP := 6
+const CARD_INSET := 9
 const DeckEditorRules = preload("res://scripts/deck_editor_rules.gd")
 const DeckStorageService = preload("res://scripts/deck_storage_service.gd")
 const MapRules = preload("res://scripts/map_rules.gd")
@@ -23,7 +28,7 @@ class RowUnavailableFilter extends Control:
 		resized.connect(queue_redraw)
 
 	func _draw() -> void:
-		draw_rect(Rect2(Vector2.ZERO, size), Color(0.08, 0.09, 0.09, 0.62))
+		DeckCaseDropAreaScript.draw_row_overlay(self, Color(0.08, 0.09, 0.09, 0.62))
 		var lock_side := minf(56.0, minf(size.x, size.y) * 0.58)
 		var lock_rect := Rect2(size * 0.5 - Vector2.ONE * lock_side * 0.5, Vector2.ONE * lock_side)
 		PadlockGlyphArt.draw(self, lock_rect, Color("#c5c3ba", 0.90), 0.0)
@@ -37,7 +42,7 @@ class RowRemovalOverlay extends Control:
 		_trash_texture = PendingRemovalEffectScript.create_badge_texture()
 
 	func _draw() -> void:
-		draw_rect(Rect2(Vector2.ZERO, size), Color(0.14, 0.06, 0.06, 0.42))
+		DeckCaseDropAreaScript.draw_row_overlay(self, Color(0.14, 0.06, 0.06, 0.42))
 		if _trash_texture != null:
 			var icon_side := minf(52.0, minf(size.x, size.y) * 0.54)
 			var icon_rect := Rect2(size * 0.5 - Vector2.ONE * icon_side * 0.5, Vector2.ONE * icon_side)
@@ -67,17 +72,17 @@ static func show(host: Node) -> void:
 	host.add_child(overlay)
 	var backdrop := ColorRect.new()
 	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	backdrop.color = Color(4.0 / 255.0, 8.0 / 255.0, 7.0 / 255.0, 0.72)
+	backdrop.color = Color("#040709db")
 	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
 	backdrop.gui_input.connect(Callable(PortDeckEditorView, "_on_backdrop_input").bind(host))
 	overlay.add_child(backdrop)
 	var modal_margin := MarginContainer.new()
 	modal_margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	modal_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	modal_margin.add_theme_constant_override("margin_left", 14)
+	modal_margin.add_theme_constant_override("margin_left", 16)
 	modal_margin.add_theme_constant_override("margin_top", 14)
-	modal_margin.add_theme_constant_override("margin_right", 14)
-	modal_margin.add_theme_constant_override("margin_bottom", 14)
+	modal_margin.add_theme_constant_override("margin_right", 16)
+	modal_margin.add_theme_constant_override("margin_bottom", 22)
 	overlay.add_child(modal_margin)
 	var modal_panel := PanelContainer.new()
 	modal_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -96,10 +101,7 @@ static func show(host: Node) -> void:
 	modal_panel.add_child(page)
 
 	var run_state: Dictionary = host.run_state
-	var can_change_deck := MapRules.is_safe_area_tile(run_state["map"], run_state["position"])
-	var animate_safe_area_unlock: bool = host.safe_area_unlock_pending_animation and can_change_deck \
-		and not run_state.get("blessings", []).has("forbiddenKnowledge")
-	host.safe_area_unlock_pending_animation = false
+	var can_change_deck : bool = MapRules.is_safe_area_tile(run_state["map"], run_state["position"]) or run_state.get("blessings", []).has("freedom")
 	if host.extraction_ticket_mode:
 		page.add_child(host._label("추출할 덱 카드를 선택하세요.", 12, host.COLOR_GOLD))
 	var editor_board := VBoxContainer.new()
@@ -109,9 +111,9 @@ static func show(host: Node) -> void:
 	page.add_child(editor_board)
 
 	_build_inventory_row(host, editor_board)
-	_add_gap(editor_board, 32.0)
-	_build_owned_deck_rows(host, editor_board, can_change_deck, animate_safe_area_unlock)
-	_add_gap(editor_board, 32.0)
+	_add_gap(editor_board, 26.0)
+	_build_owned_deck_rows(host, editor_board, can_change_deck)
+	_add_gap(editor_board, 26.0)
 	_build_floor_row(host, editor_board)
 	if not saved_scrolls.is_empty():
 		_restore_scroll_positions(overlay, saved_scrolls)
@@ -160,7 +162,7 @@ static func _add_gap(parent: Control, height: float) -> void:
 
 static func _leading_spacer() -> Control:
 	var spacer := Control.new()
-	spacer.custom_minimum_size = Vector2(8, 1)
+	spacer.custom_minimum_size = Vector2(CARD_INSET - CARD_GAP, 1)
 	spacer.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return spacer
@@ -170,13 +172,11 @@ static func _build_inventory_row(host: Node, editor_board: VBoxContainer) -> voi
 	var run_state: Dictionary = host.run_state
 	var inventory_cards: Array = run_state.get("inventory_cards", [])
 	var inventory_consumables: Array = run_state.get("inventory_consumables", [])
-	var inventory_row := _new_row(104.0,
-		Color("#3a3025", 0.80), Color("#3a3025", 0.40), Color("#a08d6c", 0.60), 5,
-		Color("#a08d6c", 0.60), "inventory")
+	var inventory_row := _new_row("inventory")
 	var inventory_header: VBoxContainer = inventory_row["header"]
-	inventory_header.add_child(_editor_label(host, "인벤토리", 15, host.COLOR_TEXT))
+	inventory_header.add_child(_editor_label(host, "인벤토리"))
 	inventory_header.add_child(_editor_label(host, "%d / %d" % [
-		DeckStorageService.inventory_item_count(run_state), int(host.INVENTORY_CAPACITY)], 12, host.COLOR_MUTED))
+		DeckStorageService.inventory_item_count(run_state), DeckStorageService.inventory_limit(host)], true))
 	var inventory_card_list: HBoxContainer = inventory_row["cards"]
 	inventory_card_list.set_script(RunCardDropAreaScript)
 	inventory_card_list.set("run_drop_target", {"area": "inventory"})
@@ -196,25 +196,25 @@ static func _build_inventory_row(host: Node, editor_board: VBoxContainer) -> voi
 		var consumable_ids: Array = group["ids"]
 		inventory_card_list.add_child(consumable_widget(host, consumable, "inventory", consumable_ids.size()))
 	for _empty_slot_index in range(DeckStorageService.inventory_space_available(host)):
-		inventory_card_list.add_child(empty_slot("normal"))
+		inventory_card_list.add_child(empty_slot("inventory"))
 	editor_board.add_child(inventory_row["panel"])
 
 
 static func _build_owned_deck_rows(host: Node, editor_board: VBoxContainer,
-		can_change_deck: bool, animate_safe_area_unlock: bool) -> void:
+		can_change_deck: bool) -> void:
 	var run_state: Dictionary = host.run_state
 	var display_decks: Array = run_state.get("owned_decks", []).duplicate()
 	var active_deck_id := str(run_state.get("active_deck_id", "starter"))
 	var deck_rows := VBoxContainer.new()
 	deck_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	deck_rows.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	deck_rows.add_theme_constant_override("separation", 10)
+	deck_rows.add_theme_constant_override("separation", 8)
 	var deck_limit := DeckStorageService.owned_deck_limit(host)
 	if display_decks.size() > int(host.MAX_OWNED_DECKS) or (deck_limit > int(host.MAX_OWNED_DECKS) and display_decks.size() >= int(host.MAX_OWNED_DECKS)):
 		var deck_scroll := ScrollContainer.new()
 		deck_scroll.name = "ExtraDecksScroll"
 		deck_scroll.set_meta("deck_editor_scroll_key", "extra_decks_vertical")
-		deck_scroll.custom_minimum_size.y = 330.0
+		deck_scroll.custom_minimum_size.y = ROW_HEIGHT * 3 + 16
 		deck_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		deck_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		deck_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -236,8 +236,7 @@ static func _build_owned_deck_rows(host: Node, editor_board: VBoxContainer,
 		var deck_capacity := int(deck.get("capacity", 25))
 		var used_slots := DeckEditorRules.used_slots(deck_cards)
 		var rare_slot_capacity := maxi(DeckEditions.rare_slot_capacity(deck), deck_rare_count)
-		var deck_row := _new_row(104.0, Color("#0c0d0c", 0.85),
-			Color("#0c0d0c", 0.80), Color("#db8a3d"), 5, Color("#db8a3d"), "deck:%s" % deck_id)
+		var deck_row := _new_row("deck:%s" % deck_id, active)
 		var deck_drop_area: Control = deck_row["panel"]
 		var deck_heading_panel: PanelContainer = deck_row["heading_panel"]
 		var deck_scroll_view: ScrollContainer = deck_row["scroll"]
@@ -246,12 +245,6 @@ static func _build_owned_deck_rows(host: Node, editor_board: VBoxContainer,
 		deck_drop_area.set("deck_drop_callback", Callable(DeckStorageService, "on_deck_case_dropped").bind(host))
 		deck_drop_area.set("swap_zone_control", deck_heading_panel)
 		var deck_header: VBoxContainer = deck_row["header"]
-		var deck_heading_style := deck_heading_panel.get_theme_stylebox("panel").duplicate() as StyleBoxFlat
-		deck_heading_style.content_margin_left = 0
-		deck_heading_style.content_margin_top = 0
-		deck_heading_style.content_margin_right = 0
-		deck_heading_style.content_margin_bottom = 0
-		deck_heading_panel.add_theme_stylebox_override("panel", deck_heading_style)
 		var select_deck: Button = host._button(deck_name, Callable(host, "_select_deck_editor_target").bind(deck_id), Vector2(154, 34))
 		select_deck.set_script(DeckCaseDragButtonScript)
 		select_deck.set("deck_drag_payload", {"kind": "deck-case", "source_area": "owned", "deck_id": deck_id})
@@ -260,22 +253,12 @@ static func _build_owned_deck_rows(host: Node, editor_board: VBoxContainer,
 		select_deck.set("deck_drop_host", deck_drop_area)
 		select_deck.set("deck_drop_zone", "swap")
 		select_deck.disabled = false
-		select_deck.add_theme_font_override("font", DeckEditorHeadingFont)
+		select_deck.add_theme_font_override("font", CardTypefaces.CARD_BOLD)
 		select_deck.add_theme_font_size_override("font_size", 15)
 		select_deck.custom_minimum_size = Vector2.ZERO
 		select_deck.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		select_deck.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		var heading_button_style := StyleBoxFlat.new()
-		heading_button_style.bg_color = Color("#0c0d0c", 0.85)
-		heading_button_style.set_border_width_all(0)
-		heading_button_style.corner_radius_top_left = 3
-		heading_button_style.corner_radius_bottom_left = 3
-		heading_button_style.corner_radius_top_right = 0
-		heading_button_style.corner_radius_bottom_right = 0
-		heading_button_style.content_margin_left = 0
-		heading_button_style.content_margin_top = 0
-		heading_button_style.content_margin_right = 0
-		heading_button_style.content_margin_bottom = 0
+		var heading_button_style := StyleBoxEmpty.new()
 		for style_name in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
 			select_deck.add_theme_stylebox_override(style_name, heading_button_style)
 		for color_name in ["font_color", "font_hover_color", "font_pressed_color",
@@ -286,7 +269,7 @@ static func _build_owned_deck_rows(host: Node, editor_board: VBoxContainer,
 		var allow_free := DeckStorageService.deck_allows_free_edit(run_state, deck_id)
 		var deck_can_edit := can_change_deck or allow_free
 		heading_visual.configure(deck_name, deck.get("editions", []), used_slots, deck_capacity,
-			deck_can_edit, animate_safe_area_unlock and not allow_free, true, false, true)
+			false, true, active)
 		select_deck.add_child(heading_visual)
 		select_deck.gui_input.connect(Callable(PortDeckEditorView, "_on_owned_deck_header_gui_input").bind(host, deck_id))
 		deck_header.add_child(select_deck)
@@ -316,15 +299,16 @@ static func _build_owned_deck_rows(host: Node, editor_board: VBoxContainer,
 			else:
 				normal_card_groups.append(group)
 		_append_deck_card_groups(host, deck_card_list, rare_card_groups, deck_id, deck_can_edit, deck_drop_area)
-		for _empty_rare_slot in range(maxi(0, rare_slot_capacity - (used_slots if royal else deck_rare_count))):
+		var rare_empty := rare_slot_capacity - (used_slots if royal else deck_rare_count)
+		for _slot in range(rare_empty):
 			deck_card_list.add_child(empty_slot("rare"))
 		if rare_slot_capacity > 0 and not royal:
 			deck_card_list.add_child(empty_slot("divider"))
 		_append_deck_card_groups(host, deck_card_list, normal_card_groups, deck_id, deck_can_edit, deck_drop_area)
 		var normal_card_count := used_slots - deck_rare_count
 		var normal_slot_capacity := maxi(0, deck_capacity - rare_slot_capacity)
-		for _empty_normal_slot in range(maxi(0, normal_slot_capacity - normal_card_count)):
-			deck_card_list.add_child(empty_slot("normal"))
+		if not royal and normal_slot_capacity > normal_card_count:
+			deck_card_list.add_child(empty_slot("normal", normal_slot_capacity - normal_card_count))
 		var deck_scroll_trailing_space := Control.new()
 		deck_scroll_trailing_space.custom_minimum_size = Vector2(416, 1)
 		deck_scroll_trailing_space.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -335,7 +319,7 @@ static func _build_owned_deck_rows(host: Node, editor_board: VBoxContainer,
 	var visible_slot_count := mini(deck_limit, maxi(int(host.MAX_OWNED_DECKS), display_decks.size() + 1))
 	for empty_slot_index in range(display_decks.size(), visible_slot_count):
 		var empty_drop_area := Control.new()
-		empty_drop_area.custom_minimum_size.y = 104.0
+		empty_drop_area.custom_minimum_size.y = ROW_HEIGHT
 		empty_drop_area.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		empty_drop_area.set_script(DeckCaseDropAreaScript)
 		empty_drop_area.set("deck_drop_target", {"area": "emptyOwned", "slot": empty_slot_index})
@@ -379,11 +363,9 @@ static func _build_floor_row(host: Node, editor_board: VBoxContainer) -> void:
 	for drop in run_state.get("floor_deck_drops", []):
 		if int(drop.get("x", -1)) == current_position.x and int(drop.get("y", -1)) == current_position.y:
 			decks_on_tile.append(drop)
-	var floor_row := _new_row(104.0,
-		Color("#26333e", 0.80), Color("#26333e", 0.40), Color("#6f879a", 0.60), 5,
-		Color("#6f879a", 0.60), "floor")
+	var floor_row := _new_row("floor")
 	var floor_header: VBoxContainer = floor_row["header"]
-	floor_header.add_child(_editor_label(host, "바닥", 15, host.COLOR_TEXT))
+	floor_header.add_child(_editor_label(host, "바닥"))
 	var floor_card_list: HBoxContainer = floor_row["cards"]
 	var floor_scroll_view: ScrollContainer = floor_row["scroll"]
 	var floor_drop_area: Control = floor_row["panel"]
@@ -461,16 +443,12 @@ static func _build_floor_row(host: Node, editor_board: VBoxContainer) -> void:
 		var floor_deck_button := DeckCaseDragButtonScript.new() as Button
 		floor_deck_button.custom_minimum_size = Vector2(190, 100)
 		floor_deck_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		var floor_deck_style := StyleBoxFlat.new()
-		floor_deck_style.bg_color = Color("#0c0d0c", 0.85)
-		floor_deck_style.border_color = Color("#db8a3d")
-		floor_deck_style.set_border_width_all(2)
-		floor_deck_style.set_corner_radius_all(5)
+		var floor_deck_style := DeckCaseDragButtonScript.case_style()
 		for style_name in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
 			floor_deck_button.add_theme_stylebox_override(style_name, floor_deck_style)
 		var floor_heading := DeckCaseHeadingScript.new()
 		floor_heading.configure(str(floor_deck.get("name", "금고 덱")), floor_deck.get("editions", []),
-			floor_deck.get("cards", []).size(), int(floor_deck.get("capacity", 25)), false, false, false, true, true)
+			floor_deck.get("cards", []).size(), int(floor_deck.get("capacity", 25)), true)
 		floor_deck_button.add_child(floor_heading)
 		floor_deck_button.set("deck_drag_payload", {
 			"kind": "deck-case", "source_area": "floor", "deck_id": floor_deck_id,
@@ -485,24 +463,42 @@ static func _build_floor_row(host: Node, editor_board: VBoxContainer) -> void:
 	editor_board.add_child(floor_row["panel"])
 
 
-static func _new_row(row_height: float, header_color: Color,
-		row_color: Color = Color("#171b18"), border_color: Color = Color("#676a5a"),
-		corner_radius: int = 4, header_border_color: Color = Color("#676a5a"),
-		scroll_key: String = "") -> Dictionary:
+static func _new_row(scroll_key: String, selected := false) -> Dictionary:
+	var is_deck := scroll_key.begins_with("deck:")
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size.y = row_height
+	panel.custom_minimum_size.y = ROW_HEIGHT
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var row_style := StyleBoxFlat.new()
-	row_style.bg_color = row_color
-	row_style.border_color = border_color
-	row_style.set_border_width_all(2)
-	row_style.set_corner_radius_all(corner_radius)
-	# Keep child panels inside the 2px outer border so their fills cannot cover it.
-	row_style.content_margin_left = 2
-	row_style.content_margin_top = 2
-	row_style.content_margin_right = 2
-	row_style.content_margin_bottom = 2
-	panel.add_theme_stylebox_override("panel", row_style)
+	var shadow := StyleBoxFlat.new()
+	shadow.bg_color = Color("#00000087")
+	shadow.set_corner_radius_all(DeckCaseDropAreaScript.ROW_RADIUS)
+	shadow.expand_margin_bottom = 4
+	shadow.expand_margin_top = -4
+	shadow.content_margin_right = 1
+	panel.add_theme_stylebox_override("panel", shadow)
+	var background := ColorRect.new()
+	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var surface := ShaderMaterial.new()
+	surface.shader = RowShader
+	surface.set_shader_parameter("radius", float(DeckCaseDropAreaScript.ROW_RADIUS))
+	var heading := Color("#48351e") if selected else Color("#30291f")
+	var body := Color("#28231c") if selected else Color("#23201b")
+	var edge := Color("#d4ad67") if selected else Color("#574b39")
+	if scroll_key == "inventory":
+		heading = Color("#3a3a3a")
+		body = Color("#2b2b2b")
+		edge = Color("#656565")
+	elif scroll_key == "floor":
+		heading = Color("#253346")
+		body = Color("#19232e")
+		edge = Color("#586879")
+	surface.set_shader_parameter("heading", heading)
+	surface.set_shader_parameter("body", body)
+	surface.set_shader_parameter("edge", edge)
+	surface.set_shader_parameter("selected", selected)
+	surface.set_shader_parameter("heading_width", float(HEADING_WIDTH))
+	background.material = surface
+	background.resized.connect(func(): surface.set_shader_parameter("panel_size", background.size))
+	panel.add_child(background)
 	var row := HBoxContainer.new()
 	row.name = "RowContent"
 	row.add_theme_constant_override("separation", 0)
@@ -520,38 +516,28 @@ static func _new_row(row_height: float, header_color: Color,
 	removal_overlay.visible = false
 	panel.add_child(removal_overlay)
 	var heading_panel := PanelContainer.new()
-	heading_panel.custom_minimum_size = Vector2(190, row_height)
+	heading_panel.custom_minimum_size = Vector2(HEADING_WIDTH, ROW_HEIGHT)
 	heading_panel.mouse_filter = Control.MOUSE_FILTER_PASS
-	var heading_style := StyleBoxFlat.new()
-	heading_style.bg_color = header_color
-	heading_style.border_color = header_border_color
-	heading_style.corner_radius_top_left = maxi(0, corner_radius - 2)
-	heading_style.corner_radius_bottom_left = maxi(0, corner_radius - 2)
-	heading_style.set_border_width_all(0)
-	heading_style.border_width_right = 0 if header_border_color == Color("#db8a3d") else 1
-	heading_style.content_margin_left = 12
-	heading_style.content_margin_top = 9
-	heading_style.content_margin_right = 12
-	heading_style.content_margin_bottom = 9
+	var heading_style := StyleBoxEmpty.new()
+	heading_style.content_margin_left = 0 if is_deck else 20
 	heading_panel.add_theme_stylebox_override("panel", heading_style)
 	var header := VBoxContainer.new()
 	header.mouse_filter = Control.MOUSE_FILTER_PASS
-	header.add_theme_constant_override("separation", 3)
+	header.add_theme_constant_override("separation", 7)
 	header.alignment = BoxContainer.ALIGNMENT_CENTER
 	heading_panel.add_child(header)
 	row.add_child(heading_panel)
 	var scroll := ScrollContainer.new()
-	if not scroll_key.is_empty():
-		scroll.set_meta("deck_editor_scroll_key", scroll_key)
-	scroll.custom_minimum_size.y = row_height
+	scroll.set_meta("deck_editor_scroll_key", scroll_key)
+	scroll.custom_minimum_size.y = ROW_HEIGHT
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	# Match the browser's hidden scrollbar while retaining horizontal scrolling.
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	var cards := HBoxContainer.new()
-	cards.custom_minimum_size.y = row_height
+	cards.custom_minimum_size.y = ROW_HEIGHT
 	cards.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cards.add_theme_constant_override("separation", 8)
+	cards.add_theme_constant_override("separation", CARD_GAP)
 	scroll.add_child(cards)
 	row.add_child(scroll)
 	return {"panel": panel, "heading_panel": heading_panel, "header": header, "scroll": scroll, "cards": cards}
@@ -578,9 +564,9 @@ static func _drop_on_row_scroll(at_position: Vector2, data: Variant, zone: Strin
 		card_drop_area.call("_drop_data", at_position, data)
 
 
-static func empty_slot(kind: String) -> Control:
+static func empty_slot(kind: String, count := 1) -> Control:
 	var slot := DeckEditorEmptySlotScript.new() as Control
-	slot.call("configure", kind)
+	slot.call("configure", kind, count)
 	slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	return slot
 
@@ -664,9 +650,10 @@ static func add_card_to_row(row: HBoxContainer, card_view: Control, count: int =
 	row.add_child(stack_margin)
 
 
-static func _editor_label(host: Node, text: String, font_size: int, color: Color) -> Label:
-	var label: Label = host._label(text, font_size, color)
-	label.add_theme_font_override("font", DeckEditorHeadingFont)
+static func _editor_label(host: Node, text: String, count := false) -> Label:
+	var label: Label = host._label(text, DeckCaseHeadingScript.COUNT_SIZE if count else 16,
+		DeckCaseHeadingScript.COUNT_COLOR if count else Color("#f1ece0"))
+	label.add_theme_font_override("font", CardTypefaces.CARD_BOLD)
 	return label
 
 
@@ -675,9 +662,7 @@ static func card_widget(host: Node, card: Dictionary, count: int = 1) -> BattleC
 		card,
 		count,
 		Callable(host, "_show_card_hover_preview"),
-		Callable(host, "_hide_card_hover_preview"),
-		Callable(host, "_hide_card_hover_preview"),
-		host.blue_tooltip_theme
+		Callable(host, "_hide_card_hover_preview")
 	) as BattleCardDragSourceScript
 	card_view.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	return card_view

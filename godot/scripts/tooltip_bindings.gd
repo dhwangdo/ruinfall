@@ -37,10 +37,6 @@ static func collect_effects(control: Control) -> Array[Dictionary]:
 	return effects
 
 
-static func bind_sticker(control: Control, sticker_id: String) -> void:
-	_bind(control, "sticker", sticker_id)
-
-
 static func bind_edition(control: Control, edition_id: String) -> void:
 	_bind(control, "edition", edition_id)
 

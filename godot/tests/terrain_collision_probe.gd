@@ -71,14 +71,19 @@ func _check_leap() -> void:
 	game._try_move(TILE)
 	game.auto_travel_step_in_progress = false
 	assert(state.map.room_types[TILE] == "leapOfFaith" and game._portal_hold_started_ms < 0)
+	var map_origin := game.active_map_view.position
 	key.echo = false
 	game._unhandled_key_input(key)
 	var start := game._portal_hold_started_ms
 	assert(start >= 0 and game.active_map_view._portal_target == TILE)
+	assert(not game.active_map_view._charging_portal)
 	await create_timer(0.16).timeout
 	if not game.active_map_view._portal_reduced_motion:
 		assert(game.active_map_view._arrival_offset.y < 0.0)
+		game._tick_portal_hold(start + 650)
+		assert(game.active_map_view.position == map_origin + Vector2.RIGHT)
 	game._tick_portal_hold(start + 999)
+	assert(game.active_map_view.position == map_origin)
 	key.pressed = false
 	game._input(key)
 	game._tick_portal_hold(start + 1000)

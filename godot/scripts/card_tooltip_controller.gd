@@ -2,18 +2,15 @@ extends RefCounted
 class_name PortCardTooltipController
 
 const CardKeywords = preload("res://scripts/card_keywords.gd")
-const CardStickers = preload("res://scripts/stickers.gd")
 const DeckEditions = preload("res://scripts/deck_editions.gd")
 const TooltipScript = preload("res://scripts/card_info_tooltip.gd")
 
 const KEYWORD_DELAY_SECONDS := 0.245
 const KEYWORD_WIDTH := 310.0
 const PREVIEW_WIDTH := 160.0
-const STICKER_WIDTH := 260.0
 const EDITION_WIDTH := 310.0
 const VIEWPORT_MARGIN := 12.0
 const KEYWORD_GAP := 16.0
-const STICKER_GAP := 8.0
 const EDITION_GAP := 10.0
 
 var current_kind := ""
@@ -33,7 +30,7 @@ func request(game: Node, kind: String, payload: Variant, anchor: Control,
 		placement_anchor: Control = null, preview_factory: Callable = Callable(), immediate := false) -> void:
 	if not is_instance_valid(game) or not is_instance_valid(anchor):
 		return
-	if not ["keyword", "sticker", "edition", "status", "debuff", "enemy", "rule", "effects"].has(kind):
+	if not ["keyword", "edition", "status", "debuff", "enemy", "rule", "effects"].has(kind):
 		return
 	var next_placement_anchor := placement_anchor if is_instance_valid(placement_anchor) else anchor
 	var next_key := _make_payload_key(kind, payload)
@@ -119,16 +116,6 @@ func _sections_for(kind: String, payload: Variant) -> Array[Dictionary]:
 				card_sections[0]["icon_id"] = str(payload["tooltip_icon_id"])
 			return card_sections
 		return []
-	if kind == "sticker":
-		var sticker_id := str(payload)
-		var sticker: Dictionary = CardStickers.STICKERS.get(sticker_id, {})
-		if sticker.is_empty():
-			return []
-		return [{
-			"title": str(sticker.get("name", "")),
-			"description": str(sticker.get("description", "")),
-			"kind": "sticker",
-		}]
 	if kind == "edition":
 		var edition_id := str(payload)
 		var edition_description := DeckEditions.description(edition_id)
@@ -154,8 +141,6 @@ func _sections_for(kind: String, payload: Variant) -> Array[Dictionary]:
 
 
 func _width_for(kind: String, payload: Variant, sections: Array[Dictionary], anchor: Control) -> float:
-	if kind == "sticker":
-		return minf(STICKER_WIDTH, _viewport_size().x - VIEWPORT_MARGIN * 2.0)
 	if kind in ["edition", "status", "debuff", "enemy", "rule"]:
 		var rect := _anchor_bounds(anchor)
 		var left_space := maxf(0.0, rect.position.x - EDITION_GAP - VIEWPORT_MARGIN)
@@ -253,10 +238,7 @@ func _position_for(kind: String, anchor: Control, measured: Vector2, width: floa
 			clampf(rect.get_center().y - measured.y * 0.5, VIEWPORT_MARGIN, maxf(VIEWPORT_MARGIN, viewport.y - measured.y - VIEWPORT_MARGIN)))
 	var x := rect.position.x
 	var y := rect.position.y
-	if kind == "sticker":
-		x = clampf(rect.position.x, VIEWPORT_MARGIN, viewport.x - actual_width - VIEWPORT_MARGIN)
-		y = rect.position.y - STICKER_GAP - measured.y if rect.position.y >= 120.0 else rect.end.y + STICKER_GAP
-	elif kind in ["edition", "status", "enemy"]:
+	if kind in ["edition", "status", "enemy"]:
 		var left_space := maxf(0.0, rect.position.x - EDITION_GAP - VIEWPORT_MARGIN)
 		var right_space := maxf(0.0, viewport.x - rect.end.x - EDITION_GAP - VIEWPORT_MARGIN)
 		var place_left := right_space < EDITION_WIDTH and left_space > right_space

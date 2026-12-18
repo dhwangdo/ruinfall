@@ -6,7 +6,6 @@ const Model = preload("res://scripts/deck_generation_model.gd")
 const Map = preload("res://scripts/map_rules.gd")
 const FloorDecks = preload("res://scripts/floor_deck_generation.gd")
 const Save = preload("res://scripts/run_save.gd")
-const Stickers = preload("res://scripts/stickers.gd")
 const Keywords = preload("res://scripts/card_keywords.gd")
 const DescriptionText = preload("res://scripts/card_description_text.gd")
 const Formatter = preload("res://scripts/card_description_formatter.gd")
@@ -65,7 +64,7 @@ func _check_battle() -> void:
 	Save._update_saved_cards({"deck": [old_solar]})
 	assert(old_solar.value == 4 and not Battle.CardUse.requires_target(old_solar) and not Battle.CardUse.is_attack(old_solar))
 	assert(Formatter.format(old_solar) == Formatter.format(solar))
-	assert(old_solar.permanent_origin_id == 190 and old_solar.stickers == ["hook"] and not Stickers.has_sticker(old_solar, "hook"))
+	assert(old_solar.permanent_origin_id == 190 and not old_solar.has("stickers"))
 	var single := _battle()
 	single.hand = [solar]
 	single.strength = 7
@@ -124,8 +123,6 @@ func _check_battle() -> void:
 	before.hand = [hourglass]
 	after = Battle.end_turn(Battle.play_card(before, hourglass.id))
 	assert(after.turn == before.turn + 1 and after.pending_extra_turns == 0)
-	for effect in ["meteor", "large_prism", "legal_interpretation"]:
-		assert(not Stickers.has_sticker(_card(effect, 194), "comet"))
 	var old_star_chart := _card("meteor", 194)
 	old_star_chart.merge({"effect": "star_flood", "kind": "skill", "value": 5}, true)
 	old_star_chart["comet"] = true
@@ -133,11 +130,11 @@ func _check_battle() -> void:
 	var manually_stickered := _card("large_prism", 195)
 	manually_stickered["stickers"] = ["comet"]
 	Save._update_saved_cards({"deck": [old_star_chart, manually_stickered]})
-	assert(not old_star_chart.has("comet") and old_star_chart.stickers == ["moonstone"])
+	assert(not old_star_chart.has("comet") and not old_star_chart.has("stickers"))
 	assert(old_star_chart.effect == "meteor" and old_star_chart.value == 9 and old_star_chart.kind == "strike")
 	assert(old_star_chart.meteor_star_gain == 2)
 	assert(old_star_chart.permanent_origin_id == 194 and old_star_chart.description.ends_with("{permanent}영구 소멸."))
-	assert(manually_stickered.stickers == ["comet"] and not Stickers.has_sticker(manually_stickered, "comet"))
+	assert(not manually_stickered.has("stickers"))
 
 
 func _check_new_permanent_effects() -> void:

@@ -1,11 +1,11 @@
 extends RefCounted
 
 const BattleSpeed = preload("res://scripts/battle_animation_speed.gd")
+const MotionSettings = preload("res://scripts/motion_settings.gd")
 
 const CardToPlayer = preload("res://scripts/battle_card_to_player.gd")
 const EnemyStrike = preload("res://scripts/battle_enemy_strike.gd")
 const HitPopup = preload("res://scripts/battle_hit_popup.gd")
-const CardStickers = preload("res://scripts/stickers.gd")
 const DefenseShield = preload("res://scripts/battle_defense_shield.gd")
 const TooltipBindings = preload("res://scripts/tooltip_bindings.gd")
 const EnemyView = preload("res://scripts/battle_enemy_view.gd")
@@ -91,7 +91,7 @@ func _present_toxic_slime(game, ticket: int, before: Dictionary, slime: Dictiona
 		layer.z_index = 110
 		presenter.active_flights = layer
 		game.add_child(layer)
-		layer.configure(items, Callable(game, "_card_widget").bind(false, false, false),
+		layer.configure(items, Callable(game, "_card_widget").bind(false, false),
 			game.active_battle_player_hp.get_global_rect(), 460.0, reduced)
 		_connect_layer(game, ticket, layer, completion)
 		layer.play()
@@ -155,8 +155,6 @@ func _present_enemy_step(game, ticket: int, step: Dictionary) -> bool:
 		game.battle_state = step.get("effect_state", saved_state)
 		layer.play()
 		game.battle_state = saved_state
-	if attack:
-		game.game_audio.effect("enemy_attack")
 	if not await _wait(game, ticket, impact):
 		return false
 	_render_vitals(game, step)
@@ -213,7 +211,7 @@ func _wait(game, ticket: int, seconds: float) -> bool:
 
 
 func _retained(card: Dictionary) -> bool:
-	return bool(card.get("preserve", false)) or CardStickers.retains_card(card)
+	return bool(card.get("preserve", false)) or bool(card.get("retain", false))
 
 
 func _layout_retained_hand(game, before: Dictionary) -> void:
@@ -271,7 +269,7 @@ func _show_hit(game, damage: int) -> void:
 
 func player_hurt(game) -> void:
 	game.game_audio.effect("player_hit")
-	if game.battle_draw_presentation._reduced_motion():
+	if not MotionSettings.hit_flash or game.battle_draw_presentation._reduced_motion():
 		return
 	if not is_instance_valid(hit_flash):
 		var tint := Color("#ed3026")
@@ -315,10 +313,11 @@ func _show_player_popup(game, text: String, kind: String) -> void:
 
 func show_enemy_hit(game, hit: Dictionary, update_hp := false) -> void:
 	if hit.get("attack", false):
-		game.game_audio.effect("card_attack")
+		game.game_audio.play_attack(hit.get("attack_family", "slash"), int(hit["damage"]))
+	elif int(hit["damage"]) > 0:
+		game.game_audio.effect("enemy_hit")
 	if int(hit["damage"]) <= 0:
 		return
-	game.game_audio.effect("enemy_hit")
 	if int(hit["remaining_hp"]) == 0:
 		game.game_audio.effect("enemy_death")
 	var index := int(hit["enemy_index"])

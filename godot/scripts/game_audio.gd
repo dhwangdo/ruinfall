@@ -36,15 +36,22 @@ var _track := ""
 var _positions := {}
 var _last_battle_track := ""
 
-const CARD_SOUNDS := {
-	CardUse.Role.ATTACK: "card_attack", CardUse.Role.DEFENSE: "card_defense",
-	CardUse.Role.SKILL: "card_skill", CardUse.Role.RULE: "card_rule",
+const HARMFUL_SKILLS := ["sand_toss", "dice_catastrophe", "odin_spear", "solar_fragment", "play_script"]
+const CARD_SEMITONES := {"card_skill": -0.8, "card_harm": -2.3}
+const ATTACK_SOUNDS := {"slash": "card_attack", "impact": "card_impact", "magic": "card_magic"}
+const EFFECT_GAIN_DB := {
+	"card_defense": -8.0, "card_skill": -6.0, "card_harm": -6.5,
+	"player_hit": -5.0, "enemy_hit": -10.0,
 }
+const ATTACK_PITCHES := [1.0, 0.95, 1.03, 0.98]
+const STATUE_CHIP_PITCHES := [1.09, 1.05, 1.07, 0.99, 0.96, 1.01]
 
 var effects_volume := 80
 var _effects_player: AudioStreamPlayer
 var _effects: AudioStreamPlaybackPolyphonic
 var _sounds := {}
+var _attack_index := 0
+var _recent_hits: Array[int] = []
 var _footstep_index := 0
 var _portal_charge_id := -1
 
@@ -168,8 +175,38 @@ func _finish_crossfade() -> void:
 	_update_music_volume()
 
 
+static func uses_attack_sound(card: Dictionary) -> bool:
+	var kind: String = card.get("effect", "")
+	return CardUse.is_attack(card) or kind == "armor_burst" or kind in CardUse.EXECUTION_EFFECTS
+
+
 func play_card(card: Dictionary) -> void:
-	effect(CARD_SOUNDS[CardUse.role(card)])
+	# Hybrid cards play one cue, with attack and defense taking priority.
+	if uses_attack_sound(card):
+		play_attack(CardUse.attack_family(card), 0)
+	elif CardUse.grants_base_block(card):
+		effect("card_defense")
+	elif card.get("effect", "") in HARMFUL_SKILLS:
+		effect("card_harm")
+	else:
+		effect("card_skill")
+
+
+static func attack_gain_db(damage: int) -> float:
+	# Actual HP lost per hit. 0 -> -11 dB, 6 -> -6 dB, 42 and up -> -4 dB.
+	return minf(-4.0, -3.5 - 22.5 / (maxi(0, damage) + 3.0))
+
+
+func play_attack(family: String, damage: int) -> void:
+	var now := Time.get_ticks_msec()
+	while not _recent_hits.is_empty() and now - _recent_hits[0] >= 110:
+		_recent_hits.pop_front()
+	_recent_hits.append(now)
+	# Attenuate overlapping transients from accelerated and very long combos.
+	var gain_db := attack_gain_db(damage) - linear_to_db(sqrt(float(_recent_hits.size())))
+	var pitch: float = ATTACK_PITCHES[_attack_index]
+	_attack_index = (_attack_index + 1) % ATTACK_PITCHES.size()
+	_play_effect(ATTACK_SOUNDS.get(family, "card_attack"), gain_db, pitch)
 
 
 func play_footstep() -> void:
@@ -177,16 +214,26 @@ func play_footstep() -> void:
 	_footstep_index = (_footstep_index + 1) % 4
 
 
+func play_statue_chip(hits: int) -> void:
+	var progress := inverse_lerp(1.0, MapRules.HEART_STATUE_HITS - 1.0, hits)
+	var pitch: float = STATUE_CHIP_PITCHES[(hits - 1) % STATUE_CHIP_PITCHES.size()]
+	_play_effect("statue_chip", lerpf(-20.0, -15.0, progress), pitch)
+
+
 func effect(sound: String) -> void:
 	_play_effect(sound)
 
 
-func _play_effect(sound: String) -> int:
+func _play_effect(sound: String, default_gain_db := -7.0, pitch := 1.0) -> int:
 	if _effects == null:
 		return -1
-	if not _sounds.has(sound):
-		_sounds[sound] = load("res://assets/audio/%s.ogg" % sound)
-	return _effects.play_stream(_sounds[sound], 0.0, -7.0)
+	var sample_key := "card_skill" if sound == "card_harm" else sound
+	if not _sounds.has(sample_key):
+		_sounds[sample_key] = load("res://assets/audio/%s.ogg" % sample_key)
+	var gain_db: float = EFFECT_GAIN_DB.get(sound, default_gain_db)
+	if sound in CARD_SEMITONES:
+		pitch = pow(2.0, CARD_SEMITONES[sound] / 12.0)
+	return _effects.play_stream(_sounds[sample_key], 0.0, gain_db, pitch)
 
 
 func start_portal_charge() -> void:

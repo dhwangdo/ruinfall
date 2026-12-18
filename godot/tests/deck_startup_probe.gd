@@ -5,8 +5,9 @@ const RunSave := preload("res://scripts/run_save.gd")
 const Battle := preload("res://scripts/battle_rules.gd")
 const Catalog := preload("res://scripts/card_catalog.gd")
 const Formatter := preload("res://scripts/card_description_formatter.gd")
+const Storage := preload("res://scripts/deck_storage_service.gd")
 const DeckView := preload("res://scripts/deck_card_view.gd")
-const Services := preload("res://scripts/sticker_services.gd")
+const Services := preload("res://scripts/card_transmuter.gd")
 
 class Game extends "res://scripts/main.gd":
 	func _ready() -> void:
@@ -45,13 +46,15 @@ func run() -> void:
 	for card in deck.cards:
 		if card.effect == "solar_fragment":
 			assert(card.rarity == "permanent" and card.id == card.permanent_origin_id)
-			assert(game._card_header_style(card).bg_color == Color("#892b48"))
-			assert(game._card_header_style(card).bg_color != game._card_header_style(Catalog.LEGENDARY_CARDS[0]).bg_color)
+			assert(game._card_header_style(card).bg_color == Color.TRANSPARENT)
+			assert(game.CompactCardView.band_color_for(card) == Color("#892b48"))
+			assert(game._card_style(card).border_color == Color("#555555"))
 			solar_count += 1
 			continue
 		assert(card.rarity == "basic")
 		assert(card.id >= 1 and card.id <= 10)
-		assert(game._card_header_style(card).bg_color == Color("#34485b"))
+		assert(game._card_header_style(card).bg_color == Color.TRANSPARENT)
+		assert(game._card_style(card).bg_color == Color("#f5f1e6"))
 		if card.basic_role == "attack":
 			attacks[card.name] = true
 		else:
@@ -102,16 +105,28 @@ func _check_starter_actions(cards: Array) -> void:
 
 func _check_display_order(cards: Array) -> void:
 	var sample: Array = []
-	for name in ["법학 연구", "퀵스텝", "회피", "수비", "기초 연격", "베기", "태양의 파편"]:
+	for name in ["규제 완화", "두 장 뽑기", "회피", "수비", "기초 연격", "베기", "태양의 파편"]:
 		sample.append((cards + Catalog.SPECIAL_CARDS).filter(func(c): return c.name == name)[0].duplicate(true))
 	var names := func(c): return c.name
 	var sorted := DeckView.sorted_cards(sample)
-	assert(sorted.map(names) == ["태양의 파편", "퀵스텝", "법학 연구", "기초 연격", "베기", "수비", "회피"])
+	assert(sorted.map(names) == ["태양의 파편", "두 장 뽑기", "규제 완화", "기초 연격", "베기", "수비", "회피"])
 	sample[5].battle_cost_discount = 1
 	assert(Battle.sort_hand({}, sample).map(names).slice(3, 5) == ["베기", "기초 연격"])
 	var mixed := [Catalog.RARE_CARDS[0], Catalog.LEGENDARY_CARDS[0], Catalog.RARE_CARDS[1], Catalog.LEGENDARY_CARDS[1]]
 	assert(DeckView.sorted_cards(mixed).map(func(c): return c.rarity) == ["legendary", "legendary", "rare", "rare"])
-	assert(sample[0].name == "법학 연구" and sample.back().name == "태양의 파편")
+	assert(sample[0].name == "규제 완화" and sample.back().name == "태양의 파편")
+
+	# Both special and permanent event cards precede regular permanent cards.
+	for event in [Catalog.create_god_heart(501), Catalog.create_gate_key(502)]:
+		var selection := [sample[1], sample.back(), event]
+		var expected := [event.name, "태양의 파편", "두 장 뽑기"]
+		assert(DeckView.sorted_cards(selection).map(names) == expected)
+		assert(Battle.sort_hand({}, selection).map(names) == expected)
+		var groups := Storage.group_cards(selection)
+		assert(groups.map(func(group): return group.card.name) == expected)
+		var preview := DeckView.create({"cards": selection, "capacity": 3}, false)
+		assert(preview.items.map(func(item): return item.group.card.name) == expected)
+		assert(selection[0].name == "두 장 뽑기")
 
 
 func _check_region_entry_and_save(game: Game) -> void:
@@ -149,12 +164,15 @@ func _check_region_entry_and_save(game: Game) -> void:
 	var input := station + Vector2i.DOWN
 	saved.map.room_types[station] = "tinkerer"
 	saved.map.service_slot_tiles[input] = {"kind": "tinkerer", "terrain_pos": station}
-	var stored := {"id": 99995, "name": "DIY", "effect": "diy", "rarity": "rare", "stickers": ["kite"]}
+	saved.inventory_cards.append({"id": 99994, "name": "DIY", "effect": "diy", "rarity": "rare"})
+	saved.sticker_service_uses = {"3,4": 2}
+	var stored := {"id": 99995, "name": "분쇄", "effect": "demolish", "rarity": "rare", "stickers": ["kite"]}
 	saved.floor_cards.append({"x": input.x, "y": input.y, "card": stored})
 	RunSave.normalize_loaded_run(saved, fallback_name)
 	assert(not saved.map.room_types.has(station) and not saved.map.service_slot_tiles.has(input))
-	assert(saved.floor_cards.back().card == stored and stored.stickers == ["kite"])
-	assert(stored.description.is_empty() and Catalog.CardStickers.card_sticker_ids(stored).is_empty())
+	assert(saved.floor_cards.back().card.id == 99995 and not stored.has("stickers"))
+	assert(saved.inventory_cards.all(func(c): return c.get("effect") != "diy"))
+	assert(saved.terrain_service_uses["3,4"] == 2 and not saved.has("sticker_service_uses"))
 	assert(saved.gods_lament_charges == 0, "Old saved charges are cleared")
 	assert(saved.max_hp == 70 and saved.player_hp == 70, "Old saves are capped at 70 HP")
 	var inventory: Array = saved.inventory_cards

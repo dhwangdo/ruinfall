@@ -5,7 +5,7 @@ const MapRules = preload("res://scripts/map_rules.gd")
 const MapGateRules = preload("res://scripts/map_gate_rules.gd")
 const PlayerTileArt = preload("res://scripts/player_tile_art.gd")
 const CardCatalog = preload("res://scripts/card_catalog.gd")
-const CardStickers = preload("res://scripts/stickers.gd")
+const RETIRED_SERVICES := ["tinkerer", "stickerAltar"]
 const RegionExit = preload("res://scripts/region_exit_rules.gd")
 const PLAYER_MAX_HP := 70
 const RETIRED_BOSS_ENCOUNTERS := [14, 15, 16, 91]
@@ -42,11 +42,20 @@ static func normalize_loaded_run(run_state: Dictionary, random_player_name: Call
 					for drop in run_state.get(prefix + key, []):
 						if Vector2i(drop.x, drop.y) in [Vector2i.ZERO, portal]:
 							drop.y = arrival.y
+			# Retain the existing floor and exits, even if the player saved mid-loop.
+			if map_data.erase("gold_thread_rooms"):
+				var rooms: Dictionary = map_data.get("room_types", {})
+				for tile in rooms.keys():
+					if rooms[tile] == "goldThread":
+						rooms.erase(tile)
 			MapGateRules.normalize_closed_gate_costs(map_data)
 			_remove_retired_bosses(run_state, map_data, map_key == "map")
-			if not CardStickers.ENABLED:
-				_clear_sticker_terrain(map_data)
+			_clear_retired_services(map_data)
+	if run_state.has("sticker_service_uses"):
+		run_state["terrain_service_uses"] = run_state.get("terrain_service_uses", run_state["sticker_service_uses"])
+		run_state.erase("sticker_service_uses")
 	var maximum := PLAYER_MAX_HP + maxi(0, int(run_state.get("well_bonus_hp", 0)))
+	maximum = maxi(1, maximum + int(run_state.get("blessing_hp", 0)))
 	run_state["max_hp"] = maximum
 	run_state["player_hp"] = clampi(int(run_state.get("player_hp", maximum)), 0, maximum)
 	if not run_state.has("player_name") or str(run_state.get("player_name", "")).strip_edges().is_empty():
@@ -57,7 +66,7 @@ static func normalize_loaded_run(run_state: Dictionary, random_player_name: Call
 		run_state["player_avatar"] = PlayerTileArt.normalize_avatar_id(str(run_state.get("player_avatar", "")))
 	var defaults := {
 		"map_turn": 0,
-		"sticker_service_uses": {},
+		"terrain_service_uses": {},
 		"region_battle_wins": 0,
 		"leap_of_faith_uses_by_region": {},
 		"gate_next_battle_debuffs": 0,
@@ -79,21 +88,7 @@ static func normalize_loaded_run(run_state: Dictionary, random_player_name: Call
 		run_state["active_deck_id"] = "starter"
 		run_state["owned_decks"] = [{"id": "starter", "name": "시작 덱", "capacity": 20,
 			"rare_slot_capacity": 0, "cards": run_state["deck"].duplicate(true), "editions": []}]
-	elif run_state["owned_decks"].is_empty():
-		# An intentionally empty collection is valid after dropping the last deck.
-		run_state["active_deck_id"] = ""
-		run_state["deck"] = []
-	else:
-		var saved_active_id := str(run_state.get("active_deck_id", ""))
-		var has_saved_active_deck := false
-		for deck in run_state["owned_decks"]:
-			if str(deck.get("id", "")) == saved_active_id:
-				has_saved_active_deck = true
-				break
-		if not has_saved_active_deck:
-			var fallback_deck: Dictionary = run_state["owned_decks"][0]
-			run_state["active_deck_id"] = str(fallback_deck.get("id", ""))
-			run_state["deck"] = fallback_deck.get("cards", []).duplicate(true)
+	sync_active_deck(run_state)
 	for deck in run_state.get("owned_decks", []):
 		if str(deck.get("id", "")) in ["starter", "starter_b"]:
 			deck["rare_slot_capacity"] = 0
@@ -107,7 +102,7 @@ static func normalize_loaded_run(run_state: Dictionary, random_player_name: Call
 	_keep_legacy_access(run_state, "overworld_map", "overworld_")
 	_keep_legacy_access(run_state, "time_room_map", "time_room_")
 	MapRules.ensure_enemy_states(run_state["map"], run_state.get("defeated_enemies", []))
-	var vision_radius := maxi(1, MapRules.PLAYER_VISION_RADIUS - int(run_state.get("gate_vision_penalty", 0)))
+	var vision_radius := preload("res://scripts/blessing_run.gd").radius(run_state)
 	MapRules.reveal_visible(run_state["map"], run_state["position"], vision_radius)
 
 
@@ -144,15 +139,15 @@ static func _keep_legacy_access(state: Dictionary, map_key: String, prefix: Stri
 			cells.erase(tile)
 
 
-static func _clear_sticker_terrain(map_data: Dictionary) -> void:
+static func _clear_retired_services(map_data: Dictionary) -> void:
 	# Leave the floor and any items the player put on the service slots intact.
 	var rooms: Dictionary = map_data.get("room_types", {})
 	var slots: Dictionary = map_data.get("service_slot_tiles", {})
 	for tile in slots.keys():
-		if slots[tile].get("kind") in CardStickers.TERRAIN_KINDS:
+		if slots[tile].get("kind") in RETIRED_SERVICES:
 			slots.erase(tile)
 	for tile in rooms.keys():
-		if rooms[tile] in CardStickers.TERRAIN_KINDS:
+		if rooms[tile] in RETIRED_SERVICES:
 			rooms.erase(tile)
 
 
@@ -291,7 +286,7 @@ static func _remove_retired_cards(saved: Dictionary) -> void:
 	var keep_card := func(card: Variant) -> bool:
 		if not card is Dictionary:
 			return true
-		if card.get("effect") in ["iron_rampage", "sulfur_quill", "aries", "dice_serendipity"]:
+		if card.get("effect") in ["iron_rampage", "sulfur_quill", "aries", "dice_serendipity", "diy"]:
 			return false
 		return not (str(card.get("rarity", "")) == "basic" and RETIRED_BASIC_NAMES.has(str(card.get("name", ""))))
 	for key in ["deck", "inventory_cards"]:
@@ -300,14 +295,33 @@ static func _remove_retired_cards(saved: Dictionary) -> void:
 		deck["cards"] = deck.get("cards", []).filter(keep_card)
 		if deck.has("editions"):
 			deck.editions = deck.editions.filter(func(id):
-				return id not in ["metallurgy", "sunkenLegend", "giant"] and not str(id).begins_with("legend"))
+				return id not in ["metallurgy", "sunkenLegend", "giant", "prism"] and not str(id).begins_with("legend"))
 	for key in ["floor_cards", "overworld_floor_cards", "time_room_floor_cards"]:
 		if saved.has(key):
 			saved[key] = saved[key].filter(func(drop): return not drop is Dictionary or keep_card.call(drop.get("card")))
 
 
+# Several cards share an effect (e.g. defend). Identify each blueprint by its current title.
+const PREVIOUS_CARD_NAMES := {
+	"해방감": "이계의 힘", "도박꾼의 유품": "유품", "지연 광선": "광행시간",
+	"외상": "경제학 연구", "받아넘기기": "반전", "균열 내기": "파쇄",
+	"액막이": "가호", "항마 방패": "수호", "규제 완화": "법학 연구",
+	"법전 뒤지기": "법리 해석", "마무리 일격": "일점 돌파", "별빛 베기": "돌파구",
+	"갈아입기": "갈무리", "쳐내기": "정리 타격", "뽑아내기": "싹쓸이",
+	"사기 주사위": "운명 조작", "주사위 강타": "대담한 일격",
+	"등대지기": "광학 연구", "행운의 칼날": "서프라이즈", "재굴림": "갬블링",
+	"진화의 나선": "진화론", "유리 방패": "허물 벗기", "방패진": "진형 유지",
+	"공방일체": "진압", "재의 갑옷": "장송곡",
+	"배수진": "빈틈 메우기", "투척 도끼": "던지기",
+	"십이각 방패": "황동 주사위", "굴려 막기": "주사위 방패", "혼신의 방어": "결사 방어",
+	"운수대통": "천운", "분해 광선": "붕괴 광선", "분광 렌즈": "굴절 광선",
+	"광란": "광란의 일격", "쌍성계": "별빛", "점성술": "별똥별",
+}
+
+
 static func _update_saved_cards(saved: Dictionary) -> void:
 	var descriptions := {}
+	var renamed_cards := {}
 	var rebalanced_basics := {}
 	var rebalanced_special_defenses := {}
 	for blueprint in CardCatalog.BASIC_CARDS:
@@ -318,8 +332,11 @@ static func _update_saved_cards(saved: Dictionary) -> void:
 		for blueprint in pool:
 			var key := _saved_description_key(blueprint)
 			descriptions[key] = blueprint["description"]
+			if PREVIOUS_CARD_NAMES.has(blueprint.name):
+				var previous_name: String = PREVIOUS_CARD_NAMES[blueprint.name]
+				renamed_cards["%s|%s" % [blueprint.effect, previous_name]] = blueprint.name
 			if blueprint["name"] in ["무리한 방어", "과감한 회피", "철의 노래", "재주넘기", "얼음 방패",
-					"약점 보완", "황동 주사위", "안전책", "위압"]:
+					"약점 보완", "십이각 방패", "안전책", "위압"]:
 				rebalanced_special_defenses[key] = blueprint
 	for blueprint in CardCatalog.PERMANENT_CARDS + [CardCatalog.GATE_KEY]:
 		descriptions["permanent|%s" % blueprint["effect"]] = blueprint["description"] + "\n{permanent}영구 소멸."
@@ -329,16 +346,8 @@ static func _update_saved_cards(saved: Dictionary) -> void:
 		for card in cards:
 			if not card is Dictionary:
 				continue
-			# Old permanent blueprints kept this flag on their cards.
-			if str(card.get("rarity", "")) == "permanent" and bool(card.get("comet", false)):
-				card.erase("comet")
-				var stickers := CardStickers.saved_sticker_ids(card)
-				stickers.erase("comet")
-				card.erase("sticker")
-				if stickers.is_empty():
-					card.erase("stickers")
-				else:
-					card["stickers"] = stickers
+			for key in ["sticker", "stickers", "comet", "clockwork_triggered", "bluebird_used_turn"]:
+				card.erase(key)
 			if card.get("name") == "과감한 회피" and card.get("effect") == "defend":
 				card["cost"] = 0
 			if card.get("name") == "무리한 방어" and card.get("effect") == "defend":
@@ -357,13 +366,28 @@ static func _update_saved_cards(saved: Dictionary) -> void:
 				if rebalanced_basics.has(name):
 					card.merge(rebalanced_basics[name], true)
 			match card.get("effect"):
+				"leo", "crux", "phoenix", "virgo":
+					# The old layouts would combine new text with a passive, an
+					# unplayable Phoenix, or Virgo's old draw. Keep per-copy edits.
+					var legacy_rule: bool = card.effect in ["leo", "crux"] and card.get("rule", false)
+					var legacy_phoenix: bool = card.effect == "phoenix" and not card.get("playable", true)
+					var legacy_draw: bool = card.effect == "virgo" and card.has("draw")
+					if legacy_rule or legacy_phoenix or legacy_draw:
+						for legend in CardCatalog.LEGENDARY_CARDS:
+							if legend.effect != card.effect:
+								continue
+							var cost: int = card.get("cost", legend.cost)
+							if card.effect == "leo" and cost == 1:
+								cost = legend.cost
+							for field in ["rule", "exhaust", "draw", "value"]:
+								card.erase(field)
+							card.merge(legend, true)
+							card.cost = cost
+							break
 				"absolute_zero":
 					# Older copies keep their original block and do not exhaust.
 					if not card.get("exhaust", false):
 						continue
-				"diy":
-					if not CardStickers.ENABLED:
-						card["description"] = ""
 				"solar_fragment":
 					card.merge(CardCatalog.SOLAR_FRAGMENT, true)
 				"star_flood", "meteor":
@@ -403,6 +427,9 @@ static func _update_saved_cards(saved: Dictionary) -> void:
 					card["rarity"] = "special"
 					card["cost"] = 1
 			var key := _saved_description_key(card)
+			if renamed_cards.has(key):
+				card["name"] = renamed_cards[key]
+				key = _saved_description_key(card)
 			if rebalanced_special_defenses.has(key):
 				var blueprint: Dictionary = rebalanced_special_defenses[key]
 				card["value"] = blueprint["value"]
@@ -444,9 +471,6 @@ static func consume_permanent_cards(run_state: Dictionary, consumed: Dictionary,
 	if removed.is_empty() or run_state.is_empty():
 		return
 	var keep := func(card):
-		# A Phoenix can revive the player before its egg is committed at victory.
-		if card.get("effect") in ["phoenix", "egg"]:
-			return not removed.has(int(card.get("id", -1)))
 		return not removed.has(int(card.get("permanent_origin_id", -1)))
 	run_state["deck"] = run_state.get("deck", []).filter(keep)
 	run_state["inventory_cards"] = run_state.get("inventory_cards", []).filter(keep)
@@ -478,22 +502,20 @@ static func sync_active_deck(run_state: Dictionary) -> void:
 		run_state["deck"] = []
 		return
 	var active_id := str(run_state.get("active_deck_id", ""))
-	if active_id.is_empty():
-		var first_deck: Dictionary = decks[0]
-		run_state["active_deck_id"] = str(first_deck.get("id", ""))
-		run_state["deck"] = first_deck.get("cards", []).duplicate(true)
-		return
-	for index in range(decks.size()):
-		if str(decks[index].get("id", "")) != active_id:
-			continue
-		var updated: Dictionary = decks[index].duplicate(true)
-		updated["cards"] = run_state["deck"].duplicate(true)
-		decks[index] = updated
-		run_state["owned_decks"] = decks
-		return
-	var fallback_deck: Dictionary = decks[0]
-	run_state["active_deck_id"] = str(fallback_deck.get("id", ""))
-	run_state["deck"] = fallback_deck.get("cards", []).duplicate(true)
+	# Preserve edits on the previous deck before following the new slot order.
+	if not active_id.is_empty():
+		for index in range(decks.size()):
+			if str(decks[index].get("id", "")) != active_id:
+				continue
+			var updated: Dictionary = decks[index].duplicate(true)
+			updated["cards"] = run_state["deck"].duplicate(true)
+			decks[index] = updated
+			if index == 0:
+				return
+			break
+	var first_deck: Dictionary = decks[0]
+	run_state["active_deck_id"] = str(first_deck.get("id", ""))
+	run_state["deck"] = first_deck.get("cards", []).duplicate(true)
 
 
 static func write_run_save(save_path: String, snapshot: Dictionary) -> bool:

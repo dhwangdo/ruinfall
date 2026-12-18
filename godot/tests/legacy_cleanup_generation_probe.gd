@@ -1,15 +1,17 @@
 extends SceneTree
 const Rules = preload("res://scripts/map_rules.gd")
 const Generation = preload("res://scripts/map_generation_rules.gd")
+const Save = preload("res://scripts/run_save.gd")
 const EXPECTED = [
-	"7983a04a03870487a6d7d1ed345c79cf7df4a914b7c537eff9bd71bcba397030",
-	"035acb3ffe572184dcda16cac7b596d2ccf1b1b6ce28f1099bea1f39e75b3c9c",
-	"3d5d66c159c7a4701ec466a7ce71b1829e9104e23df89d5ab531f5b8891020eb",
-	"580787785737331cfb2e63963aec9032a915f62653ef7a92c2afc97c7088608f",
-	"0fc31fd5772c8704e17a3cf1821e48f15e98e544a8b253f271cf92a87b2ba100",
-	"84003354d3fbdb612e9f19481306b65db25addb758617a149e58d92cd388ae7d",
+	"861d7d54f2f483ea3407db4ea7aaf90f62818460634301b62d67f3e1e0e2d740",
+	"43ef8c5e288381ca3945b156ffb7570c457d684b35b1855f69fac56424f87a50",
+	"a1be084db734132ddf8048ab84155fb0a459888ce3a325161ca9f79d7f2f9176",
+	"783c64c0454d03bc4b93f3c9ec005805b5f789950a0cc31b9073eced10650e1e",
+	"740bfb9b20f7b08c52006080c795291f9b6244c13b5033146fb9607a44e141c0",
+	"27c8843756de92ddde4bd4223d05638b0df201a4e61f9cc86cffe9c88024af2f",
 ]
 func _initialize() -> void:
+	_check_retired_room_save()
 	_check_portal_spacing()
 	await _check_diagonal_floor_corners()
 	var hashes := []
@@ -17,6 +19,7 @@ func _initialize() -> void:
 		for region in [1, 4, 7]:
 			var map := Rules.create_empty_map(seed_value)
 			Rules.generate_region(map, region, seed_value)
+			assert(not map.has("gold_thread_rooms") and not map.room_types.values().has("goldThread"))
 			_assert_no_diagonal_walls(map, region)
 			_check_exit_room(map, region)
 			_check_gateway(map, region)
@@ -37,6 +40,20 @@ func _initialize() -> void:
 	assert(hashes == EXPECTED, "Seeded terrain, enemy placement, gates and loot changed: %s" % JSON.stringify(hashes))
 	print("PASS: six seeded regions match the generation baseline, with isolated diamond gateways and no diagonal rock walls")
 	quit()
+
+
+func _check_retired_room_save() -> void:
+	var tile := Rules.REGION_ONE_START
+	var exit_tile := tile + Vector2i.DOWN
+	var map := Rules.create_empty_map(1)
+	map.walkable = {tile: true, exit_tile: true}
+	map.room_types[tile] = "goldThread"
+	map.gold_thread_rooms = {tile: {"path": [exit_tile, tile]}}
+	var state := {"map": map, "position": tile, "deck": [], "player_hp": 39}
+	Save.normalize_loaded_run(state, func(): return "탐험가")
+	assert(state.position == tile and state.player_hp == 39)
+	assert(not map.has("gold_thread_rooms") and not map.room_types.has(tile))
+	assert(Rules.is_walkable(map, tile) and Rules.is_walkable(map, exit_tile))
 
 
 func _check_portal_spacing() -> void:

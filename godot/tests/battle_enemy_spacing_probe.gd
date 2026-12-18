@@ -35,7 +35,7 @@ func _run() -> void:
 	# Viewport, enemies, files and encounter region.
 	for variant in [[Vector2i(1280, 850), 1, 4, 1], [Vector2i(1280, 850), 2, 4, 2], [Vector2i(1280, 850), 3, 8, 3],
 		[Vector2i(1280, 850), 4, 4, 4], [Vector2i(1920, 1080), 6, 8, 5], [Vector2i(800, 600), 2, 4, 6],
-		[Vector2i(2400, 1080), 2, 4, 7], [Vector2i(1280, 820), 2, 4, 0],
+		[Vector2i(2400, 1080), 2, 4, 7], [Vector2i(1280, 820), 2, 4, 0], [Vector2i(1280, 820), 2, 4, -1],
 		[Vector2i(800, 600), 4, 4, 4], [Vector2i(1280, 820), 3, 4, 4],
 		[Vector2i(1280, 820), 1, 7, 4], [Vector2i(800, 600), 1, 8, 4]]:
 		root.size = variant[0]
@@ -64,14 +64,10 @@ func _run() -> void:
 		game._show_battle()
 		for frame in 8:
 			await process_frame
-		var background := game.get_node("BattleBackground") as Control
+		var background := game.get_node("BattleBackground") as TextureRect
 		assert(background.size == game.size and background.mouse_filter == Control.MOUSE_FILTER_IGNORE)
-		if region == 0:
-			assert(background is ColorRect)
-		else:
-			var city := background as TextureRect
-			assert(city.texture.resource_path == "res://assets/battle/region_%d.png" % region)
-			assert(city.stretch_mode == TextureRect.STRETCH_KEEP_ASPECT_COVERED)
+		assert(background.texture.resource_path == "res://assets/battle/region_%d.png" % maxi(region, 1))
+		assert(background.stretch_mode == TextureRect.STRETCH_KEEP_ASPECT_COVERED)
 		var board: Control = game.active_battle_play_area
 		var files: Rect2 = board.files.get_global_rect()
 		var rail: Rect2 = board.enemies.get_global_rect()

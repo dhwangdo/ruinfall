@@ -24,9 +24,6 @@ class Game extends "res://scripts/main.gd":
 	func _show_map() -> void:
 		screen_name = "map"
 
-	func _show_battle_deck_check() -> void:
-		screen_name = "battleDeckCheck"
-
 	func _show_battle(_keep_draw_phase: bool = false) -> void:
 		screen_name = "battle"
 
@@ -139,8 +136,6 @@ func _check_milestones() -> void:
 	var route := Travel.find_enemy_avoiding_route(map, EXIT_TILE + Vector2i.UP, EXIT_TILE + Vector2i.DOWN, [])
 	assert(not route.is_empty() and not route.has(EXIT_TILE))
 	assert(not Travel.is_safe_known_tile(map, EXIT_TILE, FRONT, [], {}))
-	game._prompt_for_battle_deck(enemies[3])
-	assert(Exit.can_enter(map, EXIT_TILE), "Deck selection does not start a battle")
 	_start(game, enemies[3])
 	assert(Exit.lit_grooves(map, 1) == 0)
 	var closed := _restore(game.checkpoint)
@@ -198,6 +193,8 @@ func _check_milestones() -> void:
 	assert(start >= 0)
 	game._tick_portal_hold(start + 500)
 	assert(exit_view._portal_progress == 0.5)
+	await process_frame
+	assert(exit_view._charging_portal and Appearance._portal_glow != null)
 	game._tick_portal_hold(start + 999)
 	assert(game.run_state.position == FRONT)
 	game._tick_portal_hold(start + 1000)
@@ -216,14 +213,14 @@ func _check_portal_cancellation(game: Game, view: MapView, point: Vector2) -> vo
 		game._unhandled_key_input(key)
 		var start := game._portal_hold_started_ms
 		assert(start >= 0 and view._portal_progress == 0.0)
-		assert(not view._charging_leap)
+		assert(view._portal_target == EXIT_TILE)
 		view._portal_reduced_motion = false
-		game._tick_portal_hold(start + 149)
+		game._tick_portal_hold(start + 600)
 		assert(view.position == origin)
-		game._tick_portal_hold(start + 150)
+		game._tick_portal_hold(start + 650)
 		assert(view.position == origin + Vector2.RIGHT)
 		game._tick_portal_hold(start + 750)
-		assert(view.position == origin + view._portal_shake and view._portal_shake.length() <= 1.5)
+		assert(view.position == origin + Vector2.LEFT and view._portal_progress == 0.75)
 		key.pressed = false
 		game._input(key)
 		assert(view.position == origin)
@@ -241,7 +238,7 @@ func _check_portal_cancellation(game: Game, view: MapView, point: Vector2) -> vo
 	assert(view._portal_progress == 0.0)
 	view._portal_reduced_motion = true
 	game._tick_portal_hold(game._portal_hold_started_ms + 940)
-	assert(view.position == origin and view._portal_shake == Vector2.ZERO)
+	assert(view.position == origin and is_equal_approx(view._portal_progress, 0.94))
 	var drag := InputEventScreenDrag.new()
 	drag.position = point + Vector2(12, 0)
 	view._gui_input(drag)
@@ -324,7 +321,6 @@ func _set_previous_room_layout(map: Dictionary) -> void:
 func _check_portal_art() -> void:
 	var opened := Appearance.region_exit_portal_texture(true)
 	var closed := Appearance.region_exit_portal_texture(false)
-	var lit := Appearance.lit_portal_texture().get_image()
 	assert(is_same(opened, Appearance.PORTAL_TEXTURE))
 	var source := opened.get_image()
 	var off := closed.get_image()
@@ -333,11 +329,7 @@ func _check_portal_art() -> void:
 		for x in range(source.get_width()):
 			var pixel := off.get_pixel(x, y)
 			var base := source.get_pixel(x, y)
-			var bright := lit.get_pixel(x, y)
-			assert(is_equal_approx(bright.a, base.a))
-			if base.a > 0.0 and base.b > base.g:
-				assert(bright.get_luminance() > base.get_luminance() + 0.3)
-			assert(is_equal_approx(pixel.a, source.get_pixel(x, y).a))
+			assert(is_equal_approx(pixel.a, base.a))
 			if pixel.a > 0.0:
 				assert(is_equal_approx(pixel.r, pixel.g) and is_equal_approx(pixel.r, pixel.b))
 

@@ -6,6 +6,11 @@ const RunSave = preload("res://scripts/run_save.gd")
 const Terrain = preload("res://scripts/special_terrain_controller.gd")
 class Host extends Node:
 	var run_state := {}
+class GateAudio extends "res://scripts/game_audio.gd":
+	var unlocks := 0
+	func effect(sound: String) -> void:
+		if sound == "gate_unlock":
+			unlocks += 1
 class View extends "res://scripts/map_view.gd":
 	func _ready() -> void:
 		_terrain_sprite_layer = Node2D.new()
@@ -28,8 +33,8 @@ func _initialize() -> void:
 	run.call_deferred()
 func _check_keyword_proof() -> void:
 	var option := {"category": "condition", "kind": "proof_deck_keyword", "keyword": "dice", "keyword_label": "주사위", "threshold": 2}
-	var first_card := {"id": 1, "name": "던지기", "effect": "dice_throw", "cost": 1}
-	var modified_copy := {"id": 2, "name": "던지기", "effect": "dice_throw", "cost": 0, "forged": true, "stickers": ["moonstone"]}
+	var first_card := {"id": 1, "name": "투척 도끼", "effect": "dice_throw", "cost": 1}
+	var modified_copy := {"id": 2, "name": "투척 도끼", "effect": "dice_throw", "cost": 0, "forged": true, "stickers": ["moonstone"]}
 	var second_card := {"id": 3, "name": "운 시험", "effect": "dice_luck_test"}
 	var first_deck := {"name": "첫 덱", "cards": [first_card, modified_copy]}
 	var state := {"owned_decks": [first_deck, {"name": "둘째 덱", "cards": [second_card]}]}
@@ -203,6 +208,8 @@ func run() -> void:
 	var restored: Dictionary = bytes_to_var(var_to_bytes(host.run_state))
 	assert(Gate.evaluate_option(restored, option, 1).ok and Gate.evaluate_option(restored, option, 2).ok)
 	var game := Game.new()
+	var audio := GateAudio.new()
+	game.game_audio = audio
 	game.size = Vector2(root.size)
 	root.add_child(game)
 	game.screen_name = "map"
@@ -297,6 +304,7 @@ func run() -> void:
 		game._process_map_travel(1.0)
 	assert(game.run_state.position == position + Vector2i.LEFT and not game.map_travel_active)
 	assert(gate.opened and game.run_state.player_hp == 55 and game.active_gate_hover_tooltip == null)
+	assert(audio.unlocks == 1)
 	game._resolve_gate_option(position, toll)
 	assert(game.run_state.player_hp == 55, "An already-open gate must not charge again")
 	view._update_deck_hover(pointer)
@@ -310,12 +318,25 @@ func run() -> void:
 	game.run_state.map.seen[key_gate_pos] = true
 	game.run_state.inventory_cards = []
 	var before_gate: Vector2i = game.run_state.position
+	var steps_before_gate := int(game.run_state.get("steps_taken", 0))
+	var impacts: Array[bool] = []
+	view.wall_bumped.connect(func(mirror: bool, statue_hits: int) -> void:
+		assert(statue_hits == 0)
+		impacts.append(mirror)
+	)
 	game._on_map_tile_pressed(key_gate_pos)
+	await create_timer(0.2).timeout
+	assert(impacts == [false], "Direct contact without a key should trigger a wall impact")
 	assert(game.active_gate_hover_tooltip == null)
 	assert(view._focused_gate == key_gate_pos and not view._gate_can_open)
 	assert(view.TileAppearance.GATE_TEXTURE == preload("res://assets/terrain/dcss/runed_door.png"))
 	assert(not key_gate.opened and game.run_state.position == before_gate)
 	_press_map_key(KEY_UP)
+	_press_map_key(KEY_UP, true)
+	await create_timer(0.2).timeout
+	assert(impacts == [false, false], "Pressing into a focused locked gate bumps once")
+	assert(audio.unlocks == 1, "Neither an opened gate nor a locked door plays the unlock sound")
+	assert(int(game.run_state.get("steps_taken", 0)) == steps_before_gate)
 	assert(not key_gate.opened and game.run_state.position == before_gate)
 	game._hide_gate_hover_tooltip()
 	game.run_state.inventory_cards.append(Catalog.create_gate_key(10))
@@ -327,7 +348,9 @@ func run() -> void:
 	assert(not key_gate.opened and game.run_state.position == before_gate)
 	_press_map_key(KEY_UP)
 	assert(key_gate.opened and game.run_state.position == before_gate and game.run_state.player_hp == 55)
-	assert(view._gate_openings.has(key_gate_pos) and game.run_state.inventory_cards.is_empty())
+	var animate := DisplayServer.accessibility_should_reduce_animation() != 1
+	assert(view._gate_openings.has(key_gate_pos) == animate and game.run_state.inventory_cards.is_empty())
+	assert(audio.unlocks == 2)
 	assert(view._focused_gate == Vector2i(-1, -1))
 	view._process(view.GATE_OPENING_DURATION)
 	assert(not view._gate_openings.has(key_gate_pos))
@@ -348,6 +371,11 @@ func run() -> void:
 	assert(not game.MapTravel.is_safe_known_tile(game.run_state.map, corridor_gate, corridor_start, [], auto_progress))
 	game._on_map_tile_pressed(corridor_end)
 	assert(not game.map_travel_active and not travel_gate.opened)
+	game._on_map_tile_pressed(corridor_gate)
+	game._on_map_tile_pressed(corridor_gate)
+	await create_timer(0.2).timeout
+	assert(impacts.size() == 2 and not game.map_travel_active, "A distant gate cannot cause an impact")
+	game._hide_gate_hover_tooltip()
 	game.run_state.inventory_cards.append(Catalog.create_gate_key(11))
 	game._on_map_tile_pressed(corridor_end)
 	assert(not game.map_travel_active and not travel_gate.opened)
@@ -361,11 +389,13 @@ func run() -> void:
 		"A real click on the focused door must start the approach")
 	game._finish_map_travel(false, false)
 	assert(not travel_gate.opened and game.run_state.inventory_cards.size() == 1)
+	assert(audio.unlocks == 2)
 	game._on_gate_option_selected(corridor_gate, travel_gate.options[0])
 	for _frame in range(8):
 		game._process_map_travel(1.0)
 	assert(not game.map_travel_active and travel_gate.opened and game.run_state.position == corridor_gate + Vector2i.LEFT)
-	assert(view._gate_openings.has(corridor_gate) and game.run_state.inventory_cards.is_empty())
+	assert(view._gate_openings.has(corridor_gate) == animate and game.run_state.inventory_cards.is_empty())
+	assert(audio.unlocks == 3)
 	assert(game.MapTravel.is_safe_known_tile(game.run_state.map, corridor_gate, game.run_state.position, [], auto_progress))
 	game._on_map_tile_pressed(corridor_end)
 	for _frame in range(8):

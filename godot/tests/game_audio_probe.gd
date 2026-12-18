@@ -16,9 +16,18 @@ func run() -> void:
 	capture.buffer_length = 1.0
 	AudioServer.add_bus_effect(0, capture)
 	await process_frame
-	for card in [{"kind": "strike"}, {"effect": "defend"}, {"effect": "draw"}, {"rule": true}]:
+	for card in [{"kind": "strike"}, {"effect": "defend"}, {"effect": "draw"}, {"rule": true}, {"effect": "sand_toss"}]:
 		audio.play_card(card)
-	assert(audio._sounds.size() == 4)
+	assert(audio._sounds.size() == 3 and audio._sounds.has("card_skill"))
+	assert(GameAudio.attack_gain_db(0) == -11.0)
+	assert(GameAudio.attack_gain_db(6) == -6.0)
+	assert(GameAudio.attack_gain_db(42) == -4.0)
+	assert(GameAudio.attack_gain_db(999999) == -4.0)
+	for damage in range(1, 48):
+		assert(GameAudio.attack_gain_db(damage) >= GameAudio.attack_gain_db(damage - 1))
+	for family in ["slash", "impact", "magic"]:
+		audio.play_attack(family, 42)
+		assert(audio._sounds.has(GameAudio.ATTACK_SOUNDS[family]))
 	assert(await _has_audio(capture), "No output from card playback")
 	await create_timer(0.65).timeout
 	capture.clear_buffer()
@@ -37,20 +46,25 @@ func run() -> void:
 	assert(await _has_audio(capture), "No output from footsteps")
 	await create_timer(0.7).timeout
 	capture.clear_buffer()
-	audio.effect("region_gong")
-	assert(absf(audio._sounds.region_gong.get_length() - 6.8) < 0.05)
-	assert(await _has_audio(capture), "No output from the region gong")
-	await create_timer(3.0).timeout
+	audio.effect("gate_unlock")
+	assert(absf(audio._sounds.gate_unlock.get_length() - 0.35) < 0.01)
+	assert(await _has_audio(capture), "No output from gate unlock")
+	await create_timer(0.4).timeout
+	# Hits 1 and 31 use the same pitch, so only the gain changes.
+	var first_chip := await _chip_peak(audio, capture, 1)
+	var late_chip := await _chip_peak(audio, capture, 31)
+	assert(absf(audio._sounds.statue_chip.get_length() - 0.121) < 0.005)
+	assert(first_chip > 0.001 and late_chip > first_chip * 1.5, "Statue chips should grow louder")
 	capture.clear_buffer()
-	assert(await _has_audio(capture), "The gong should still be ringing")
-	for sound in ["statue_break", "debuff", "magic_resist", "dice_roll_1", "dice_roll_2", "dice_roll_3",
+	# Keep loading the retired rule and windup samples for the review checklist.
+	for sound in ["card_rule", "statue_break", "debuff", "magic_resist", "dice_roll_1", "dice_roll_2", "dice_roll_3",
 			"portal", "heal", "wayfinder", "leap", "transmute", "lightning", "pickup", "place", "forge",
 			"drop", "remove", "insert", "discard", "misfire", "enemy_hit", "enemy_attack", "enemy_death", "victory", "pile_clear",
 			"pile_sweep", "pile_snap", "turn_player", "turn_enemy", "title_enter", "encounter", "player_hit", "player_block", "denied", "avatar_roll", "wall_bump"]:
 		audio.effect(sound)
 	for sound in audio._sounds.values():
 		assert(sound is AudioStreamOggVorbis and not sound.loop and sound.get_length() > 0.0)
-	assert(audio._sounds.size() == 46)
+	assert(audio._sounds.size() == 49)
 	_check_crossfade(audio)
 	await process_frame
 	assert(host.get_children(true).size() == 2)
@@ -112,7 +126,7 @@ func run() -> void:
 	audio._effects = null
 	host.free()
 	await create_timer(0.2).timeout
-	print("PASS: 11 looping tracks, battle alternation, sanctuary transitions, 46 effects, region gong, portal charge cancellation and independent volume")
+	print("PASS: 11 looping tracks, battle alternation, sanctuary transitions, 49 effects, increasing statue chips, capped hit gain, gate unlock, portal charge cancellation and independent volume")
 	quit()
 
 
@@ -142,6 +156,16 @@ func _check_crossfade(audio: GameAudio) -> void:
 	assert(battle.playing and is_equal_approx(audio._music_player.volume_linear, sqrt(0.5)))
 	audio._crossfade.custom_step(1.01)
 	assert(not battle.playing and is_equal_approx(audio._music_player.volume_linear, 1.0))
+
+
+func _chip_peak(audio: GameAudio, capture: AudioEffectCapture, hits: int) -> float:
+	capture.clear_buffer()
+	audio.play_statue_chip(hits)
+	await create_timer(0.3).timeout
+	var peak := 0.0
+	for sample in capture.get_buffer(capture.get_frames_available()):
+		peak = maxf(peak, absf(sample.x))
+	return peak
 
 
 func _has_audio(capture: AudioEffectCapture) -> bool:

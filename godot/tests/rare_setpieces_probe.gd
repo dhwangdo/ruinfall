@@ -51,7 +51,7 @@ func _run() -> void:
 		assert(not map.enemy_positions.has(cell) and not map.gates.has(cell))
 		cells[cell] = true
 		assert(spawn.rarity == "mixed")
-		assert(is_equal_approx(spawn.sticker_chance, 0.0))
+		assert(not spawn.has("sticker_chance"))
 	assert(footprint.size == Vector2i(5, 5))
 	for cell: Vector2i in cells:
 		for step: Vector2i in Rules.MOVE_EIGHT_DIRECTIONS:
@@ -72,7 +72,7 @@ func _run() -> void:
 	var special_altars: Array = map.floor_card_spawns.filter(func(spawn): return spawn.get("altar_tier") == "special")
 	assert(not special_altars.is_empty())
 	for spawn in special_altars:
-		assert(spawn.rarity == "special" and is_equal_approx(spawn.sticker_chance, 0.0))
+		assert(spawn.rarity == "special" and not spawn.has("sticker_chance"))
 	assert(map.portal_positions.size() == 3 and map.portal_positions.has(exit_room.get_center()))
 	var start := Vector2i(Rules.START.x, Rules.REGION_STRIDE)
 	rooms[start] = "wayfinder"

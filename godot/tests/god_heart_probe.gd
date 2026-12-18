@@ -7,6 +7,14 @@ const Storage = preload("res://scripts/deck_storage_service.gd")
 const Art = preload("res://scripts/heart_statue_art.gd")
 const Keywords = preload("res://scripts/card_keywords.gd")
 
+class StatueAudio extends "res://scripts/game_audio.gd":
+	var chips: Array[int] = []
+
+	func play_statue_chip(hits: int) -> void:
+		chips.append(hits)
+		super.play_statue_chip(hits)
+
+
 class Game extends "res://scripts/main.gd":
 	func _load_settings() -> void:
 		pass
@@ -24,6 +32,8 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var game := Game.new()
+	var audio := StatueAudio.new()
+	game.game_audio = audio
 	game.run_save_path = "user://heart-probe-%d.save" % OS.get_process_id()
 	game.size = Vector2(1280, 820)
 	root.add_child(game)
@@ -55,9 +65,15 @@ func _run() -> void:
 	key.echo = true
 	game._unhandled_key_input(key)
 	assert(state.map.heart_statue_hits == 1)
+	await create_timer(0.25).timeout
+	assert(audio.chips == [1], "Expected one chip on key contact, got %s" % [audio.chips])
+	assert(audio._sounds.has("wall_bump") and audio._sounds.has("statue_chip"))
 	for i in range(31):
 		game._on_map_tile_pressed(tile)
+	await create_timer(0.25).timeout
 	assert(state.map.heart_statue_hits == 32 and state.floor_cards.size() == initial_drops)
+	assert(audio.chips.back() == 32)
+	audio.chips.clear()
 	assert(not game.game_audio._sounds.has("statue_break"))
 	game._load_saved_run(false)
 	state = game.run_state
@@ -67,6 +83,7 @@ func _run() -> void:
 	assert(game.game_audio._sounds.statue_break.get_length() > 0.0)
 	assert(game.active_map_view._statue_break.cell == tile)
 	await create_timer(Art.BREAK_DURATION + 0.1).timeout
+	assert(audio.chips.is_empty(), "The last impact must not layer another chip over the break")
 	assert(game.active_map_view._statue_break.is_empty())
 	assert(Map.is_walkable(state.map, tile) and state.floor_cards.size() == initial_drops + 1)
 	var saved := Save.read_saved_run(game.run_save_path)

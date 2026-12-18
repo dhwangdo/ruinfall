@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="438" height="618" viewBox="0 0 146 206">
+  <g fill="none" stroke="#313a61" stroke-width="1.75">
+  <path d="M24 -20C92 77 -116 132 53 71S131 81 93 109S-10 149 36 233" transform="translate(1 -5)"/>
+  <path d="M43 -20C102 67 -90 116 58 62S168 71 99 117S21 151 53 231" transform="translate(1 4)"/>
+  </g>
+  <path d="M24 -20C92 77 -116 132 53 71S131 81 93 109S-10 149 36 233L53.0 231.0C21.0 151.0 30.0 163.0 99.0 117.0C168.0 71.0 206.0 8.0 58.0 62.0C-90.0 116.0 102.0 67.0 43.0 -20.0Z" fill="#313a61"/>
+  <path transform="translate(44.0 48.67) scale(1.0)" d="M0 -15 Q1.6 -2.5 12 0Q1.6 2.5 0 15Q-1.6 2.5 -12 0Q-1.6 -2.5 0 -15Z" fill="#313a61" stroke="#10162e" stroke-width="2.6"/>
+  <path transform="translate(37.0 182.0) scale(0.9)" d="M0 -15 Q1.6 -2.5 12 0Q1.6 2.5 0 15Q-1.6 2.5 -12 0Q-1.6 -2.5 0 -15Z" fill="#313a61" stroke="#10162e" stroke-width="2.6"/>
+  <path transform="translate(95.0 172.0) scale(0.59)" d="M0 -15 Q1.6 -2.5 12 0Q1.6 2.5 0 15Q-1.6 2.5 -12 0Q-1.6 -2.5 0 -15Z" fill="#313a61" stroke="#10162e" stroke-width="2.6"/>
+  <path transform="translate(103.0 39.0) scale(0.5)" d="M0 -15 Q1.6 -2.5 12 0Q1.6 2.5 0 15Q-1.6 2.5 -12 0Q-1.6 -2.5 0 -15Z" fill="#313a61" stroke="#10162e" stroke-width="2.6"/>
+</svg>

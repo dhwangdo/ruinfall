@@ -102,7 +102,7 @@ func run() -> void:
 	await _wait_for_map(game)
 	assert(game.screen_name == "map" and FileAccess.file_exists(path))
 	assert(game.game_audio._music_player.playing and game.game_audio._track == "region_1")
-	assert(game.game_audio._sounds.size() == 3 and game.game_audio._sounds.has("region_gong"))
+	assert(game.game_audio._sounds.size() == 2 and not game.game_audio._sounds.has("region_gong"))
 	assert(game.get_node("LocationTitle").place == "낙하지점")
 	await _check_mirror(game)
 	assert(game.run_state.get("steps_taken", 0) == 0)

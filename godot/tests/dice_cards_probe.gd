@@ -164,7 +164,7 @@ func _initialize() -> void:
 			break
 	assert(coin_faces.has(10) and coin_faces.has(11))
 
-	# 8. 던지기, 보물 주머니, 황동 주사위, 운 시험, 삼중투척, 대담한 일격, 과감한 투척
+	# 8. 투척 도끼, 보물 주머니, 십이각 방패, 운 시험, 삼중투척, 주사위 강타, 과감한 투척
 	s = make_state()
 	s = play_effect(s, "dice_throw")
 	assert(s["enemies"][0]["hp"] == 488 and s["dice"] == [10])
@@ -198,7 +198,7 @@ func _initialize() -> void:
 	s = Rules.play_card(s, int(toss["id"]))
 	assert(s["dice"].size() == 2 and s["hand"].is_empty())
 
-	# 9. 되치기, 안전책, 서프라이즈, 손금 보기, 굴절 광선, 천운, 붕괴 광선, 파국
+	# 9. 되치기, 안전책, 행운의 칼날, 손금 보기, 분광 렌즈, 운수대통, 분해 광선, 파국
 	s = make_state()
 	s["dice"] = [6]
 	s["energy"] = 0
@@ -287,7 +287,7 @@ func _initialize() -> void:
 	s = play_effect(s, "dice_throw") # Base 12 × 2.
 	assert(s["enemies"][0]["hp"] == 476 and not bool(s["double_next_attack_damage"]))
 
-	# 11. 버림수, 융합, 양극화, 황금 주사위, 갬블링, 운명 뒤집기, 수레바퀴, 운명 조작
+	# 11. 버림수, 융합, 양극화, 황금 주사위, 재굴림, 운명 뒤집기, 수레바퀴, 사기 주사위
 	s = make_state()
 	s["stars"] = 1
 	s["dice"] = [4, 15, 7]

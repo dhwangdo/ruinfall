@@ -101,13 +101,17 @@ func _run() -> void:
 	for seed_value in 256:
 		outcomes[Catalog.hatch_egg(1, seed_value).effect] = seed_value
 	assert(outcomes.size() == Catalog.LEGENDARY_CARDS.size())
-	var revival := _fight(outcomes.phoenix, 80)
+	var revival := _fight(outcomes.phoenix, 40)
 	revival.piles = [[saved.merged({"revealed": true}, true), _cover(2)], []]
 	revival = Battle.end_turn(revival)
-	assert(revival.player_hp == 35 and revival.permanent_consumed.has(1))
-	var run := {"deck": [saved], "owned_decks": [{"cards": [saved]}]}
-	Save.consume_permanent_cards(run, revival.permanent_consumed, {})
+	assert(revival.player_hp == 30 and revival.piles[0][0].effect == "phoenix")
+	revival.pending_draws = 1
+	revival = Battle.draw_from_file(revival, 0)
+	revival = Battle.play_card(revival, 1)
+	revival = Battle.end_turn(revival)
+	assert(revival.player_hp == 5 and revival.get("permanent_consumed", {}).is_empty())
+	var run := {"deck": [saved]}
 	Save.apply_egg_updates(run, revival)
-	assert(run.deck.is_empty() and run.owned_decks[0].cards.is_empty())
-	print("PASS: egg visibility, covered turns, victory save, legendary hatch and Phoenix consumption")
+	assert(run.deck[0].effect == "phoenix" and run.deck[0].cost == 2)
+	print("PASS: egg visibility, covered turns, victory save, legendary hatch and Phoenix revival")
 	quit()

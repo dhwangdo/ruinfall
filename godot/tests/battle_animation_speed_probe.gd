@@ -18,6 +18,7 @@ class Game extends "res://scripts/main.gd":
 		battle_play_queue.tick(self)
 	func _save_settings() -> void:
 		BattleSpeed.save_settings(settings)
+		MotionSettings.save_settings(settings)
 	func _save_run() -> bool:
 		return true
 	func _execute_card_play(card_id: int, origin: Dictionary = {}) -> void:
@@ -34,14 +35,23 @@ func run() -> void:
 	options_game.screen_name = "map"
 	root.add_child(options_game)
 	options_game._open_map_settings()
-	var selector: OptionButton = options_game.map_settings_overlay.find_child("BattleAnimationSpeed", true, false)
-	assert(selector != null and selector.item_count == 3 and selector.selected == 0)
-	for index in range(3):
-		assert(selector.get_item_text(index) == Speed.LABELS[index])
-		selector.select(index)
-		selector.item_selected.emit(index)
+	var speed_label: Label = options_game.map_settings_overlay.find_child("BattleAnimationSpeed", true, false)
+	var next: Button = options_game.map_settings_overlay.find_child("NextSpeed", true, false)
+	assert(speed_label.text == "x1.0")
+	for index in [1, 2, 0, 1, 2]:
+		next.pressed.emit()
+		assert(speed_label.text == ["x1.0", "x1.5", "x2.0"][index])
 		assert(Speed.preset == Speed.IDS[index])
 		assert(options_game.settings.get_value("game", "battle_animation_speed") == Speed.IDS[index])
+	var flash: Button = options_game.map_settings_overlay.find_child("HitFlash", true, false)
+	flash.button_pressed = false
+	assert(options_game.settings.get_value("game", "hit_flash") == false)
+	options_game.battle_turn_presentation.player_hurt(options_game)
+	assert(options_game.battle_turn_presentation.hit_flash == null)
+	flash.button_pressed = true
+	options_game.battle_turn_presentation.player_hurt(options_game)
+	if not options_game.battle_draw_presentation._reduced_motion():
+		assert(is_instance_valid(options_game.battle_turn_presentation.hit_flash))
 	var path := "res://../work/battle-speed-settings-probe.cfg"
 	assert(options_game.settings.save(path) == OK)
 	var restored := ConfigFile.new()

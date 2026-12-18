@@ -51,6 +51,23 @@ static func is_attack(card: Dictionary) -> bool:
 	return str(card.get("kind", "")) == "strike" or ATTACK_EFFECTS.has(str(card.get("effect", "")))
 
 
+# Presentation only. Range, hit count and damage rules do not determine the sound.
+static func attack_family(card: Dictionary) -> String:
+	match card.get("effect", ""):
+		"radiance", "magic_strike", "shockwave", "meteor", "divine_wrath", "dice_collapse_ray", "kaleidoscope", \
+				"death_sentence", "dice_lucky_seven", "exchange", "dice_all_in":
+			return "magic"
+		"strike", "double_hit":
+			# Basic slash and flurry share effects with charges and the bronze mace.
+			if card.get("basic_role") == "attack" or card.get("rarity") == "basic" or card.get("name") in ["베기", "기초 연격"]:
+				return "slash"
+		"sweep", "spinning_slash", "silver_sword", "obsidian_dagger", "hornet_swarm_dagger", \
+				"guillotine", "five_hit", "brave_strike", "breakthrough_finish", "exploit_opening", \
+				"dice_twin_fangs", "blood_struggle", "hunting_journal", "ruler_compass", "dice_throw", "dice_lucky_punch":
+			return "slash"
+	return "impact"
+
+
 static func grants_base_block(card: Dictionary) -> bool:
 	return bool(card.get("grants_block", false)) or card.get("effect") in [
 		"defend", "scale_armor", "deflect", "star_guard", "iron_song", "iron_wave", "water_wave",
@@ -68,7 +85,7 @@ static func role(card: Dictionary) -> Role:
 	return Role.SKILL
 
 
-# The preview passes sticker cost. Combat supplies the current effective cost.
+# The preview passes base cost. Combat supplies the current effective cost.
 static func matches_forge_target(moving: Dictionary, target: Dictionary, target_cost: int) -> bool:
 	if target.is_empty():
 		return false

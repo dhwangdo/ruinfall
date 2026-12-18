@@ -6,9 +6,8 @@ const CardUse = preload("res://scripts/card_use.gd")
 const CardCatalog = preload("res://scripts/card_catalog.gd")
 const CardKeywords = preload("res://scripts/card_keywords.gd")
 const CardDescriptionFormatter = preload("res://scripts/card_description_formatter.gd")
-const CardStickers = preload("res://scripts/stickers.gd")
 const CardVisualScale = preload("res://scripts/card_visual_scale.gd")
-const CardBackTexture = preload("res://assets/card-back-basic.png")
+const CardBack = preload("res://scripts/card_back.gd")
 const BattleEnergyOrbScript = preload("res://scripts/battle_energy_orb.gd")
 const ForgeBurstScript = preload("res://scripts/battle_forge_burst.gd")
 
@@ -16,7 +15,6 @@ const CARD_STACK_OFFSET := 22.0
 const PILE_CARD_WIDTH := 122.4
 const PILE_CARD_HEIGHT := 171.9
 const PILE_CARD_SCALE := PILE_CARD_WIDTH / 149.6
-const HAND_ANGLE_STEP := 4.2
 
 class DemoCursor extends Control:
 	func _init() -> void:
@@ -115,27 +113,9 @@ func _ready() -> void:
 
 
 func _make_card_back() -> PanelContainer:
-	var panel := PanelContainer.new()
+	var panel := CardBack.new()
 	panel.custom_minimum_size = Vector2(PILE_CARD_WIDTH, PILE_CARD_HEIGHT)
-	panel.size = Vector2(PILE_CARD_WIDTH, PILE_CARD_HEIGHT)
-	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color("#fbfaf5")
-	style.border_color = Color("#454545")
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(5)
-	style.content_margin_left = 4
-	style.content_margin_top = 4
-	style.content_margin_right = 4
-	style.content_margin_bottom = 4
-	panel.add_theme_stylebox_override("panel", style)
-	panel.clip_contents = true
-	var pattern := TextureRect.new()
-	pattern.texture = CardBackTexture
-	pattern.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	pattern.stretch_mode = TextureRect.STRETCH_SCALE
-	pattern.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.add_child(pattern)
+	panel.size = panel.custom_minimum_size
 	return panel
 
 
@@ -186,15 +166,15 @@ func _build_stage() -> void:
 
 	var hand_left := _demo_card(CardCatalog.BASIC_CARDS[0].duplicate(true))
 	hand_left.position = Vector2(124.0, 419.0)
-	hand_left.pivot_offset = Vector2(149.6 * 0.5, 210.1)
-	hand_left.rotation = deg_to_rad(-HAND_ANGLE_STEP)
+	hand_left.pivot_offset = Vector2(CardVisualScale.BASE_SIZE.x * 0.5, CardVisualScale.BASE_SIZE.y)
+	hand_left.rotation = deg_to_rad(-preload("res://scripts/battle_hand_fan.gd").HAND_ANGLE_STEP)
 	hand_left.z_index = 1
 	stage.add_child(hand_left)
 
 	var hand_right := _demo_card(CardCatalog.BASIC_CARDS[1].duplicate(true))
 	hand_right.position = Vector2(366.0, 419.0)
-	hand_right.pivot_offset = Vector2(149.6 * 0.5, 210.1)
-	hand_right.rotation = deg_to_rad(HAND_ANGLE_STEP)
+	hand_right.pivot_offset = hand_left.pivot_offset
+	hand_right.rotation = -hand_left.rotation
 	hand_right.z_index = 3
 	stage.add_child(hand_right)
 
@@ -367,7 +347,7 @@ func _can_demo_drop(mode: String, index: int) -> bool:
 			return str(target.get("solitaire_rule", "")) == "spell" \
 				and target.has("cost") and int(target.get("cost", -1)) == int(moving.get("cost", -2)) + 1
 		return true
-	return CardUse.matches_forge_target(moving, target, CardStickers.card_energy_cost(target))
+	return CardUse.matches_forge_target(moving, target, int(target.get("cost", 0)))
 
 
 func _replace_moving_card(card: Dictionary, at_pile_scale := false) -> void:
@@ -448,7 +428,7 @@ func _sample_pile_card(index: int, mode: String = "") -> Dictionary:
 func _exchanged_target_card() -> Dictionary:
 	var moving := _example_card_for_mode("forge")
 	var target := _find_forge_target(moving).duplicate(true)
-	target["cost"] = CardStickers.card_energy_cost(moving)
+	target["cost"] = int(moving.get("cost", 0))
 	return target
 
 
@@ -477,7 +457,7 @@ func _forged_card() -> Dictionary:
 	var result := _example_card_for_mode("forge")
 	var description := str(result.get("description", ""))
 	if str(result.get("effect", "")) == "exchange":
-		result["cost"] = CardStickers.card_energy_cost(_find_forge_target(result))
+		result["cost"] = int(_find_forge_target(result).get("cost", 0))
 	if result.has("upgraded_value"):
 		var before := int(result.get("value", 0))
 		var after := int(result.get("upgraded_value", before))
@@ -501,7 +481,7 @@ func _find_forge_target(card: Dictionary) -> Dictionary:
 	candidates.append_array(CardCatalog.RARE_CARDS)
 	candidates.append_array(CardCatalog.LEGENDARY_CARDS)
 	for candidate in candidates:
-		if CardUse.matches_forge_target(card, candidate, CardStickers.card_energy_cost(candidate)):
+		if CardUse.matches_forge_target(card, candidate, int(candidate.get("cost", 0))):
 			return candidate
 	return CardCatalog.BASIC_CARDS[0]
 

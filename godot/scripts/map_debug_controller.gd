@@ -244,7 +244,7 @@ func handle_action(game, action: String, payload: Dictionary) -> void:
 			if not RunEconomy.GOLD_ENABLED:
 				return
 			game.run_state["gold"] = int(game.run_state.get("gold", 0)) + 999
-		"spawn_item", "generate_region_decks", "create_sticker_test_deck", "create_all_cards_deck":
+		"spawn_item", "generate_region_decks", "create_all_cards_deck":
 			if action == "generate_region_decks" and not _valid_deck_request(payload):
 				return
 			game._sync_active_deck()
@@ -259,7 +259,6 @@ func teleport(game, destination: Vector2i) -> void:
 	if not session.active or game.screen_name != "map" or not MapRules.is_walkable(game.run_state["map"], destination):
 		return
 	var origin: Vector2i = game.run_state["position"]
-	game._update_safe_area_unlock_animation(game.run_state["map"], origin, destination)
 	game.run_state["position"] = destination
 	MapRules.reveal_visible(game.run_state["map"], destination)
 	var gold_piles := RunEconomy.gold_piles(game.run_state["map"])

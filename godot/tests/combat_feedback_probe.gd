@@ -6,6 +6,11 @@ const Catalog = preload("res://scripts/card_catalog.gd")
 
 class AudioLog extends "res://scripts/game_audio.gd":
 	var played := []
+	var damages := []
+	func play_attack(family: String, damage: int) -> void:
+		played.append(ATTACK_SOUNDS[family])
+		damages.append(damage)
+
 	func effect(sound: String) -> void:
 		played.append(sound)
 
@@ -25,11 +30,25 @@ func _run() -> void:
 	root.size = Vector2i(1280, 850)
 	var game := Game.new()
 	var audio := AudioLog.new()
+	for card in [Catalog.QUICK_STEP, {"rule": true}, Catalog.SOLAR_FRAGMENT, {"effect": "sand_toss"},
+			{"effect": "scale_armor"}, {"kind": "strike", "grants_block": true}]:
+		audio.play_card(card)
+	assert(audio.played == ["card_skill", "card_skill", "card_harm", "card_harm", "card_defense", "card_impact"])
+	audio.played.clear()
+	audio.damages.clear()
 	game.game_audio = audio
 	game.size = Vector2(root.size)
 	root.add_child(game)
 	game.run_state = {"deck": [], "max_hp": 70, "player_name": "확인"}
 	var enemy := {"name": "쥐", "hp": 100, "max_hp": 100, "actions": [{"damage": 4, "hits": 2}]}
+	var mace: Dictionary = Catalog.SPECIAL_CARDS.filter(func(c): return c.name == "청동 철퇴")[0].duplicate(true)
+	mace.id = 99
+	for card in [mace, Catalog.create_radiance_card(98)]:
+		var trial := Rules.start_battle([], 70, enemy, 70)
+		trial.hand = [card]
+		var view := {}
+		Rules.play_card(trial, card.id, view)
+		assert(view.hits[0].attack_family == ("impact" if card.id == 99 else "magic"))
 	var slash: Dictionary = Catalog.BASIC_CARDS.filter(func(c): return c.name == "기초 연격")[0].duplicate(true)
 	slash.id = 100
 	var start := Rules.start_battle([], 70, enemy, 70)
@@ -42,7 +61,8 @@ func _run() -> void:
 		await process_frame
 	await game._execute_card_play(slash.id)
 	await create_timer(0.6).timeout
-	assert(audio.played == ["card_attack", "card_attack", "enemy_hit"], str(audio.played))
+	assert(audio.played == ["card_attack", "card_attack"], str(audio.played))
+	assert(audio.damages == [0, 4])
 	assert(game.battle_state.enemies[0].hp == 96)
 	audio.played.clear()
 	game.battle_state.player_block = 6
@@ -86,7 +106,7 @@ func _run() -> void:
 			assert(widget.get_meta("enemy_hp_text").text == "90 / 100")
 			assert(layer.ghost.get_meta("enemy_hp_text").text == "90 / 100")
 	assert(flashed and enemy_banner and saw_lunge and not game.battle_turn_resolving)
-	assert(audio.played == ["enemy_hit", "turn_enemy", "enemy_attack", "player_block", "enemy_attack", "player_hit", "turn_player"], str(audio.played))
+	assert(audio.played == ["enemy_hit", "turn_enemy", "player_block", "player_hit", "turn_player"], str(audio.played))
 	assert(saw_block and (saw_hp_loss or reduced))
 	assert(game.battle_state.enemies[0].hp == 90 and game.battle_state.player_hp == 68)
 	if not reduced:
@@ -121,7 +141,7 @@ func _run() -> void:
 	audio.played.clear()
 	for hit in trace.hits:
 		game.battle_turn_presentation.show_enemy_hit(game, hit)
-	assert(audio.played == ["card_attack", "enemy_hit", "enemy_death", "enemy_hit"], str(audio.played))
+	assert(audio.played == ["card_attack", "enemy_death", "enemy_hit"], str(audio.played))
 	var wisp := Rules.start_battle([], 70, {"hp": 3, "max_hp": 3, "actions": [{"damage": 1, "self_destruct": true}]}, 70)
 	var wisp_view := {}
 	Rules.end_turn(wisp, null, wisp_view)

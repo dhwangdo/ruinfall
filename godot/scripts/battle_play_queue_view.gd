@@ -17,7 +17,7 @@ func _ready() -> void:
 
 func add_card(game, card: Dictionary, origin: Dictionary, fallback: Control) -> void:
 	var id := int(card["id"])
-	var visual: Control = game._card_widget(card, false, false, false)
+	var visual: Control = game._card_widget(card, false, false)
 	visual.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	game._set_child_controls_mouse_ignored(visual)
 	visual.size = CARD_SIZE

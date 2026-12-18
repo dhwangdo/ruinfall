@@ -6,6 +6,7 @@ const MapRules = preload("res://scripts/map_rules.gd")
 class AuditedView extends "res://scripts/map_view.gd":
 	var world_draws := 0
 	var overlay_draws := 0
+	var terrain_sprite_draws := 0
 	var fog_mask_checks := 0
 	var tracked_cell := Vector2i(-999, -999)
 	var tracked_mask := -1
@@ -14,6 +15,10 @@ class AuditedView extends "res://scripts/map_view.gd":
 	func _draw() -> void:
 		world_draws += 1
 		super._draw()
+
+	func _draw_terrain_sprites() -> void:
+		terrain_sprite_draws += 1
+		super._draw_terrain_sprites()
 
 	func _draw_overlay_markers() -> void:
 		overlay_draws += 1
@@ -144,12 +149,14 @@ func _run() -> void:
 	assert(map_view.gold_popup_remaining == 0.0 and map_view.misfire_popup_remaining == 0.0)
 	assert(map_view.world_draws == world_before)
 
-	overlay_before = map_view.overlay_draws
+	var sprites_before := map_view.terrain_sprite_draws
 	map_view.play_gate_opening(player)
 	map_view.set_process(false)
 	await process_frame
 	await process_frame
-	assert(map_view.overlay_draws > overlay_before and map_view.world_draws == world_before)
+	if DisplayServer.accessibility_should_reduce_animation() != 1:
+		assert(map_view.terrain_sprite_draws > sprites_before)
+	assert(map_view.world_draws == world_before)
 	map_view._process(map_view.GATE_OPENING_DURATION)
 	await process_frame
 	assert(map_view._gate_openings.is_empty() and map_view.world_draws == world_before)
@@ -276,6 +283,8 @@ func _run() -> void:
 	await process_frame
 	await process_frame
 	assert(map_view._gate_icon_draws.size() == 1)
+	assert(map_view._open_gate_draws.size() == 1 and map_view._open_gate_draws[0].cell == opened_gate)
+	assert(map_view._open_gate_draws[0].rect == map_view._snapped_cell_rect(opened_gate))
 	assert(map_view._gate_icon_draws[0].rect == map_view._snapped_cell_rect(closed_gate))
 	assert(not map_view._gate_icon_draws[0].visible and not map_view._terrain_icon_draws[0].visible)
 	var deck_tile := player + Vector2i(-2, 3)
@@ -284,6 +293,7 @@ func _run() -> void:
 	await process_frame
 	await process_frame
 	assert(map_view._gate_icon_draws.size() == 1 and map_view._gate_icon_draws[0].visible)
+	assert(map_view._open_gate_draws[0].rect == map_view._snapped_cell_rect(opened_gate))
 	var gate_rect: Rect2 = map_view._gate_icon_draws[0].rect
 	assert(gate_rect.size == Vector2.ONE * 32.0 and gate_rect.get_center() == map_view._snapped_cell_rect(closed_gate).get_center())
 	assert(map_view._terrain_icon_draws.size() == 2)
@@ -351,6 +361,10 @@ func _check_gateway_views(map_view: AuditedView) -> void:
 		await process_frame
 		var gateway_topology: Dictionary = map_view._ensure_region_topology(1)
 		assert(gateway_topology.walkable.size() == 29 and gateway_topology.chasms.size() > 32)
+		for direction in [Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT]:
+			var neighbor: Vector2i = center + direction * 2
+			assert(gateway_topology.walkable.any(func(cell): return cell[0] == neighbor and cell[2] == 0),
+				"Unexpected shadow or threshold next to the edit area at %s" % neighbor)
 		assert(gateway_topology.chasms.any(func(cell): return cell[0] == far_chasm))
 		assert(map_view._tile_in_view_scope(far_chasm))
 		assert(map_view._can_draw_tile(near_chasm, map.seen))
@@ -358,6 +372,7 @@ func _check_gateway_views(map_view: AuditedView) -> void:
 		assert(map_view._terrain_icon_draws.any(func(icon): return icon.position == heal))
 		assert(map_view._terrain_icon_draws.all(func(icon): return MapRules.is_gateway_tile(map, icon.position)))
 		assert(map_view._gate_icon_draws.is_empty())
+		assert(map_view._open_gate_draws.is_empty())
 		assert(map_view._fog_shroud_layer.visible == (not debug_mode))
 
 	map_view.debug_mode = false

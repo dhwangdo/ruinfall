@@ -8,16 +8,20 @@ const Keywords = preload("res://scripts/card_keywords.gd")
 const CardUse = preload("res://scripts/card_use.gd")
 static var _numbers: RegEx
 static var _word_boundary: RegEx
+# Keep short Korean phrases together, including keywords already wrapped in bold tags.
+static var _phrase_boundary := RegEx.create_from_string(
+	"(?<=무작위) (?=\\[b\\]룰)|(?<=룰|룰\\[/b\\]) (?=카드)|(?<=한) (?=장)|(?<=\\d\\[/b\\]) (?=부여|감소|증가|제거)")
 
 
 # Join Hangul within each word and numbers to their counters, only for display.
 static func for_card(source: String, dark_background := false) -> String:
-	return keep_words(to_bbcode(source, "", DARK_KEYWORD_COLORS if dark_background else KEYWORD_COLORS))
+	var markup := to_bbcode(source, "", DARK_KEYWORD_COLORS if dark_background else KEYWORD_COLORS)
+	return keep_words(_phrase_boundary.sub(markup, "\u00a0", true))
 
 
 static func keep_words(text: String) -> String:
 	if _word_boundary == null:
-		_word_boundary = RegEx.create_from_string("(?<=[가-힣0-9])(?=[가-힣])|(?<=\\d\\[/b\\])(?=[가-힣])")
+		_word_boundary = RegEx.create_from_string("(?<=[가-힣0-9]|\\[/b\\]|\\[/color\\]|\\[rb\\])(?=[가-힣])")
 	return _word_boundary.sub(text, "\u2060", true)
 
 
@@ -30,8 +34,9 @@ static func _escape(text: String) -> String:
 
 static func _render_keyword(token: String, colors: Dictionary) -> String:
 	var rendered := "[b]%s[/b]" % _escape(token)
-	if token == "★":
-		rendered = "[font=%s]★[/font]" % EMPHASIS_700_FONT
+	if token in ["★", "☆"]:
+		rendered = "[font=%s]%s[/font]" % [EMPHASIS_700_FONT, token]
+		token = "★"
 	if colors.has(token):
 		return "[color=%s]%s[/color]" % [colors[token], rendered]
 	return rendered

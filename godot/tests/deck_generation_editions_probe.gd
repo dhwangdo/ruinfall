@@ -3,7 +3,7 @@ extends SceneTree
 const Catalog = preload("res://scripts/card_catalog.gd")
 const Editions = preload("res://scripts/deck_editions.gd")
 const Editor = preload("res://scripts/deck_editor_rules.gd")
-const Services = preload("res://scripts/sticker_services.gd")
+const Services = preload("res://scripts/card_transmuter.gd")
 const Model = preload("res://scripts/deck_generation_model.gd")
 
 
@@ -119,6 +119,6 @@ func _initialize() -> void:
 	var bound_card: Dictionary = Catalog.LEGENDARY_CARDS[0].duplicate(true)
 	bound_card.edition_bound = true
 	bound_card.id = 1
-	assert(not Services.resolve("tinkerer", [bound_card], 1, -1, "kite", 0, random).ok)
+	assert(Services.transmuter_candidates(bound_card).is_empty())
 	print("PASS: maximum-entropy decks, exact edition points/slots/IDs, tier weights and determinism")
 	quit()

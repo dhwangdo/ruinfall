@@ -163,7 +163,7 @@ func _present_clear(game, draw_view: Dictionary, prepared: Dictionary, origins: 
 		if not origins.has(card.id):
 			continue
 		var origin: Rect2 = origins[card.id]
-		var ghost: Control = game._card_widget(card, false, false, false)
+		var ghost: Control = game._card_widget(card, false, false)
 		layer.add_child(ghost)
 		ghost.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
 		CardVisualScale.apply(ghost, origin.size.x / CardVisualScale.BASE_SIZE.x)
@@ -302,7 +302,7 @@ func apply_state(game, next_state: Dictionary, origins: Dictionary, keep_active 
 	layer.z_index = 110
 	active_flights = layer
 	game.add_child(layer)
-	layer.configure(items, Callable(game, "_card_widget").bind(false, false, false), _reduced_motion())
+	layer.configure(items, Callable(game, "_card_widget").bind(false, false), _reduced_motion())
 	var completion: Array[bool] = []
 	var accepted_completion: Array[bool] = []
 	layer.finished.connect(func(cancelled: bool) -> void:
@@ -399,7 +399,7 @@ func play_departures(game, items: Array, final_state: Dictionary, mode: String,
 	layer.z_index = 110
 	active_flights = layer
 	game.add_child(layer)
-	layer.configure(items, Callable(game, "_card_widget").bind(false, false, false), destination_rect, mode, _reduced_motion())
+	layer.configure(items, Callable(game, "_card_widget").bind(false, false), destination_rect, mode, _reduced_motion())
 	var completion: Array[bool] = []
 	layer.finished.connect(func(cancelled: bool) -> void: completion.append(cancelled), CONNECT_ONE_SHOT)
 	layer.play()

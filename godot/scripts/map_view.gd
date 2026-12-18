@@ -1,14 +1,14 @@
 extends Control
 class_name PortMapView
 
+const MotionSettings = preload("res://scripts/motion_settings.gd")
+
 const MapRules = preload("res://scripts/map_rules.gd")
 const MirrorRoom = preload("res://scripts/mirror_room.gd")
-const GoldThread = preload("res://scripts/gold_thread.gd")
-const ThreadArt = preload("res://scripts/gold_thread_art.gd")
 const RunEconomy = preload("res://scripts/run_economy.gd")
 const MapGateRules = preload("res://scripts/map_gate_rules.gd")
 const NonmodalRules = preload("res://scripts/nonmodal_terrain_rules.gd")
-const StickerServices = preload("res://scripts/sticker_services.gd")
+const Transmuter = preload("res://scripts/card_transmuter.gd")
 const CurrencyGlyphArt = preload("res://scripts/currency_glyph_art.gd")
 const TileAppearance = preload("res://scripts/map_tile_appearance.gd")
 const RegionExit = preload("res://scripts/region_exit_rules.gd")
@@ -28,6 +28,7 @@ const REGION_LIGHT_LIMIT := 8
 const ROOM_LIGHTS := {"portal": 0, "appearanceMirror": 1, "heartStatue": 2}
 const ENEMY_LIGHT := 3
 const ENEMY_STONE_TINT := Color("#ce6262")
+const GATEWAY_BOSS_TINT := Color("#b47ae6")
 const WEB_MAP_FONT: FontFile = preload("res://assets/fonts/PretendardVariable.woff2")
 const ROOM_BADGES := TileAppearance.ROOM_BADGES
 const MAP_TILE_SIZE_DEFAULT := 85.0
@@ -39,9 +40,8 @@ const MAP_TILE_SIZE_STEP := 5.44 # 136px web tile × 0.04 zoom step
 const MAP_ZOOM_FACTOR_PER_STEP := 1.10
 const MAP_WHEEL_ZOOM_SENSITIVITY := 2.2
 const FOG_VIEW_PADDING_TILES := 4
-const ICON_MIN_TERRAIN_SIZE := 44.0 # 44 * 0.72 = ~31.7px visible art (balanced with sticker/deck/enemy)
+const ICON_MIN_TERRAIN_SIZE := 44.0 # 44 * 0.72 = ~31.7px visible art (balanced with deck/enemy)
 const ICON_MIN_GATE_SIZE := 32.0 # The gate texture fills its tile without cropping or insets.
-const ICON_MIN_TINKERER_STICKER_SIZE := 32.0
 const ICON_MIN_DECK_SIZE := 35.0
 const ICON_MIN_ENEMY_SIZE := 34.0
 const ICON_MIN_ENEMY_GROUP_SIZE := 28.0
@@ -82,7 +82,7 @@ signal portal_pointer_changed(pressed: bool, tile: Vector2i)
 signal floor_items_pressed
 signal misfired
 signal travel_footstep
-signal wall_bumped(mirror: bool)
+signal wall_bumped(mirror: bool, statue_hits: int)
 signal camera_changed(center: Vector2, zoom: float)
 signal ping_clear_requested
 signal deck_preview_requested(position: Vector2i, anchor_global_rect: Rect2)
@@ -122,7 +122,7 @@ var gold_popup_remaining := 0.0
 var misfire_popup_remaining := 0.0
 var _portal_progress := -1.0
 var _portal_target := Vector2i(-1, -1)
-var _charging_leap := false
+var _charging_portal := false
 var _portal_shake := Vector2.ZERO
 var _portal_reduced_motion := false
 var time_room_entry_price := 0
@@ -157,13 +157,10 @@ var _transmuter_rng: RandomNumberGenerator = null
 var _nonmodal_anim_time := 0.0
 var _nonmodal_flash_remaining := 0.0
 var _nonmodal_flash_positions: Array[Vector2i] = []
-const GATE_OPENING_DURATION := 0.26
+const GATE_OPENING_DURATION := 0.5
 var _gate_openings: Dictionary = {}
 var _wayfinder_burst: Dictionary = {}
 var _statue_break: Dictionary = {}
-var _thread_pull: Dictionary = {}
-var _thread_layer: Node2D
-var _thread_rooms_in_view: Array[Dictionary] = []
 var _destruction_strikes: Dictionary = {}
 var _destruction_shake_offset := Vector2.ZERO
 var _service_groove_draws: Array[Dictionary] = []
@@ -178,8 +175,8 @@ var _enemy_backdrop_draws: Array[Dictionary] = []
 var _enemy_badge_draws: Array[Dictionary] = []
 var _enemy_floor_draws: Array[Dictionary] = []
 var _terrain_icon_draws: Array[Dictionary] = []
-var _tinkerer_icon_draws: Array[Dictionary] = []
 var _gate_icon_draws: Array[Dictionary] = []
+var _open_gate_draws: Array[Dictionary] = []
 var _gold_pile_draws: Array[Dictionary] = []
 var _gold_sprite_layer: Node2D
 var _gold_bake_viewport: SubViewport
@@ -307,12 +304,6 @@ func _ready() -> void:
 	_chasm_star_layer.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_chasm_star_layer.draw.connect(_draw_chasm_stars)
 	add_child(_chasm_star_layer)
-	_thread_layer = Node2D.new()
-	_thread_layer.name = "GoldThreadFloor"
-	_thread_layer.show_behind_parent = true
-	_thread_layer.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	_thread_layer.draw.connect(_draw_thread_rooms)
-	add_child(_thread_layer)
 	_gold_sprite_layer = Node2D.new()
 	_gold_sprite_layer.name = "GoldPileLayer"
 	_gold_sprite_layer.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
@@ -441,7 +432,6 @@ func configure(data: Dictionary, player: Vector2i, defeated: Array, center: Vect
 		_gate_openings.clear()
 		_wayfinder_burst.clear()
 		_statue_break.clear()
-		_thread_pull.clear()
 		_destruction_strikes.clear()
 		_update_destruction_shake(INF)
 		_terrain_price_failure_remaining = 0.0
@@ -483,10 +473,6 @@ func configure(data: Dictionary, player: Vector2i, defeated: Array, center: Vect
 			_mirror_items[mirror] = MirrorRoom.sources(mirror, {
 				"floor_cards": floor_cards, "floor_deck_drops": floor_deck_drops,
 				"floor_consumable_drops": floor_consumable_drops})
-	var thread_room := GoldThread.room_at(data, player_position)
-	if not thread_room.is_empty():
-		center = Vector2(thread_room.center) + Vector2(0.5, 0.5)
-		zoom = minf(zoom, MAP_TILE_SIZE_DEFAULT)
 	if _motion != null:
 		_motion.call("retarget_camera", center, _camera_duration_ms)
 		camera_center = _motion.call("camera_position")
@@ -524,7 +510,7 @@ func configure(data: Dictionary, player: Vector2i, defeated: Array, center: Vect
 	_last_cfg_visible_size = vis_sz
 	var in_time_room := not map_data.is_empty() and MapRules.is_time_room_map(map_data)
 	set_process(in_time_room or gold_popup_remaining > 0.0 or misfire_popup_remaining > 0.0
-		or not _gate_openings.is_empty() or not _wayfinder_burst.is_empty() or not _statue_break.is_empty() or not _thread_pull.is_empty()
+		or not _gate_openings.is_empty() or not _wayfinder_burst.is_empty() or not _statue_break.is_empty()
 		or _terrain_price_failure_remaining > 0.0 or _has_ping() or _motion_is_animating())
 	queue_redraw()
 	call_deferred("_focus_player_if_needed")
@@ -604,7 +590,7 @@ func set_nonmodal_evals(evals: Dictionary) -> void:
 				if _transmuter_rng == null:
 					_transmuter_rng = RandomNumberGenerator.new()
 					_transmuter_rng.randomize()
-				var rolled := StickerServices.create_transmuter_preview(tsrc, _transmuter_rng)
+				var rolled := Transmuter.create_transmuter_preview(tsrc, _transmuter_rng)
 				if not rolled.is_empty():
 					rolled["_src_id"] = int(tsrc.get("id", -1))
 					_transmuter_live_previews[tpos] = rolled
@@ -628,15 +614,6 @@ func trigger_nonmodal_flash(positions: Array) -> void:
 			_overlay_layer.queue_redraw()
 
 
-func play_thread_pull(room: Dictionary) -> void:
-	# Releasing a completed hold must not also pick up the newly dropped cards.
-	_mouse_down = false
-	if DisplayServer.accessibility_should_reduce_animation() == 1:
-		return
-	_thread_pull = {"room": room, "elapsed": 0.0}
-	set_process(true)
-
-
 func play_statue_break(cell: Vector2i) -> void:
 	_statue_break = {"cell": cell, "elapsed": 0.0, "reduced": DisplayServer.accessibility_should_reduce_animation() == 1}
 	set_process(true)
@@ -653,10 +630,12 @@ func set_gate_focus(cell: Vector2i, can_open := false) -> void:
 
 
 func play_gate_opening(cell: Vector2i) -> void:
+	if DisplayServer.accessibility_should_reduce_animation() == 1:
+		return
 	_gate_openings[cell] = 0.0
 	set_process(true)
-	if is_instance_valid(_overlay_layer):
-		_overlay_layer.queue_redraw()
+	if is_instance_valid(_terrain_sprite_layer):
+		_terrain_sprite_layer.queue_redraw()
 
 
 func play_wayfinder_reveal(origin: Vector2i, targets: Array[Vector2i]) -> void:
@@ -710,12 +689,9 @@ func set_ping(position: Vector2i, label: String) -> void:
 
 
 func _draw() -> void:
-	if is_instance_valid(_thread_layer) and not _thread_rooms_in_view.is_empty():
-		_thread_rooms_in_view.clear()
-		_thread_layer.queue_redraw()
 	_terrain_icon_draws.clear()
-	_tinkerer_icon_draws.clear()
 	_gate_icon_draws.clear()
+	_open_gate_draws.clear()
 	_gold_pile_draws.clear()
 	_deck_backdrop_draws.clear()
 	_deck_hover_targets.clear()
@@ -871,6 +847,9 @@ func _draw() -> void:
 					remembered_enemy_cells[remembered_position] = enemy_state
 
 	# Dynamic enemy floor slabs and their wall shadows.
+	var gateway_boss := MapRules.visible_gateway_boss(map_data, player_position)
+	if gateway_boss.x >= 0:
+		visible_enemy_cells[gateway_boss] = {"encounter_index": MapRules.gateway_boss_encounter(map_data, gateway_boss)}
 	for ep_raw in visible_enemy_cells.keys():
 		var ep: Vector2i = ep_raw
 		_queue_enemy_floor_slab(ep, true, walkable_cells, chasm_cells, choice_altars)
@@ -880,20 +859,6 @@ func _draw() -> void:
 			_queue_enemy_floor_slab(ep, false, walkable_cells, chasm_cells, choice_altars)
 
 	if _gateway_region >= 0 and tile_size >= 14.0:
-		var entry: Vector2i = map_data.safe_area_entries[_gateway_region]
-		var center: Vector2i = map_data.get("gateway_centers", {}).get(_gateway_region, entry)
-		var radius := MapRules.MapGenerationRules.GATEWAY_RADIUS
-		if center.x - entry.x == radius:
-			var span := MapRules.MapGenerationRules.GATEWAY_ISLAND_OFFSET - radius
-			for i in range(1, span * 2):
-				var tile := center + Vector2i.RIGHT * (radius + i)
-				if not _can_draw_tile(tile, seen):
-					continue
-				var bridge := _cell_rect(tile)
-				var trim := Color("#c69b60") if debug_mode or visible_now.has(tile) else Color("#6b5741")
-				var thickness := maxf(1.0, roundf(tile_size * 0.045))
-				draw_rect(Rect2(bridge.position, Vector2(bridge.size.x, thickness)), trim)
-				draw_rect(Rect2(bridge.position + Vector2(0, bridge.size.y - thickness), Vector2(bridge.size.x, thickness)), trim)
 		var player_in_safe_area := MapRules.is_safe_area_tile(map_data, player_position)
 		var edit_area := MapRules.safe_area_bounds(map_data, _gateway_region)
 		if icon_view.intersects(edit_area):
@@ -911,7 +876,7 @@ func _draw() -> void:
 						else Color("#4e4b45")
 					TileAppearance.draw_safe_area_padlock(self, _cell_rect(sp), lock_col)
 
-	# Sparse room features (terrain icons, tinkerer workshops, room badges, boss slabs — ~322 entries total!).
+	# Sparse room features (terrain icons, room badges, boss slabs — ~322 entries total!).
 	var room_types: Dictionary = map_data.get("room_types", {})
 	for raw_pos in room_types.keys():
 		if not (raw_pos is Vector2i):
@@ -924,7 +889,7 @@ func _draw() -> void:
 		if not walkable_cells.has(pos):
 			continue
 		var rt := MapRules.room_type_at(map_data, pos)
-		if rt == "void" or rt == "empty" or rt == GoldThread.TERRAIN:
+		if rt == "void" or rt == "empty":
 			continue
 		var cell_vis := true if debug_mode else visible_now.has(pos)
 		if rt == "mercury":
@@ -937,22 +902,12 @@ func _draw() -> void:
 			if rt == "demolitionSite" and not nonmodal_evals.get(pos, {}).get("ready", false):
 				var slots := NonmodalRules.slot_defs_for(rt).map(func(slot): return pos + slot.offset)
 				_draw_victory_markers(self, slots, RegionExit.lit_grooves(map_data, MapRules.region_index_at(pos)))
-		elif rt == "tinkerer":
-			_tinkerer_icon_draws.append({
-				"rect": _cell_rect(pos),
-				"position": pos,
-				"visible": cell_vis,
-			})
 		elif tile_size >= 38.0 and ROOM_BADGES.has(rt):
 			_draw_room_badge(_cell_rect(pos), str(ROOM_BADGES[rt]))
 
 	if _region_light != null:
 		_update_light_sources(visible_now, visible_enemy_cells)
 	_draw_mirror_floor(seen)
-	for center: Vector2i in map_data.get("gold_thread_rooms", {}):
-		if center.x >= first_x - 3 and center.x <= last_x + 3 and center.y >= first_y - 3 and center.y <= last_y + 3:
-			_thread_rooms_in_view.append(map_data.gold_thread_rooms[center])
-			_thread_layer.queue_redraw()
 	# Player sprite.
 	if player_position.x >= first_x and player_position.x <= last_x \
 		and player_position.y >= first_y and player_position.y <= last_y:
@@ -1056,7 +1011,7 @@ func _draw() -> void:
 				Vector2.ONE * primary_size)
 		_gold_pile_draws.append({"rect": gold_art_rect, "amount": gold_amount})
 
-	_draw_enemy_overlays(visible_enemy_cells, remembered_enemy_cells)
+	_draw_enemy_overlays(visible_enemy_cells, remembered_enemy_cells, gateway_boss)
 
 	# Populate live chasm stars ONLY from visible regions' sparse chasm lists (separate layer -> zero terrain redraw!).
 	var star_min_tile := 24.0 if debug_mode else 20.0
@@ -1115,30 +1070,33 @@ func _queue_enemy_floor_slab(pos: Vector2i, cell_vis: bool, walkable_cells: Dict
 	if choice_altars.has(pos) or MapRules.is_safe_area_tile(map_data, pos):
 		return
 	var reg := MapRules.region_index_at(pos)
-	var draw_walls := reg != _gateway_region
 	var wall_mask := 0
-	var p_n := pos + Vector2i(0, -1)
-	var p_e := pos + Vector2i(1, 0)
-	var p_s := pos + Vector2i(0, 1)
-	var p_w := pos + Vector2i(-1, 0)
-	if draw_walls and not walkable_cells.has(p_n) and not chasm_cells.has(p_n):
-		wall_mask |= 1
-	elif MapRules.is_safe_area_tile(map_data, p_n):
-		wall_mask |= 16
-	if draw_walls and not walkable_cells.has(p_e) and not chasm_cells.has(p_e):
-		wall_mask |= 2
-	elif MapRules.is_safe_area_tile(map_data, p_e):
-		wall_mask |= 32
-	if draw_walls and not walkable_cells.has(p_s) and not chasm_cells.has(p_s):
-		wall_mask |= 4
-	elif MapRules.is_safe_area_tile(map_data, p_s):
-		wall_mask |= 64
-	if draw_walls and not walkable_cells.has(p_w) and not chasm_cells.has(p_w):
-		wall_mask |= 8
-	elif MapRules.is_safe_area_tile(map_data, p_w):
-		wall_mask |= 128
+	if reg != _gateway_region:
+		var p_n := pos + Vector2i.UP
+		var p_e := pos + Vector2i.RIGHT
+		var p_s := pos + Vector2i.DOWN
+		var p_w := pos + Vector2i.LEFT
+		if not walkable_cells.has(p_n) and not chasm_cells.has(p_n):
+			wall_mask |= 1
+		elif MapRules.is_safe_area_tile(map_data, p_n):
+			wall_mask |= 16
+		if not walkable_cells.has(p_e) and not chasm_cells.has(p_e):
+			wall_mask |= 2
+		elif MapRules.is_safe_area_tile(map_data, p_e):
+			wall_mask |= 32
+		if not walkable_cells.has(p_s) and not chasm_cells.has(p_s):
+			wall_mask |= 4
+		elif MapRules.is_safe_area_tile(map_data, p_s):
+			wall_mask |= 64
+		if not walkable_cells.has(p_w) and not chasm_cells.has(p_w):
+			wall_mask |= 8
+		elif MapRules.is_safe_area_tile(map_data, p_w):
+			wall_mask |= 128
 	var mod := Color.WHITE if (cell_vis or pos == player_position) else Color(0.46, 0.47, 0.50, 1.0)
-	var slab_kind := "boss_tile" if MapRules.room_type_at(map_data, pos) == "boss" else "enemy_tile"
+	var room_type := MapRules.room_type_at(map_data, pos)
+	var slab_kind := "boss_tile" if room_type == "boss" else "enemy_tile"
+	if room_type == "gatewayBoss":
+		slab_kind = "gateway_boss"
 	_enemy_floor_draws.append({"pos": pos, "reg": reg, "wall_mask": wall_mask, "mod": mod, "kind": slab_kind})
 
 
@@ -1160,16 +1118,18 @@ func _draw_enemy_floors() -> void:
 		var pos: Vector2i = item["pos"]
 		var mod: Color = item["mod"]
 		var dst := Rect2(float(pos.x) * tile_px, float(pos.y) * tile_px, tile_px, tile_px)
-		# Keep the same muted red slab across lit regions, independent of the room palette.
-		var red_stone: bool = item["reg"] in VoidTileArt.LIT_REGIONS and item["kind"] == "enemy_tile" and _gateway_region < 0
-		if red_stone:
+		var is_boss: bool = item["kind"] == "gateway_boss"
+		var tinted_stone: bool = is_boss or (item["reg"] in VoidTileArt.LIT_REGIONS
+			and item["kind"] == "enemy_tile" and _gateway_region < 0)
+		if tinted_stone:
 			var stone := VoidTileArt.get_floor_texture(1, pos)
-			_enemy_floor_layer.draw_texture_rect(stone, dst, false, mod * ENEMY_STONE_TINT)
+			var tint := GATEWAY_BOSS_TINT if is_boss else ENEMY_STONE_TINT
+			_enemy_floor_layer.draw_texture_rect(stone, dst, false, mod * tint)
 		else:
 			_enemy_floor_layer.draw_texture_rect_region(slab_tex, dst, boss_src if item["kind"] == "boss_tile" else slab_src, mod)
 		var wall_mask: int = int(item["wall_mask"])
 		if wall_mask != 0:
-			var reg: int = 1 if red_stone else int(item["reg"])
+			var reg: int = 1 if tinted_stone else int(item["reg"])
 			var sh_src := VoidTileArt.get_floor_shadow_atlas_rect(reg, wall_mask)
 			if sh_src.size.x > 0.0:
 				var sh_tex := VoidTileArt.flush_region_atlas(reg)
@@ -1289,24 +1249,25 @@ func _ensure_region_topology(region_index: int) -> Dictionary:
 			kind = 2
 		elif room_types.has(pos):
 			var rt := str(room_types[pos])
-			if TileAppearance.ROOM_TEXTURES.has(rt) or rt == "tinkerer":
+			if TileAppearance.ROOM_TEXTURES.has(rt):
 				kind = 3
 		var wall_mask := 0
 		var idx := iy * width + px
-		if not is_choice:
-			if draw_walls and (iy == 0 or grid[idx - width] == 0):
+		# The open gateway island has no doorways. A threshold would extend the edit area by 1px.
+		if draw_walls and not is_choice:
+			if iy == 0 or grid[idx - width] == 0:
 				wall_mask |= 1
 			elif not is_safe and edit_area.has_point(pos + Vector2i.UP):
 				wall_mask |= 16
-			if draw_walls and (px + 1 >= width or grid[idx + 1] == 0):
+			if px + 1 >= width or grid[idx + 1] == 0:
 				wall_mask |= 2
 			elif not is_safe and edit_area.has_point(pos + Vector2i.RIGHT):
 				wall_mask |= 32
-			if draw_walls and (iy + 1 >= total_h or grid[idx + width] == 0):
+			if iy + 1 >= total_h or grid[idx + width] == 0:
 				wall_mask |= 4
 			elif not is_safe and edit_area.has_point(pos + Vector2i.DOWN):
 				wall_mask |= 64
-			if draw_walls and (px == 0 or grid[idx - 1] == 0):
+			if px == 0 or grid[idx - 1] == 0:
 				wall_mask |= 8
 			elif not is_safe and edit_area.has_point(pos + Vector2i.LEFT):
 				wall_mask |= 128
@@ -1648,7 +1609,7 @@ func _draw_time_room_contents(first_x: int, last_x: int, first_y: int, last_y: i
 			region_idx = VoidTileArt.UNLIT_PALETTES.get(region_idx, region_idx)
 			var tile_mod := Color.WHITE if (pos == player_position or cell_vis) else Color(0.46, 0.47, 0.50, 1.0)
 			var base_tex: ImageTexture
-			if TileAppearance.ROOM_TEXTURES.has(rt) or rt == "tinkerer":
+			if TileAppearance.ROOM_TEXTURES.has(rt):
 				base_tex = VoidTileArt.get_special_tile_texture(region_idx, "pedestal")
 			else:
 				base_tex = VoidTileArt.get_floor_texture(region_idx, pos)
@@ -1662,8 +1623,6 @@ func _draw_time_room_contents(first_x: int, last_x: int, first_y: int, last_y: i
 				}
 			if TileAppearance.ROOM_TEXTURES.has(rt):
 				_queue_terrain_icon(pos, snapped_rect, rt, cell_vis)
-			elif rt == "tinkerer":
-				_tinkerer_icon_draws.append({"rect": rect, "position": pos, "visible": cell_vis})
 			elif tile_size >= 38.0 and ROOM_BADGES.has(rt):
 				_draw_room_badge(rect, str(ROOM_BADGES[rt]))
 			if floor_card_positions.has(pos):
@@ -1730,12 +1689,6 @@ func _populate_debug_fast_icons(first_x: int, last_x: int, first_y: int, last_y:
 		var rect := _cell_rect(pos)
 		if TileAppearance.ROOM_TEXTURES.has(rt):
 			_queue_terrain_icon(pos, rect, rt, true)
-		elif rt == "tinkerer":
-			_tinkerer_icon_draws.append({
-				"rect": rect,
-				"position": pos,
-				"visible": true,
-			})
 	for raw_pos in floor_deck_positions.keys():
 		var pos: Vector2i = raw_pos
 		if pos.x < first_x or pos.x > last_x or pos.y < first_y or pos.y > last_y:
@@ -1828,7 +1781,7 @@ func _process(delta: float) -> void:
 					var tsrc: Dictionary = ev.get("transmuter_source", {})
 					if not tsrc.is_empty():
 						var prev_card: Dictionary = _transmuter_live_previews[tpos]
-						var next_card := StickerServices.create_transmuter_preview(tsrc, _transmuter_rng, prev_card)
+						var next_card := Transmuter.create_transmuter_preview(tsrc, _transmuter_rng, prev_card)
 						if not next_card.is_empty():
 							next_card["_src_id"] = int(tsrc.get("id", -1))
 							_transmuter_live_previews[tpos] = next_card
@@ -1846,12 +1799,8 @@ func _process(delta: float) -> void:
 				_gate_openings.erase(cell)
 			else:
 				_gate_openings[cell] = elapsed
-		overlay_dirty = true
-	if not _thread_pull.is_empty():
-		_thread_pull.elapsed += delta
-		if _thread_pull.elapsed >= ThreadArt.PULL_DURATION:
-			_thread_pull.clear()
-		overlay_dirty = true
+		if is_instance_valid(_terrain_sprite_layer):
+			_terrain_sprite_layer.queue_redraw()
 	if not _statue_break.is_empty():
 		_statue_break.elapsed += delta
 		if _statue_break.elapsed >= TileAppearance.HeartStatueArt.BREAK_DURATION:
@@ -1881,7 +1830,7 @@ func _process(delta: float) -> void:
 		_update_destruction_shake(latest_impact)
 		overlay_dirty = true
 	set_process(in_time_room or _mercury_flash > 0.0 or has_chasm_stars or has_nonmodal_anim or _nonmodal_flash_remaining > 0.0
-		or not _gate_openings.is_empty() or not _wayfinder_burst.is_empty() or not _statue_break.is_empty() or not _thread_pull.is_empty()
+		or not _gate_openings.is_empty() or not _wayfinder_burst.is_empty() or not _statue_break.is_empty()
 		or not _destruction_strikes.is_empty() or gold_popup_remaining > 0.0
 		or misfire_popup_remaining > 0.0 or _terrain_price_failure_remaining > 0.0 or _has_ping() or _motion_is_animating())
 	if needs_redraw:
@@ -1892,7 +1841,7 @@ func _process(delta: float) -> void:
 
 func _update_destruction_shake(elapsed: float) -> void:
 	var next_offset := Vector2.ZERO
-	if elapsed < DESTRUCTION_SHAKE_DURATION:
+	if elapsed < DESTRUCTION_SHAKE_DURATION and MotionSettings.screen_shake and DisplayServer.accessibility_should_reduce_animation() != 1:
 		var decay := pow(1.0 - elapsed / DESTRUCTION_SHAKE_DURATION, 2.0)
 		next_offset = (Vector2(2.4 * cos(elapsed * 88.0), -1.65 * cos(elapsed * 71.0)) * decay).round()
 	if next_offset != _destruction_shake_offset:
@@ -2211,68 +2160,24 @@ func set_portal_progress(ratio: float, target := Vector2i(-1, -1)) -> void:
 			_return_from_bump(contact)
 	if _portal_progress < 0.0 and ratio >= 0.0:
 		_portal_target = target if target.x >= 0 else player_position
-		_charging_leap = MapRules.room_type_at(map_data, _portal_target) == "leapOfFaith"
+		_charging_portal = MapRules.room_type_at(map_data, _portal_target) in ["portal", "safePortal", "timeReturnPortal"]
 		_portal_reduced_motion = DisplayServer.accessibility_should_reduce_animation() == 1
 	_portal_progress = ratio
 	var shake := Vector2.ZERO
-	if not _portal_reduced_motion:
-		if _charging_leap:
-			var strength := smoothstep(0.45, 1.0, ratio)
-			shake = (Vector2(sin(53.0 * ratio), cos(74.0 * ratio)) * strength * 1.4).round()
-		elif ratio >= 0.15:
-			var elapsed := ratio - 0.15
-			var strength := lerpf(0.6, 1.4, smoothstep(0.15, 1.0, ratio))
-			shake = (Vector2(cos(53.0 * elapsed), sin(74.0 * elapsed)) * strength).round()
+	if MotionSettings.screen_shake and not _portal_reduced_motion and ratio > 0.6:
+		var phase := inverse_lerp(0.6, 1.0, ratio)
+		shake.x = roundf(sin(TAU * 2.0 * phase))
 	if shake != _portal_shake:
 		set_position(get_position() + shake - _portal_shake)
 		_portal_shake = shake
-	if not _charging_leap and is_instance_valid(_terrain_sprite_layer):
+	if _charging_portal and is_instance_valid(_terrain_sprite_layer):
 		_terrain_sprite_layer.queue_redraw()
 	if is_instance_valid(_overlay_layer):
 		_overlay_layer.queue_redraw()
 
 
-func _draw_leap_charge(center: Vector2, unit: float) -> void:
-	var t := _portal_progress
-	var light := smoothstep(0.0, 0.16, t) * (0.42 + 0.58 * t)
-	var pixel := maxf(1.0, roundf(unit / 42.0))
-	var radius := unit * (0.55 if _portal_reduced_motion else lerpf(0.64, 0.50, t))
-	# Keep the center clear so the destination remains visible at every zoom.
-	for layer in range(3, 0, -1):
-		_overlay_layer.draw_arc(center, radius, 0.0, TAU, 48,
-			Color("#a25cff", light * 0.14), pixel * layer * 3.0, true)
-	_overlay_layer.draw_arc(center, radius, 0.0, TAU, 48, Color("#d5aaff", light * 0.65), pixel, true)
-	if _portal_reduced_motion:
-		return
-	var spin := TAU * (0.22 * t + 0.58 * t * t)
-	for arm in 3:
-		var angle := spin + TAU * arm / 3.0
-		_overlay_layer.draw_arc(center, radius, angle - 0.25 - t, angle, 14,
-			Color("#f4deff", light), pixel * 1.5, true)
-		var tip := (center + Vector2.from_angle(angle) * radius).round()
-		_overlay_layer.draw_rect(Rect2(tip - Vector2.ONE * pixel, Vector2.ONE * pixel * 2.0),
-			Color("#fff4d6", light))
-	for i in 18:
-		var phase := fposmod(i * 0.618 + t * 0.65 + t * t, 1.0)
-		var distance := radius + unit * 0.53 * (1.0 - phase * phase)
-		var angle := i * 2.4 + spin * 0.6 + phase * phase * 0.75
-		var point := (center + Vector2.from_angle(angle) * distance).round()
-		var alpha := light * sin(PI * phase)
-		var color := Color("#f4e5ff" if i % 3 == 0 else "#c091ff", alpha)
-		_overlay_layer.draw_rect(Rect2(point - Vector2.ONE * pixel, Vector2.ONE * pixel * 2.0), color)
-		if i % 4 == 0:
-			_overlay_layer.draw_rect(Rect2(point - Vector2(0, 3) * pixel, Vector2(1, 6) * pixel), color)
-			_overlay_layer.draw_rect(Rect2(point - Vector2(2, 0) * pixel, Vector2(5, 1) * pixel), color)
-
-
 func _draw_portal_progress() -> void:
 	var cell := _cell_rect(player_position)
-	if GoldThread.can_pull(map_data, _portal_target):
-		_overlay_layer.draw_arc(cell.get_center(), tile_size * 0.51, -PI / 2,
-			-PI / 2 + TAU * _portal_progress, 48, Color("#fff4bd"), maxf(3, tile_size * 0.07), true)
-		return
-	if _charging_leap:
-		_draw_leap_charge(_cell_rect(_portal_target).get_center(), maxf(tile_size, ICON_MIN_PLAYER_SIZE))
 	var width := clampf(roundf(tile_size * 1.15), 64.0, 112.0)
 	var top := minf(cell.position.y, _player_visual_rect(cell).position.y)
 	var x := clampf(cell.get_center().x - width * 0.5, 4.0, maxf(4.0, size.x - width - 4.0))
@@ -2305,24 +2210,16 @@ func _draw_overlay_markers() -> void:
 	_draw_nonmodal_overlay_effects(_overlay_layer)
 	if time_room_entry_price > 0 and MapRules.room_type_at(map_data, player_position) == "timeRoomGate":
 		_draw_terrain_price_badge(_overlay_layer, player_position, _cell_rect(player_position), time_room_entry_price)
-	for cell: Vector2i in _gate_openings:
-		var progress := float(_gate_openings[cell]) / GATE_OPENING_DURATION
-		var alpha := 1.0 - progress
-		var center := _cell_rect(cell).get_center()
-		var side := maxf(tile_size, ICON_MIN_GATE_SIZE)
-		_overlay_layer.draw_arc(center, side * lerpf(0.18, 0.43, progress), 0.0, TAU, 24,
-			Color(1.0, 0.77, 0.39, alpha * 0.45), maxf(1.0, side * 0.025), true)
-		var sprite := Rect2(center - Vector2.ONE * side * 0.5 - Vector2(0.0, side * 0.18 * progress), Vector2.ONE * side)
-		_overlay_layer.draw_texture_rect(TileAppearance.GATE_TEXTURE, sprite, false, Color(1.0, 0.91, 0.68, alpha))
 	_draw_destruction_strikes(_overlay_layer)
-	if not _thread_pull.is_empty():
-		ThreadArt.draw_pull(_overlay_layer, self, _thread_pull.room, _thread_pull.elapsed)
 	if not _statue_break.is_empty() and _tile_in_view_scope(_statue_break.cell):
 		TileAppearance.HeartStatueArt.draw_break(_overlay_layer, _cell_rect(_statue_break.cell),
 			_statue_break.elapsed, _statue_break.reduced)
 	_draw_wayfinder_reveal(_overlay_layer)
 	_draw_cursor_interact_badge(_overlay_layer)
 	_draw_enemy_hover(_overlay_layer)
+	for pos: Vector2i in map_data.get("blessing_altars", {}):
+		if _can_draw_tile(pos, map_data.seen):
+			preload("res://scripts/blessing_view.gd").glyph(_overlay_layer, map_data.blessing_altars[pos], _cell_rect(pos), true)
 	if _portal_progress >= 0.0:
 		_draw_portal_progress()
 
@@ -2352,7 +2249,7 @@ func _draw_enemy_hover(canvas: CanvasItem) -> void:
 		clampf(left, MARGIN, maxf(MARGIN, size.x - MARGIN - panel_size.x)),
 		clampf(anchor.get_center().y - panel_size.y * 0.5, MARGIN, maxf(MARGIN, size.y - MARGIN - panel_size.y))
 	).round()
-	_draw_rounded_backdrop(canvas, Rect2(origin, panel_size), 5.0, Color("#181516"), Color("#88655d"), 1.0)
+	TileAppearance.draw_rounded_panel(canvas, Rect2(origin, panel_size), 5.0, Color("#181516"), Color("#88655d"), 1.0)
 	var hp_baseline := (BAR_HEIGHT - _enemy_name_font.get_height(HP_FONT_SIZE)) * 0.5 + _enemy_name_font.get_ascent(HP_FONT_SIZE)
 	for index in range(count):
 		var enemy := _enemy_hover_rows[index]
@@ -2497,10 +2394,7 @@ func _draw_cursor_interact_badge(canvas: CanvasItem) -> void:
 	pos.x = clampf(pos.x, 2.0, maxf(2.0, size.x - icon_side - 2.0))
 	pos.y = clampf(pos.y, 2.0, maxf(2.0, size.y - icon_side - 2.0))
 	var icon_rect := Rect2(Vector2(roundf(pos.x), roundf(pos.y)), Vector2(icon_side, icon_side))
-	if _cursor_hint_kind == "tinkerer":
-		var map_seed := int(map_data.get("seed", 0))
-		TileAppearance.draw_tinkerer_sticker(canvas, icon_rect, icon_side, _cursor_hint_tile, map_seed, false, icon_side * 0.85)
-	elif _cursor_hint_kind == "portal" and MapRules.is_region_exit_portal(map_data, _cursor_hint_tile):
+	if _cursor_hint_kind == "portal" and MapRules.is_region_exit_portal(map_data, _cursor_hint_tile):
 		TileAppearance.draw_region_exit_portal(canvas, icon_rect.grow(4.0), RegionExit.can_enter(map_data, _cursor_hint_tile), Color.WHITE)
 	elif TileAppearance.ROOM_TEXTURES.has(_cursor_hint_kind):
 		var face := -1
@@ -2544,7 +2438,7 @@ func _draw_nonmodal_overlay_effects(canvas: CanvasItem) -> void:
 		if not vp_rect.intersects(rect):
 			continue
 
-		# 1. Tiny pinpoint multicolored stars rising from ALL 4 terrains whenever slot conditions are satisfied (including tinkerer!).
+	# Stars rise above valid input slots.
 		if slots_ok:
 			var standing := player_position == tpos
 			var star_count := 10 if standing else 8
@@ -2594,7 +2488,7 @@ func _draw_terrain_price_badge(canvas: CanvasItem, position: Vector2i, rect: Rec
 	var origin := Vector2(rect.get_center().x - badge_size.x * 0.5 + shake_x, rect.position.y - badge_size.y - 8.0).round()
 	var red := Color("#ff6e78")
 	var text_color := Color.WHITE.lerp(red, failure)
-	_draw_rounded_backdrop(canvas, Rect2(origin, badge_size), 7.0, Color("#141415", 0.96),
+	TileAppearance.draw_rounded_panel(canvas, Rect2(origin, badge_size), 7.0, Color("#141415", 0.96),
 		Color("#d09540").lerp(red, failure), 2.0)
 	var text_y := origin.y + (badge_size.y + font.get_ascent(font_size) - font.get_descent(font_size)) * 0.5
 	var text_x := origin.x + padding
@@ -2637,12 +2531,14 @@ func _queue_gate_icons(view: Rect2i) -> void:
 			continue
 		if not _can_draw_tile(gate_pos, seen):
 			continue
-		if not MapRules.is_closed_gate_tile(map_data, gate_pos):
-			continue
 		var rect := _snapped_cell_rect(gate_pos)
+		var in_sight := debug_mode or visible_now.has(gate_pos)
+		if not MapRules.is_closed_gate_tile(map_data, gate_pos):
+			_open_gate_draws.append({"cell": gate_pos, "rect": rect, "visible": in_sight})
+			continue
 		if enlarged:
 			rect = _centered_square(rect, ICON_MIN_GATE_SIZE)
-		_gate_icon_draws.append({"cell": gate_pos, "rect": rect, "visible": enlarged or debug_mode or visible_now.has(gate_pos)})
+		_gate_icon_draws.append({"cell": gate_pos, "rect": rect, "visible": enlarged or in_sight})
 
 
 func _deck_visual_rect(rect: Rect2) -> Rect2:
@@ -2658,20 +2554,20 @@ func _cancel_travel_arrival() -> void:
 		_update_light_center()
 
 
-func play_wall_bump(direction: Vector2i, avatar: String, mirror: bool) -> void:
+func play_wall_bump(direction: Vector2i, avatar: String, mirror: bool, statue_hits := 0) -> void:
 	_cancel_travel_arrival()
 	if mirror:
 		_before_impact = PlayerTileArt.texture_for(player_avatar)
 		player_avatar = avatar
 		queue_redraw()
 	if DisplayServer.accessibility_should_reduce_animation() == 1:
-		_wall_impact(mirror)
+		_wall_impact(mirror, statue_hits)
 		return
 	var contact := Vector2(direction) * 0.29
 	_arrival_tween = create_tween()
 	_arrival_tween.tween_method(_set_arrival_offset, Vector2.ZERO, contact, 0.055) \
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	_arrival_tween.tween_callback(_wall_impact.bind(mirror))
+	_arrival_tween.tween_callback(_wall_impact.bind(mirror, statue_hits))
 	if _portal_progress < 0.0:
 		_return_from_bump(contact)
 
@@ -2681,10 +2577,10 @@ func _return_from_bump(contact: Vector2) -> void:
 		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 
-func _wall_impact(mirror: bool) -> void:
+func _wall_impact(mirror: bool, statue_hits: int) -> void:
 	_before_impact = null
 	_terrain_sprite_layer.queue_redraw()
-	wall_bumped.emit(mirror)
+	wall_bumped.emit(mirror, statue_hits)
 
 
 func play_travel_arrival(origins: Array[Vector2i]) -> void:
@@ -2732,29 +2628,6 @@ func _enemy_visual_rects(cell: Rect2, count: int) -> Array[Rect2]:
 	return result
 
 
-func _draw_rounded_backdrop(canvas: CanvasItem, rect: Rect2, radius: float,
-	fill: Color, border: Color, border_width: float) -> void:
-	var r := minf(radius, minf(rect.size.x, rect.size.y) * 0.5)
-	var points := PackedVector2Array()
-	var corners := [
-		[Vector2(rect.end.x - r, rect.position.y + r), -90.0],
-		[Vector2(rect.end.x - r, rect.end.y - r), 0.0],
-		[Vector2(rect.position.x + r, rect.end.y - r), 90.0],
-		[Vector2(rect.position.x + r, rect.position.y + r), 180.0],
-	]
-	for corner in corners:
-		var corner_center: Vector2 = corner[0]
-		var start_angle: float = corner[1]
-		for step in range(4):
-			var angle := deg_to_rad(start_angle + float(step) * 90.0 / 3.0)
-			points.append(corner_center + Vector2(cos(angle), sin(angle)) * r)
-	canvas.draw_colored_polygon(points, fill)
-	if border_width > 0.0 and border.a > 0.01:
-		var closed := points.duplicate()
-		closed.append(points[0])
-		canvas.draw_polyline(closed, border, border_width, true)
-
-
 func _draw_room_badge(rect: Rect2, label: String) -> void:
 	TileAppearance.draw_room_badge(self, rect, tile_size, label, get_theme_default_font())
 
@@ -2766,38 +2639,16 @@ func _draw_card_drop(rect: Rect2, card: Dictionary) -> void:
 func _draw_card_drop_on(canvas: CanvasItem, rect: Rect2, card: Dictionary) -> void:
 	var card_size := CompactCardView.CARD_SIZE * (tile_size / 136.0)
 	var card_rect := Rect2(rect.get_center() - card_size * 0.5, card_size)
-	if tile_size < SIMPLE_CARD_TILE_SIZE_THRESHOLD:
-		var border_col := CompactCardView.rarity_frame_color(card)
-		var band_col := CompactCardView.band_color_for(card)
-		var border_px := maxf(1.0, card_rect.size.x * (4.0 / CompactCardView.CARD_SIZE.x))
-		canvas.draw_rect(card_rect.grow(0.8), Color("#0b0c0e"))
-		canvas.draw_rect(card_rect, border_col)
-		var inner := card_rect.grow(-border_px)
-		if inner.size.x > 1.0 and inner.size.y > 1.0:
-			var sky := CompactCardView.LegendaryArt.texture_for(card)
-			if sky:
-				canvas.draw_texture_rect(sky, inner, false)
-				return
-			canvas.draw_rect(inner, CompactCardView.paper_color_for(card))
-			var band := Rect2(inner.position, Vector2(inner.size.x, maxf(1.5, inner.size.y * (19.6 / 74.0))))
-			canvas.draw_rect(band, band_col)
-			if CompactCardView.RoleMark.shows_on(card):
-				var mark_width := band.size.x * (22.0 / 74.0)
-				CompactCardView.RoleMark.draw_mark(canvas, Rect2(band.end.x - mark_width, band.position.y,
-					mark_width, band.size.y), CompactCardView.CardUse.role(card))
-		return
-	CompactCardView.draw_map_preview(canvas, card, card_rect)
+	var simple := tile_size < SIMPLE_CARD_TILE_SIZE_THRESHOLD
+	CompactCardView.draw_map_preview(canvas, card, card_rect, simple)
 
 
-func _draw_enemy_overlays(visible_enemies: Dictionary, remembered_enemies: Dictionary) -> void:
+func _draw_enemy_overlays(visible_enemies: Dictionary, remembered_enemies: Dictionary, boss := Vector2i(-1, -1)) -> void:
 	_enemy_sprite_draws.clear()
 	_enemy_backdrop_draws.clear()
 	_enemy_badge_draws.clear()
 	var current_sight: Dictionary = map_data.get("visible_now", {})
 	var enemy_positions: Dictionary = visible_enemies.duplicate()
-	var boss := MapRules.visible_gateway_boss(map_data, player_position)
-	if boss.x >= 0:
-		enemy_positions[boss] = {"encounter_index": MapRules.gateway_boss_encounter(map_data, boss)}
 	for position in remembered_enemies.keys():
 		if not enemy_positions.has(position):
 			enemy_positions[position] = remembered_enemies[position]
@@ -2835,11 +2686,6 @@ func _draw_enemy_overlays(visible_enemies: Dictionary, remembered_enemies: Dicti
 				"remembered": is_remembered, "neighbor": has_horizontal_neighbor, "has_sprite": not tiles.is_empty()})
 	if is_instance_valid(_enemy_sprite_layer):
 		_enemy_sprite_layer.queue_redraw()
-
-
-func _draw_thread_rooms() -> void:
-	for room in _thread_rooms_in_view:
-		ThreadArt.draw_board(self, _thread_layer, room, map_data.get("seen", {}))
 
 
 func _draw_mirror_floor(seen: Dictionary) -> void:
@@ -2906,12 +2752,18 @@ func _draw_reflections() -> void:
 
 
 func _draw_terrain_sprites() -> void:
+	# The open arch stays behind the player and items, at the actual floor tile size.
+	for item in _open_gate_draws:
+		var progress := float(_gate_openings.get(item.cell, GATE_OPENING_DURATION)) / GATE_OPENING_DURATION
+		var rect: Rect2 = item.rect
+		if tile_size < ICON_MIN_GATE_SIZE and progress < 1.0:
+			rect = _centered_square(rect, lerpf(ICON_MIN_GATE_SIZE, tile_size, smoothstep(0.35, 1.0, progress)))
+		TileAppearance.draw_open_gate(_terrain_sprite_layer, rect, item.visible, progress)
 	for rect in _blue_deck_icon_draws:
 		_terrain_sprite_layer.draw_texture_rect(DeckIconArt.RARE, rect, false)
 	_draw_struck_icons(_terrain_sprite_layer)
 	for bracket_rect in _unpicked_deck_bracket_draws:
 		_draw_unpicked_deck_brackets(_terrain_sprite_layer, bracket_rect)
-	var map_seed := int(map_data.get("seed", map_data.get("map_seed", 0)))
 	var viewport := Rect2(Vector2.ZERO, size)
 	var leap_altars_on_screen := {}
 	for item in _terrain_icon_draws:
@@ -2919,6 +2771,8 @@ func _draw_terrain_sprites() -> void:
 		var room_type: String = item.room_type
 		var icon_mod := Color.WHITE if bool(item.get("visible", true)) else Color(0.68, 0.70, 0.74, 1.0)
 		var position: Vector2i = item.position
+		if _charging_portal and _portal_progress > 0.0 and position == _portal_target:
+			TileAppearance.draw_portal_glow(_terrain_sprite_layer, icon_rect, _portal_progress)
 		if room_type == "heal" and map_data.get("choice_altar_tiles", {}).has(position):
 			icon_rect = icon_rect.grow(-icon_rect.size.x * 0.125)
 		if room_type == "portal" and MapRules.is_region_exit_portal(map_data, position):
@@ -2927,8 +2781,6 @@ func _draw_terrain_sprites() -> void:
 			var markers := MapRules.region_exit_marker_tiles(MapRules.exit_room_at(position))
 			_draw_victory_markers(_terrain_sprite_layer, markers, lit)
 			TileAppearance.draw_region_exit_portal(_terrain_sprite_layer, icon_rect, RegionExit.is_open(map_data, region), icon_mod)
-			if _portal_progress > 0.0 and position == _portal_target:
-				TileAppearance.draw_portal_charge(_terrain_sprite_layer, icon_rect, _portal_progress)
 			continue
 		var face := -1
 		if room_type == "leapOfFaith":
@@ -2944,20 +2796,13 @@ func _draw_terrain_sprites() -> void:
 			leap_altars_on_screen[tile] = true
 		TileAppearance.draw_room_art(_terrain_sprite_layer, icon_rect, room_type, icon_mod, face,
 			map_data.get("heart_statue_hits", 0))
-		if _portal_progress > 0.0 and position == _portal_target and not _charging_leap:
-			TileAppearance.draw_portal_charge(_terrain_sprite_layer, icon_rect, _portal_progress)
 	for tile in leap_altar_appearances:
 		if not leap_altars_on_screen.has(tile):
 			leap_altar_appearances[tile]["on_screen"] = false
-	for item in _tinkerer_icon_draws:
-		var workshop_size := maxf(tile_size, ICON_MIN_TERRAIN_SIZE)
-		var workshop_rect := _centered_square(item.rect, workshop_size)
-		TileAppearance.draw_tinkerer_sticker(_terrain_sprite_layer, workshop_rect, workshop_size,
-			item.position, map_seed, true, ICON_MIN_TINKERER_STICKER_SIZE)
 	for item in _gate_icon_draws:
 		var tint := Color.WHITE
-		if item.cell == _focused_gate:
-			tint = Color(1.65, 1.42, 1.12) if _gate_can_open else Color(0.72, 0.72, 0.78)
+		if item.cell == _focused_gate and _gate_can_open:
+			tint = Color(1.65, 1.42, 1.12)
 		TileAppearance.draw_sealed_gate(_terrain_sprite_layer, item.rect, bool(item.visible), tint)
 	if not _player_sprite_draw.is_empty():
 		var player_rect: Rect2 = _player_sprite_draw["rect"]
@@ -3256,7 +3101,7 @@ func _draw_enemy_sprites() -> void:
 		var remembered: bool = item.remembered
 		var fill := Color("#141414", 0.68 * alpha) if remembered else Color("#120b0b", 0.76 * alpha)
 		var border := Color("#8a867e", 0.68 * alpha) if remembered else Color("#d95348", 0.88 * alpha)
-		_draw_rounded_backdrop(_enemy_sprite_layer, item.rect, 7.0, fill, border, 1.5)
+		TileAppearance.draw_rounded_panel(_enemy_sprite_layer, item.rect, 7.0, fill, border, 1.5)
 	for item in _enemy_sprite_draws:
 		_enemy_sprite_layer.draw_texture_rect(item.texture, item.rect, false, item.color)
 	for item in _enemy_badge_draws:
@@ -3266,7 +3111,7 @@ func _draw_enemy_sprites() -> void:
 		var deck_rect: Rect2 = item.rect
 		var alpha: float = item.alpha
 		var border := Color("#79b8ff", 0.92 * alpha) if bool(item.is_blue) else Color("#ffad42", 0.92 * alpha)
-		_draw_rounded_backdrop(_enemy_sprite_layer, deck_rect.grow(3.0), 5.0,
+		TileAppearance.draw_rounded_panel(_enemy_sprite_layer, deck_rect.grow(3.0), 5.0,
 			Color("#0d100f", 0.78 * alpha), border, 1.5)
 
 
@@ -3415,8 +3260,7 @@ func _floor_item_hit_test(position: Vector2i, point: Vector2) -> bool:
 func _is_portal_press(point: Vector2) -> bool:
 	var tile := _world_position(point)
 	return (tile - player_position).length_squared() <= 2 and not _is_ping_arrow_at(point) \
-		and (MapRules.room_type_at(map_data, tile) in MapRules.HOLD_TERRAINS \
-			or (tile == player_position and GoldThread.can_pull(map_data, tile))) \
+		and MapRules.room_type_at(map_data, tile) in MapRules.HOLD_TERRAINS \
 		and not _floor_item_hit_test(tile, point)
 
 
@@ -3784,7 +3628,7 @@ func _interactable_cursor_kind(position: Vector2i, is_seen: bool) -> String:
 	if MapRules.is_closed_gate_tile(map_data, position):
 		return "gate"
 	var rt := MapRules.room_type_at(map_data, position)
-	if rt == "tinkerer" or TileAppearance.ROOM_TEXTURES.has(rt):
+	if TileAppearance.ROOM_TEXTURES.has(rt):
 		return rt
 	return ""
 

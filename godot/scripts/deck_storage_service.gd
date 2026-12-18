@@ -1,7 +1,6 @@
 class_name PortDeckStorageService
 extends RefCounted
 
-const CardStickers = preload("res://scripts/stickers.gd")
 const DeckEditions = preload("res://scripts/deck_editions.gd")
 const DeckEditorRules = preload("res://scripts/deck_editor_rules.gd")
 const DeckCardView = preload("res://scripts/deck_card_view.gd")
@@ -43,12 +42,19 @@ static func inventory_item_count(run_state: Dictionary) -> int:
 	return run_state.get("inventory_cards", []).size() + run_state.get("inventory_consumables", []).size()
 
 
+static func inventory_limit(host: Node) -> int:
+	return int(host.INVENTORY_CAPACITY) - (6 if host.run_state.get("blessings", []).has("compact") else 0)
+
+
 static func inventory_space_available(host: Node) -> int:
-	return maxi(0, int(host.INVENTORY_CAPACITY) - inventory_item_count(host.run_state))
+	return maxi(0, inventory_limit(host) - inventory_item_count(host.run_state))
 
 
 static func owned_deck_limit(host: Node) -> int:
-	return int(host.DEBUG_MAX_OWNED_DECKS) if host.map_debug_controller.session.active else int(host.MAX_OWNED_DECKS)
+	if host.map_debug_controller.session.active:
+		return int(host.DEBUG_MAX_OWNED_DECKS)
+	var ids: Array = host.run_state.get("blessings", [])
+	return int(host.MAX_OWNED_DECKS) + int(ids.has("bag")) - int(ids.has("crown"))
 
 
 static func is_rare_slot_card(card: Dictionary) -> bool:
@@ -71,6 +77,7 @@ static func _deck_cards(run_state: Dictionary, deck: Dictionary, deck_id: String
 static func _is_safe_area_for_deck(run_state: Dictionary, deck_id: String) -> bool:
 	return MapRules.is_safe_area_tile(run_state["map"], run_state["position"]) \
 		or run_state.get("blessings", []).has("forbiddenKnowledge") \
+		or run_state.get("blessings", []).has("freedom") \
 		or deck_allows_free_edit(run_state, deck_id)
 
 
@@ -252,6 +259,7 @@ static func collect_floor_consumable_drops(host: Node) -> void:
 
 
 static func register_acquired_deck_origins(host: Node, deck: Dictionary) -> void:
+	preload("res://scripts/blessing_run.gd").apply_slots(host.run_state, deck)
 	if not host.deck_editor_session_active:
 		return
 	var deck_id := str(deck.get("id", ""))
@@ -338,6 +346,16 @@ static func can_transfer_deck_card(host: Node, card: Dictionary, safe_area: bool
 	return not is_rare_slot_card(card) and origin_deck_id_for_card(host, int(card.get("id", -1))) == ""
 
 
+# Dragging to inventory explicitly requests recovery. Ordinary deletion never charges HP.
+static func _can_excerpt(run: Dictionary, deck: Dictionary) -> bool:
+	return run.get("blessings", []).has("excerpt") and not deck.get("excerpt_used", false) \
+		and deck.get("id", "") != "starter"
+
+
+static func _can_recover(run: Dictionary, deck: Dictionary) -> bool:
+	return _can_excerpt(run, deck) or (run.get("blessings", []).has("ink") and run.player_hp > 3)
+
+
 static func can_card_move_to_target_by_safe_rules(target: Dictionary, data: Dictionary, host: Node) -> bool:
 	if typeof(data) != TYPE_DICTIONARY or str(data.get("kind", "")) != "run-card":
 		return true
@@ -382,6 +400,8 @@ static func can_card_move_to_target_by_safe_rules(target: Dictionary, data: Dict
 		if target_area == "inventory":
 			if not can_remove_deck_card(host, card, false, source_deck_id):
 				return false
+			if original_deck_id == source_deck_id and _can_recover(run_state, source_deck):
+				return true
 			if rare_card:
 				return return_area == "inventory"
 			return original_deck_id == ""
@@ -726,12 +746,18 @@ static func move_deck_card_to_inventory(host: Node, card_id: int, requested_deck
 			return
 		var return_area := str(host.deck_editor_high_rarity_return_area_by_card_id.get(card_id, ""))
 		var original_deck_id := origin_deck_id_for_card(host, card_id)
-		if not safe_area and not card.get("free_edit", false) and ((is_rare_slot_card(card) and return_area != "inventory") \
-				or (not is_rare_slot_card(card) and original_deck_id != "")):
+		var recover: bool = not safe_area and not card.get("free_edit", false) and ((is_rare_slot_card(card) and return_area != "inventory") \
+				or (not is_rare_slot_card(card) and original_deck_id != ""))
+		if recover and (original_deck_id != source_deck_id or not _can_recover(run_state, source_deck)):
 			return
 		if inventory_space_available(host) <= 0:
 			host.game_audio.effect("denied")
 			return
+		if recover:
+			if _can_excerpt(run_state, source_deck):
+				source_deck.excerpt_used = true
+			else:
+				run_state.player_hp -= 3
 		cards.remove_at(index)
 		set_owned_deck_cards(host, source_deck_id, cards)
 		var inventory: Array = run_state.get("inventory_cards", [])
@@ -1012,7 +1038,7 @@ static func extract_owned_deck_card(host: Node, deck_id: String, card_id: int) -
 				host._sync_active_deck()
 			var ticket_frees_slot: bool = host.extraction_ticket_source == "inventory"
 			var projected_inventory_count := inventory_item_count(run_state) - (1 if ticket_frees_slot else 0)
-			var dropped_to_floor := projected_inventory_count >= int(host.INVENTORY_CAPACITY)
+			var dropped_to_floor := projected_inventory_count >= inventory_limit(host)
 			if dropped_to_floor:
 				put_card_on_current_tile(run_state, card)
 			else:
@@ -1046,7 +1072,6 @@ static func group_cards(cards: Array) -> Array[Dictionary]:
 		var card = cards[source_index]
 		if not card is Dictionary:
 			continue
-		var sticker_key := JSON.stringify(CardStickers.card_sticker_ids(card))
 		var key_parts := [
 			str(card.get("name", "")),
 			str(card.get("effect", "")),
@@ -1056,7 +1081,6 @@ static func group_cards(cards: Array) -> Array[Dictionary]:
 			card.get("kill_log"),
 			card.get("facets"),
 			str(card.get("rarity", "")),
-			sticker_key,
 			"forged" if bool(card.get("forged", false)) else "normal",
 			"bound" if DeckEditorRules.is_bound(card) else "unbound",
 			"token" if bool(card.get("enemyToken", card.get("enemy_token", false))) else "card",

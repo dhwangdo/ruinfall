@@ -4,8 +4,8 @@ class_name PortMapDeckPreview
 const CompactCardView = preload("res://scripts/compact_card_view.gd")
 const DeckCardView = preload("res://scripts/deck_card_view.gd")
 const EmptySlotView = preload("res://scripts/deck_editor_empty_slot.gd")
-const DeckEditionList = preload("res://scripts/deck_edition_list.gd")
-const GameFonts = preload("res://scripts/game_fonts.gd")
+const Heading = preload("res://scripts/deck_case_heading.gd")
+const Typefaces = preload("res://scripts/card_typefaces.gd")
 const PREVIEW_MAX_WIDTH := 620.0
 const VIEWPORT_MARGIN := 12.0
 const ANCHOR_GAP := 11.0
@@ -66,39 +66,39 @@ func _build_panel(deck: Dictionary) -> PanelContainer:
 
 
 func _build_header(deck: Dictionary) -> Control:
-	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 18)
-	margin.add_theme_constant_override("margin_top", 18)
-	margin.add_theme_constant_override("margin_right", 18)
-	margin.add_theme_constant_override("margin_bottom", 18)
+	var header := PanelContainer.new()
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color("#30291f")
+	style.corner_radius_top_left = 7
+	style.corner_radius_top_right = 7
+	style.set_content_margin_all(12)
+	header.add_theme_stylebox_override("panel", style)
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 6)
-	margin.add_child(column)
-	var deck_name := str(deck.get("name", "덱 금고"))
-	var title := Label.new()
-	title.text = "덱 「%s」" % deck_name
-	title.add_theme_font_override("font", GameFonts.make(700))
-	title.add_theme_font_size_override("font_size", 20)
-	title.add_theme_color_override("font_color", Color("#f0eee7"))
-	column.add_child(title)
+	header.add_child(column)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	column.add_child(row)
 	var editions: Array = deck.get("editions", [])
-	if not editions.is_empty():
-		var edition_list := DeckEditionList.build(editions, deck.get("edition_colors", {}), GameFonts.make(600), 17,
-			Color("#d7caa8"), 6)
-		column.add_child(edition_list)
+	row.add_child(Heading.deck_icon(editions, 32))
+	var title := Heading.DeckTitle.new(str(deck.get("name", "덱 금고")))
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.clip_text = true
+	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS_FORCE
+	title.add_theme_font_override("font", Typefaces.CARD_BOLD)
+	title.add_theme_font_size_override("font_size", 18)
+	title.add_theme_color_override("font_color", Color("#ffe0a2"))
+	row.add_child(title)
 	var cards: Array = deck.get("cards", [])
-	var capacity := int(deck.get("capacity", 0))
 	var summary := Label.new()
-	summary.text = "%d / %d장" % [DeckCardView.DeckEditorRules.used_slots(cards), capacity]
-	summary.add_theme_font_override("font", GameFonts.make(500))
-	summary.add_theme_font_size_override("font_size", 16)
-	summary.add_theme_color_override("font_color", Color("#f0eee7"))
-	summary.add_theme_constant_override("line_spacing", 1)
-	var summary_margin := MarginContainer.new()
-	summary_margin.add_theme_constant_override("margin_top", 4)
-	summary_margin.add_child(summary)
-	column.add_child(summary_margin)
-	return margin
+	summary.text = "%d / %d" % [DeckCardView.DeckEditorRules.used_slots(cards), int(deck.get("capacity", 0))]
+	summary.add_theme_font_override("font", Typefaces.CARD_BOLD)
+	summary.add_theme_font_size_override("font_size", Heading.COUNT_SIZE)
+	summary.add_theme_color_override("font_color", Heading.COUNT_COLOR)
+	row.add_child(summary)
+	if not editions.is_empty():
+		column.add_child(Heading.edition_list(editions))
+	return header
 
 
 func _build_card_scroll(deck: Dictionary) -> ScrollContainer:
@@ -111,16 +111,16 @@ func _build_card_scroll(deck: Dictionary) -> ScrollContainer:
 	scroll.get_v_scroll_bar().value_changed.connect(func(_value: float) -> void: _clear_card_hover())
 	scroll.add_theme_stylebox_override("panel", _divider_style())
 	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 18)
-	margin.add_theme_constant_override("margin_top", 18)
-	margin.add_theme_constant_override("margin_right", 18)
-	margin.add_theme_constant_override("margin_bottom", 18)
+	margin.add_theme_constant_override("margin_left", 14)
+	margin.add_theme_constant_override("margin_top", 14)
+	margin.add_theme_constant_override("margin_right", 14)
+	margin.add_theme_constant_override("margin_bottom", 14)
 	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var cards := HFlowContainer.new()
 	cards.name = "DeckCards"
 	cards.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cards.add_theme_constant_override("h_separation", 12)
-	cards.add_theme_constant_override("v_separation", 12)
+	cards.add_theme_constant_override("h_separation", 6)
+	cards.add_theme_constant_override("v_separation", 6)
 	margin.add_child(cards)
 	scroll.add_child(margin)
 	var card_view: Dictionary = DeckCardView.create(deck, false)
@@ -134,7 +134,7 @@ func _build_card_scroll(deck: Dictionary) -> ScrollContainer:
 			var count := int(group.get("card_ids", []).size())
 			var compact: Control = CompactCardView.create(card, count,
 				Callable(self, "_on_compact_card_mouse_entered"),
-				Callable(self, "_on_compact_card_mouse_exited"), Callable(), null, true)
+				Callable(self, "_on_compact_card_mouse_exited"))
 			var item_width := float(item.get("width", 82))
 			# Reserve room for backs without stretching the 82px front card.
 			var stack_margin := MarginContainer.new()
@@ -143,9 +143,9 @@ func _build_card_scroll(deck: Dictionary) -> ScrollContainer:
 			stack_margin.add_child(compact)
 			cards.add_child(stack_margin)
 		else:
-			var empty_slot: Control = EmptySlotView.new()
+			var empty_slot := EmptySlotView.new()
 			var slot_kind := "divider" if kind == "divider" else "rare" if kind == "rare-slot" else "normal"
-			empty_slot.call("configure", slot_kind)
+			empty_slot.configure(slot_kind, int(item.get("count", 1)))
 			cards.add_child(empty_slot)
 	return scroll
 
@@ -234,10 +234,10 @@ func _on_panel_mouse_exited() -> void:
 
 func _panel_style() -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color("#0c0d0c", 0.96)
-	style.border_color = Color("#db8a3d")
+	style.bg_color = Color("#23201b")
+	style.border_color = Color("#a68750")
 	style.set_border_width_all(1)
-	style.set_corner_radius_all(5)
+	style.set_corner_radius_all(8)
 	style.shadow_color = Color(0.0, 0.0, 0.0, 0.48)
 	style.shadow_size = 12
 	return style
@@ -246,6 +246,6 @@ func _panel_style() -> StyleBoxFlat:
 func _divider_style() -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color.TRANSPARENT
-	style.border_color = Color("#4c4538")
+	style.border_color = Color("#574b39")
 	style.border_width_top = 1
 	return style

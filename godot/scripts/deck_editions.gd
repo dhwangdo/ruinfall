@@ -1,15 +1,12 @@
 extends RefCounted
 class_name PortDeckEditions
 
-const CardStickers = preload("res://scripts/stickers.gd")
-const BASE_IDS: Array[String] = [
+const IDS: Array[String] = [
 	"firstSolitaire", "quickHammer", "sharpLight", "cycle",
 	"ace", "openingRoll", "ambush", "starBarrier",
 	"gambit", "bigPocket", "reverse", "eclipse", "firstSolitaire2", "quickHammer2", "sharpLight2",
 	"fantastic", "freeEdit", "royal", "arcana", "recycle", "rebirth", "gambit3", "cycle3",
 ]
-const STICKER_IDS: Array[String] = ["prism"]
-const IDS := BASE_IDS + STICKER_IDS if CardStickers.ENABLED else BASE_IDS
 const UPGRADES := {
 	"firstSolitaire": "firstSolitaire2", "quickHammer": "quickHammer2", "sharpLight": "sharpLight2",
 	"gambit": "gambit3", "cycle": "cycle3",
@@ -20,7 +17,7 @@ const SCORES := {
 	"rebirth": 3, "gambit3": 3, "cycle3": 3,
 	"firstSolitaire": 1, "quickHammer": 1, "sharpLight": 1, "cycle": 1,
 	"ace": 1, "openingRoll": 1,
-	"gambit": 2, "prism": 2, "bigPocket": 2,
+	"gambit": 2, "bigPocket": 2,
 	"fantastic": 3, "recycle": 3,
 	"freeEdit": 3, "royal": 3, "arcana": 3,
 	"giftFromFuture": 0,
@@ -31,7 +28,6 @@ const NAMES := {
 	"rebirth": "윤회", "gambit3": "갬빗", "cycle3": "순환",
 	"firstSolitaire": "추가 솔리테어 행동", "quickHammer": "자동망치",
 	"sharpLight": "날카로운 빛", "cycle": "순환", "gambit": "갬빗",
-	"prism": "프리즘",
 	"fantastic": "압축",
 	"freeEdit": "자유 편집", "royal": "로열",
 	"ace": "에이스", "openingRoll": "오프닝 롤", "bigPocket": "큰 주머니", "arcana": "아르카나",
@@ -53,7 +49,6 @@ const DESCRIPTIONS := {
 	"sharpLight": "내 광채의 피해량이 3 증가합니다.",
 	"cycle": "매 턴 처음으로 손패에서 카드를 버리면 무작위 카드 2장을 뽑습니다.",
 	"gambit": "전투 시작 시 무작위 카드 4장을 뽑고 에너지 2를 얻습니다. 덱 용량 -20.",
-	"prism": "내 광채가 무작위 스티커를 얻습니다.",
 	"fantastic": "파일에 카드를 4장씩 놓습니다. 덱 용량 -20%.",
 	"freeEdit": "안전 구역 밖에서도 이 덱을 자유롭게 편집할 수 있습니다.",
 	"royal": "모든 슬롯이 희귀 슬롯으로 바뀝니다.",
@@ -66,8 +61,7 @@ const DESCRIPTIONS := {
 }
 const TIER_COLORS := {1: "#00c8ff", 2: "#e040fb", 3: "#ffc400"}
 const PERSISTENT_BATTLE_IDS := ["firstSolitaire", "sharpLight", "cycle", "ace", "bigPocket", "arcana", "recycle",
-	"starBarrier", "reverse", "eclipse", "firstSolitaire2", "sharpLight2", "rebirth", "cycle3"] + \
-	(STICKER_IDS if CardStickers.ENABLED else [])
+	"starBarrier", "reverse", "eclipse", "firstSolitaire2", "sharpLight2", "rebirth", "cycle3"]
 const COLORS := {
 	"ambush": TIER_COLORS[1], "starBarrier": TIER_COLORS[1],
 	"reverse": TIER_COLORS[2], "eclipse": TIER_COLORS[2], "firstSolitaire2": TIER_COLORS[2],
@@ -75,7 +69,6 @@ const COLORS := {
 	"rebirth": TIER_COLORS[3], "gambit3": TIER_COLORS[3], "cycle3": TIER_COLORS[3],
 	"firstSolitaire": TIER_COLORS[1], "quickHammer": TIER_COLORS[1],
 	"sharpLight": TIER_COLORS[1], "cycle": TIER_COLORS[1], "gambit": TIER_COLORS[2],
-	"prism": TIER_COLORS[2],
 	"fantastic": TIER_COLORS[3],
 	"freeEdit": TIER_COLORS[3], "royal": TIER_COLORS[3], "recycle": TIER_COLORS[3],
 	"ace": TIER_COLORS[1], "openingRoll": TIER_COLORS[1], "bigPocket": TIER_COLORS[2], "arcana": TIER_COLORS[3],
@@ -106,7 +99,7 @@ static func is_future_gift(deck: Dictionary) -> bool:
 static func rare_slot_capacity(deck: Dictionary) -> int:
 	if deck.get("editions", []).has("royal"):
 		return int(deck.get("capacity", 0))
-	return int(deck.get("rare_slot_capacity", deck.get("rareSlotCapacity", 0)))
+	return int(deck.get("rare_slot_capacity", deck.get("rareSlotCapacity", 0))) + int(deck.get("blessing_slots", 0))
 
 
 static func roll(budget: int, random: RandomNumberGenerator) -> Array[String]:

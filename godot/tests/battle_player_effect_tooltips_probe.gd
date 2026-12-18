@@ -65,7 +65,8 @@ func _run() -> void:
 		debuffs += int(section.kind == "debuff")
 		editions += int(section.kind == "edition")
 	assert(debuffs == 5 and editions == 2)
-	for title in ["약화 2", "취약 3", "힘 4", "강인함 5", "방어 12", "마법 저항 2", "턴 종료 시 감소", "예지", "철의 노래", "광행시간"]:
+	for title in ["약화 2", "취약 3", "힘 4", "강인함 5", "방어 12", "마법 저항 2", "턴 종료 시 감소",
+			"예지", "철의 노래", "지연 광선", "룰 : 외상", "룰 : 진화의 나선"]:
 		assert(titles.has(title), "Missing effect: " + title)
 	var view: Control = game.card_info_tooltip._get_ref(game.card_info_tooltip._view_ref)
 	assert(view != null and view.modulate.a == 1.0)

@@ -1,7 +1,6 @@
 extends RefCounted
 class_name PortMapGateRules
 
-const Stickers = preload("res://scripts/stickers.gd")
 const DeckEditions = preload("res://scripts/deck_editions.gd")
 const EnemyCatalog = preload("res://scripts/enemy_catalog.gd")
 const RunEconomy = preload("res://scripts/run_economy.gd")
@@ -16,7 +15,6 @@ const ALL_OPTION_KINDS: Array[String] = [
 	"hp",
 	"proof_low_hp",
 	"proof_deck_rare_count",
-	"proof_deck_sticker_count",
 	"proof_deck_edition_count",
 	"proof_deck_keyword",
 	"proof_region_wins",
@@ -110,7 +108,7 @@ static func _option_enabled(kind: String) -> bool:
 		return RunEconomy.GOLD_ENABLED
 	if kind.begins_with("inv_"):
 		return false
-	return Stickers.ENABLED or kind != "proof_deck_sticker_count"
+	return kind != "proof_deck_sticker_count"
 
 
 static func _legacy_options(region_index: int, rng: RandomNumberGenerator) -> Array[Dictionary]:
@@ -137,8 +135,6 @@ static func _build_option(kind: String, region_number: int, rng: RandomNumberGen
 			return {"category": "condition", "kind": "proof_low_hp", "threshold": rng.randi_range(1, 15)}
 		"proof_deck_rare_count":
 			return {"category": "condition", "kind": "proof_deck_rare_count", "threshold": rng.randi_range(2, mini(5, 2 + region_number))}
-		"proof_deck_sticker_count":
-			return {"category": "condition", "kind": "proof_deck_sticker_count", "threshold": rng.randi_range(2, mini(6, 2 + region_number))}
 		"proof_deck_edition_count":
 			return {"category": "condition", "kind": "proof_deck_edition_count", "threshold": 1 if (region_number <= 1 or rng.randf() < 0.65) else 2}
 		"proof_deck_keyword":
@@ -237,46 +233,40 @@ static func option_display_parts(option: Dictionary, eval: Dictionary = {}) -> D
 		"gate_key":
 			return {"tag": tag, "before": "열쇠 1장 소모", "after": ""}
 		"gold":
-			return {"tag": tag, "before": "", "currency": true, "sticker_id": "", "after": "%d 소모" % int(option.get("amount", 0))}
+			return {"tag": tag, "before": "", "currency": true, "after": "%d 소모" % int(option.get("amount", 0))}
 		"hp":
-			return {"tag": tag, "before": "체력 %d 소모" % int(option.get("amount", 0)), "sticker_id": "", "after": ""}
+			return {"tag": tag, "before": "체력 %d 소모" % int(option.get("amount", 0)), "after": ""}
 		"proof_low_hp":
-			return {"tag": tag, "before": "체력 %d 이하" % int(option.get("threshold", 10)), "sticker_id": "", "after": ""}
+			return {"tag": tag, "before": "체력 %d 이하" % int(option.get("threshold", 10)), "after": ""}
 		"proof_deck_rare_count":
-			return {"tag": tag, "before": "희귀 카드 %d장 이상 덱%s" % [int(option.get("threshold", 2)), deck_suffix], "sticker_id": "", "after": ""}
-		"proof_deck_sticker_count":
-			return {"tag": tag, "before": "스티커 카드 %d장 이상 덱%s" % [int(option.get("threshold", 2)), deck_suffix], "sticker_id": "", "after": ""}
+			return {"tag": tag, "before": "희귀 카드 %d장 이상 덱%s" % [int(option.get("threshold", 2)), deck_suffix], "after": ""}
 		"proof_deck_edition_count":
-			return {"tag": tag, "before": "에디션 %d개 이상 덱%s" % [int(option.get("threshold", 1)), deck_suffix], "sticker_id": "", "after": ""}
+			return {"tag": tag, "before": "에디션 %d개 이상 덱%s" % [int(option.get("threshold", 1)), deck_suffix], "after": ""}
 		"proof_deck_keyword":
-			return {"tag": tag, "before": "%s 관련 카드가 %d종 이상 든 덱%s" % [str(option.get("keyword_label", "")), int(option.get("threshold", 2)), deck_suffix], "sticker_id": "", "after": ""}
+			return {"tag": tag, "before": "%s 관련 카드가 %d종 이상 든 덱%s" % [str(option.get("keyword_label", "")), int(option.get("threshold", 2)), deck_suffix], "after": ""}
 		"proof_region_wins":
 			var text := "이번 지역 전투 %d승 이상" % int(option.get("threshold", 4))
 			if eval.has("current_count"):
 				text += " (현재 %d승)" % int(eval["current_count"])
-			return {"tag": tag, "before": text, "sticker_id": "", "after": ""}
+			return {"tag": tag, "before": text, "after": ""}
 		"proof_kill_enemy":
 			var ename := str(option.get("enemy_name", ""))
 			var text := "%s %d마리 처치" % [ename, int(option.get("threshold", 2))]
 			if eval.has("current_count"):
 				text += " (현재 : %d)" % int(eval["current_count"])
-			return {"tag": tag, "before": "", "enemy_name": ename, "sticker_id": "", "after": text}
+			return {"tag": tag, "before": "", "enemy_name": ename, "after": text}
 		"proof_leap_of_faith":
-			return {"tag": tag, "before": "이번 지역에서 ", "terrain_kind": "leapOfFaith", "sticker_id": "", "after": "사용"}
+			return {"tag": tag, "before": "이번 지역에서 ", "terrain_kind": "leapOfFaith", "after": "사용"}
 		"debt_random_debuff":
-			return {"tag": tag, "before": "다음 전투 무작위 디버프 %d" % int(option.get("amount", 2)), "sticker_id": "", "after": ""}
+			return {"tag": tag, "before": "다음 전투 무작위 디버프 %d" % int(option.get("amount", 2)), "after": ""}
 		"debt_enemy_strength":
-			return {"tag": tag, "before": "다음 전투 적 힘 +%d" % int(option.get("amount", 2)), "sticker_id": "", "after": ""}
-	return {"tag": tag, "before": "", "sticker_id": "", "after": ""}
+			return {"tag": tag, "before": "다음 전투 적 힘 +%d" % int(option.get("amount", 2)), "after": ""}
+	return {"tag": tag, "before": "", "after": ""}
 
 
 static func option_title(option: Dictionary, eval: Dictionary = {}) -> String:
 	var parts := option_display_parts(option, eval)
 	var prefix := "%s - " % parts["tag"] if not str(parts["tag"]).is_empty() else ""
-	var sid := str(parts.get("sticker_id", ""))
-	if not sid.is_empty():
-		var sname := str(Stickers.STICKERS.get(sid, {}).get("name", sid))
-		return "%s%s%s%s" % [prefix, parts["before"], sname, parts["after"]]
 	if bool(parts.get("currency", false)):
 		return "%s%s골드 %s" % [prefix, parts["before"], parts["after"]]
 	if not str(parts.get("terrain_kind", "")).is_empty():
@@ -346,19 +336,6 @@ static func evaluate_option(run_state: Dictionary, option: Dictionary, region_in
 				if count >= threshold and matched_name.is_empty():
 					matched_name = str(deck.get("name", ""))
 			return {"ok": not matched_name.is_empty(), "matched_deck_name": matched_name, "status": "최대 %d장 / 기준 %d장" % [best_rare, threshold]}
-		"proof_deck_sticker_count":
-			var threshold := int(option.get("threshold", 2))
-			var best_stk := 0
-			var matched_name := ""
-			for deck in _owned_decks(run_state):
-				var count := 0
-				for raw_card in deck.get("cards", []):
-					if raw_card is Dictionary and not Stickers.card_sticker_ids(raw_card as Dictionary).is_empty():
-						count += 1
-				best_stk = maxi(best_stk, count)
-				if count >= threshold and matched_name.is_empty():
-					matched_name = str(deck.get("name", ""))
-			return {"ok": not matched_name.is_empty(), "matched_deck_name": matched_name, "status": "최대 %d장 / 기준 %d장" % [best_stk, threshold]}
 		"proof_deck_edition_count":
 			var threshold := int(option.get("threshold", 1))
 			var best_ed := 0
@@ -432,7 +409,7 @@ static func apply_option(run_state: Dictionary, option: Dictionary, region_index
 		"hp":
 			run_state["player_hp"] = maxi(1, int(run_state.get("player_hp", 1)) - int(option.get("amount", 0)))
 			return true
-		"proof_low_hp", "proof_deck_rare_count", "proof_deck_sticker_count", \
+		"proof_low_hp", "proof_deck_rare_count", \
 				"proof_deck_edition_count", "proof_deck_keyword", "proof_region_wins", \
 				"proof_kill_enemy", "proof_leap_of_faith":
 			return true

@@ -16,14 +16,11 @@ from scipy.optimize import minimize
 from scipy.special import logsumexp
 
 ROOT = Path(__file__).resolve().parents[2]
-STICKER_SOURCE = (ROOT / "godot/scripts/stickers.gd").read_text(encoding="utf-8")
-STICKERS_ENABLED = re.search(r"^const ENABLED := (true|false)$", STICKER_SOURCE, re.M)[1] == "true"
-A_INT = [12, 8, 5, 15, 5 if STICKERS_ENABLED else 0]
+# The last coordinate stays zero to preserve the serialized table layout.
+A_INT = [12, 8, 5, 15, 0]
 A = np.array(A_INT, dtype=np.float64)
-MEAN_BASE = np.array([1.0, .9375, .3125, .3, .5])
-MEAN_GROWTH = np.array([.5, .375, .125, .3, .25])
-if not STICKERS_ENABLED:
-    MEAN_BASE[4] = MEAN_GROWTH[4] = 0.0
+MEAN_BASE = np.array([1.0, .9375, .3125, .3, 0.])
+MEAN_GROWTH = np.array([.5, .375, .125, .3, 0.])
 MINIMUM_BASIC_CARDS = 2
 SIGMA_BASE, SIGMA_GROWTH = 6., 2.
 CAP_SIGMA_BASE, CAP_SIGMA_GROWTH = 3.5, .35
@@ -36,9 +33,7 @@ def edition_ids(group):
     return re.findall(r'"([^"]+)"', source)
 
 
-EDITION_IDS = edition_ids("BASE_IDS")
-if STICKERS_ENABLED:
-    EDITION_IDS.extend(edition_ids("STICKER_IDS"))
+EDITION_IDS = edition_ids("IDS")
 EDITION_SCORE_MAP = {
     key: int(value)
     for key, value in re.findall(r'"([^"\n]+)": (\d+)', re.search(r"const SCORES := \{(.*?)\}", EDITION_SOURCE, re.S)[1])
@@ -74,7 +69,7 @@ def fit(region):
     score_cap = int(math.ceil(score_mean + 7.0 * sigma))
     upper = [min(score_cap // points, EDITION_TOTAL if i == 3 else 100) if points else 0
              for i, points in enumerate(A_INT)]
-    capacity_points, filled_points, empty_points, edition_points, sticker_points = A_INT
+    capacity_points, filled_points, empty_points, edition_points, _ = A_INT
 
     # Enumerate all valid integer states within the score cap (tail probability < 1e-5).
     states = []
@@ -89,19 +84,13 @@ def fit(region):
             for y2 in range(min(upper[2], rem1 // empty_points) + 1):
                 rem2 = rem1 - empty_points * y2
                 for y1 in range(min(upper[1], rem2 // filled_points) + 1):
-                    rem3 = rem2 - filled_points * y1
-                    max_w = min(upper[4], rem3 // sticker_points) if sticker_points else 0
-                    best_w = -1
                     for gambit, compression in pats:
                         cap = cap_base - 20 * gambit
                         if compression:
                             cap = (cap * 4) // 5
                         if cap > 0 and y1 + y2 + MINIMUM_BASIC_CARDS <= cap:
-                            # Generated stickers need distinct special-or-higher hosts.
-                            best_w = max(best_w, min(max_w, cap - y2 - MINIMUM_BASIC_CARDS))
-                    if best_w >= 0:
-                        for w in range(best_w + 1):
-                            states.append((x, y1, y2, z, w))
+                            states.append((x, y1, y2, z, 0))
+                            break
 
     v = np.array(states, dtype=np.int16)
     s_centered = v @ A - score_mean
@@ -135,7 +124,7 @@ def fit(region):
     actual_mean = p @ v
     centered = v - actual_mean
     actual_cov = (centered.T * p) @ centered
-    # The disabled sticker coordinate is constant, so it has no principal direction.
+    # The fifth coordinate is constant, so it has no principal direction.
     active = A > 0
     eigenvalues, eigenvectors = np.linalg.eigh(actual_cov[np.ix_(active, active)])
 
@@ -150,11 +139,9 @@ def fit(region):
                  - total_rare_beta * (filled + empty - mean[1] - mean[2]) ** 2)
     capacity_steps = np.arange(upper[0] + 1)
     editions = np.arange(upper[3] + 1)
-    stickers = np.arange(upper[4] + 1)
     groups = [
         (capacity_points * capacity_steps, h[0] * capacity_steps - cap_beta * (capacity_steps - mean[0]) ** 2),
         (edition_points * editions, h[3] * editions),
-        (sticker_points * stickers, h[4] * stickers),
         (rare_scores[allowed_rare], rare_logs[allowed_rare]),
     ]
 
@@ -246,7 +233,6 @@ if __name__ == "__main__":
                 cap_sigma_base=CAP_SIGMA_BASE,
                 cap_sigma_growth=CAP_SIGMA_GROWTH,
                 minimum_basic_cards=MINIMUM_BASIC_CARDS,
-                generated_sticker_rarities=["special", "rare", "legendary"] if STICKERS_ENABLED else [],
                 regions=records,
             ),
             separators=(",", ":"),

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="438" height="618" viewBox="0 0 146 206">
+  <g fill="none" stroke="#313a61" stroke-width="1.75">
+  <path d="M86 -29C82 56 218 129 74 74C-42 29 -20 118 41 134C106 151 54 202 97 233" transform="translate(1 -5)"/>
+  <path d="M111 -29C86 48 241 140 69 82C-31 48 0 113 55 127C140 154 57 179 123 233" transform="translate(1 4)"/>
+  </g>
+  <path d="M86 -29C82 56 218 129 74 74C-42 29 -20 118 41 134C106 151 54 202 97 233L123.0 233.0C57.0 179.0 140.0 154.0 55.0 127.0C0.0 113.0 -31.0 48.0 69.0 82.0C241.0 140.0 86.0 48.0 111.0 -29.0Z" fill="#313a61"/>
+  <path transform="translate(102.0 48.67) scale(1.0)" d="M0 -15 Q1.6 -2.5 12 0Q1.6 2.5 0 15Q-1.6 2.5 -12 0Q-1.6 -2.5 0 -15Z" fill="#313a61" stroke="#10162e" stroke-width="2.6"/>
+  <path transform="translate(109.0 182.0) scale(0.9)" d="M0 -15 Q1.6 -2.5 12 0Q1.6 2.5 0 15Q-1.6 2.5 -12 0Q-1.6 -2.5 0 -15Z" fill="#313a61" stroke="#10162e" stroke-width="2.6"/>
+  <path transform="translate(51.0 172.0) scale(0.59)" d="M0 -15 Q1.6 -2.5 12 0Q1.6 2.5 0 15Q-1.6 2.5 -12 0Q-1.6 -2.5 0 -15Z" fill="#313a61" stroke="#10162e" stroke-width="2.6"/>
+  <path transform="translate(43.0 39.0) scale(0.5)" d="M0 -15 Q1.6 -2.5 12 0Q1.6 2.5 0 15Q-1.6 2.5 -12 0Q-1.6 -2.5 0 -15Z" fill="#313a61" stroke="#10162e" stroke-width="2.6"/>
+</svg>

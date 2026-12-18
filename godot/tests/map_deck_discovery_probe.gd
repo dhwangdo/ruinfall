@@ -67,7 +67,7 @@ func _check_wayfinder_quotas() -> void:
 
 	var terrain_groups := [
 		["demolitionSite", "demolitionSite", "demolitionSite"],
-		["cardTransmuter", "tinkerer", "stickerAltar", "wayfinder"],
+		["cardTransmuter", "wayfinder"],
 	]
 	var terrain_positions: Array = []
 	for row in range(terrain_groups.size()):

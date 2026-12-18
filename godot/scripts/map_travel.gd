@@ -2,7 +2,6 @@ extends RefCounted
 class_name PortMapTravel
 
 const MapRules = preload("res://scripts/map_rules.gd")
-const GoldThread = preload("res://scripts/gold_thread.gd")
 const RunEconomy = preload("res://scripts/run_economy.gd")
 const VISION_RADIUS := MapRules.PLAYER_VISION_RADIUS
 const ALERT_RESET_DISTANCE := 5
@@ -67,26 +66,15 @@ static func find_enemy_avoiding_route(
 	var approach := MapRules.is_bump_tile(map_data, target)
 	if not seen.has(target) or (not approach and not MapRules.is_walkable(map_data, target)):
 		return []
-	var source_room := GoldThread.room_at(map_data, start)
-	var target_room := GoldThread.room_at(map_data, target)
-	if not source_room.is_empty():
-		if not target_room.is_empty() and target_room.center == source_room.center:
-			return GoldThread.straight_route(source_room, target)
-		if start != source_room.spool:
-			return []
-	if not target_room.is_empty() and target != target_room.spool:
-		return []
 
 	var map_walkable: Dictionary = map_data.get("walkable", {})
 	var room_types: Dictionary = map_data.get("room_types", {})
 	var walkable: Dictionary = {}
 	for seen_position in seen.keys():
-		if map_walkable.has(seen_position) and room_types.get(seen_position) not in ["mercury", GoldThread.TERRAIN] \
+		if (map_walkable.has(seen_position) or (not map_data.get("wax_flight", false) and map_data.get("flyable", {}).has(seen_position))) and room_types.get(seen_position) != "mercury" \
 				and not MapRules.is_bump_tile(map_data, seen_position):
 			walkable[seen_position] = true
 	walkable[start] = true
-	if not target_room.is_empty():
-		walkable[target] = true
 	if approach:
 		# Include the final direction in turn scoring but never execute that step.
 		walkable[target] = true
@@ -286,7 +274,7 @@ static func find_safe_path(map_data: Dictionary, start: Vector2i, defeated_enemi
 		progress["target"] = INVALID_POSITION
 	if not progress.has("route"):
 		progress["route"] = []
-	if not seen.has(start) or not MapRules.is_walkable(map_data, start) or not GoldThread.room_at(map_data, start).is_empty():
+	if not seen.has(start) or not MapRules.is_walkable(map_data, start):
 		progress["route"] = []
 		progress["target"] = INVALID_POSITION
 		progress["stop_reason"] = "unsafe"
@@ -363,7 +351,7 @@ static func find_safe_path(map_data: Dictionary, start: Vector2i, defeated_enemi
 		for direction in DIRECTIONS:
 			var neighbor: Vector2i = position + direction
 			if parents.has(neighbor) or not seen.has(neighbor) or not map_walkable.has(neighbor) \
-					or avoided.has(neighbor) or room_types.get(neighbor) in ["mercury", "gatewayBoss", GoldThread.TERRAIN] or MapRules.is_bump_tile(map_data, neighbor):
+					or avoided.has(neighbor) or room_types.get(neighbor) in ["mercury", "gatewayBoss"] or MapRules.is_bump_tile(map_data, neighbor):
 				continue
 			parents[neighbor] = position
 			distances[neighbor] = distance + 1
@@ -460,7 +448,7 @@ static func _blocked_rooms_from_history(map_data: Dictionary, history: Dictionar
 
 
 static func _is_known_safe_tile(map_data: Dictionary, position: Vector2i, avoided: Dictionary) -> bool:
-	if map_data.get("room_types", {}).get(position) in ["gatewayBoss", GoldThread.TERRAIN]:
+	if map_data.get("room_types", {}).get(position) == "gatewayBoss":
 		return false
 	return map_data.get("seen", {}).has(position) and MapRules.is_walkable(map_data, position) \
 		and not avoided.has(position) and map_data.get("room_types", {}).get(position) != "mercury"

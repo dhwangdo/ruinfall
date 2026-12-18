@@ -1,10 +1,8 @@
-extends Control
+extends RefCounted
 
-const BAND := Color("#172f50")
-const FRAME := Color("#315474")
-const PAPER := Color("#dde6eb")
-const INK := Color("#254a6e", 0.235)
-const HEADER_HEIGHT := preload("res://scripts/card_visual_scale.gd").HEADER_HEIGHT
+const BAND := Color("#254567")
+const PAPER := Color("#f2f2ed")
+const INK := Color("#204569", 0.175)
 
 # Visual classification only. Existing saves and deck rules keep their original rarity.
 const ILLUSTRATIONS := {
@@ -19,19 +17,5 @@ const ILLUSTRATIONS := {
 	"kaleidoscope": preload("res://assets/cards/event/kaleidoscope.svg"),
 }
 
-@export var illustration: Texture2D
-
-
 static func applies_to(card: Dictionary) -> bool:
 	return ILLUSTRATIONS.has(card.get("effect", ""))
-
-
-func _init(card: Dictionary = {}) -> void:
-	illustration = ILLUSTRATIONS.get(card.get("effect", ""))
-	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-
-
-func _draw() -> void:
-	if illustration and size.y > HEADER_HEIGHT:
-		var area := Rect2(0, HEADER_HEIGHT, size.x, size.y - HEADER_HEIGHT)
-		draw_texture_rect(illustration, area, false, INK)

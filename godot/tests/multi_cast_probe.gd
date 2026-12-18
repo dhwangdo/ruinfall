@@ -39,15 +39,21 @@ func _play(s: Dictionary, c: Dictionary) -> Dictionary:
 	return Rules.play_card(s, int(c["id"]))
 
 
+func _play_leo(s: Dictionary) -> Dictionary:
+	var next := _play(s, _card("leo"))
+	assert(next.pending_draws == 1)
+	return Rules.draw_from_file(next, 2)
+
+
 func _initialize() -> void:
-	# 1. 레오 + 대담한 일격: deals 18 twice AND grants [8, 10, 15] dice twice (6 dice total)
+	# 1. 레오 + 주사위 강타: deals 18 twice AND grants [8, 10, 15] dice twice (6 dice total)
 	var s := _state([100, 100])
-	s = _play(s, _card("leo"))
+	s = _play_leo(s)
 	s = _play(s, _card("dice_bold_strike"))
 	assert(s["enemies"][0]["hp"] == 64, "Leo + bold strike must deal 36 total")
 	assert(s["dice"] == [8, 10, 15, 8, 10, 15], "Leo + bold strike must grant 3 dice twice, got: %s" % [s["dice"]])
 
-	# 2. 연사 + 대담한 일격: same full repeat, consumes rapid_fire after attack
+	# 2. 연사 + 주사위 강타: same full repeat, consumes rapid_fire after attack
 	s = _state([100, 100])
 	s = _play(s, _card("rapid_fire"))
 	assert(Rules.rapid_fire_stacks(s) == 1)
@@ -60,7 +66,7 @@ func _initialize() -> void:
 	var hit_enemy_2 := false
 	for seed_val in range(1, 40):
 		var st := _state([10, 100, 100], seed_val)
-		st = _play(st, _card("leo"))
+		st = _play_leo(st)
 		st = _play(st, _card("dice_bold_strike"))
 		assert(st["enemies"][0]["hp"] == 0, "Enemy 0 must die on cast 1")
 		assert(st["dice"] == [8, 10, 15, 8, 10, 15])
@@ -73,29 +79,29 @@ func _initialize() -> void:
 			hit_enemy_2 = true
 	assert(hit_enemy_1 and hit_enemy_2, "Retargeting must choose randomly among living enemies")
 
-	# 4. 레오 + 파쇄: cast 1 applies vuln 1, cast 2 benefits from vuln 1 (6 + 9 = 15 dmg, vuln 2)
+	# 4. 레오 + 균열 내기: cast 1 applies vuln 1, cast 2 benefits from vuln 1 (6 + 9 = 15 dmg, vuln 2)
 	s = _state([100])
-	s = _play(s, _card("leo"))
+	s = _play_leo(s)
 	s = _play(s, _card("shatter"))
 	assert(s["enemies"][0]["hp"] == 85 and s["enemies"][0]["vulnerable"] == 2)
 
 	# 5. 레오 + 기초 연격 repeats the complete two-hit card effect.
 	s = _state([100])
-	s = _play(s, _card("leo"))
+	s = _play_leo(s)
 	s = _play(s, _card("double_hit", "기초 연격"))
 	assert(s["enemies"][0]["hp"] == 84)
 
 	# 6. 레오 + 광채: cast 1 deals 4, cast 2 deals 8 (total 12, radiance_played_this_turn == 2)
 	s = _state([100])
-	s = _play(s, _card("leo"))
+	s = _play_leo(s)
 	var rad := Catalog.create_radiance_card(9001)
 	s = _play(s, rad)
 	assert(s["enemies"][0]["hp"] == 88 and int(s["radiance_played_this_turn"]) == 2)
 
-	# 7. 레오 + 서프라이즈: killing enemy 0 on cast 1 saves 12+ die for living enemy 1 on cast 2
+	# 7. 레오 + 행운의 칼날: killing enemy 0 on cast 1 saves 12+ die for living enemy 1 on cast 2
 	s = _state([5, 100])
 	s["dice"] = [14]
-	s = _play(s, _card("leo"))
+	s = _play_leo(s)
 	s = _play(s, _card("dice_lucky_punch"))
 	assert(s["enemies"][0]["hp"] == 0 and s["enemies"][0]["weak"] == 0)
 	assert(s["enemies"][1]["hp"] == 93 and s["enemies"][1]["weak"] == 1 and s["enemies"][1]["vulnerable"] == 1)
@@ -104,7 +110,7 @@ func _initialize() -> void:
 	# 8. 레오 + 승부수 (+10 bonus): 1 qualifying die -> cast 1 deals 20, cast 2 deals 10 = 30 total
 	s = _state([100])
 	s["dice"] = [10]
-	s = _play(s, _card("leo"))
+	s = _play_leo(s)
 	s = _play(s, _card("dice_gamble_strike"))
 	assert(s["enemies"][0]["hp"] == 70 and s["dice"].is_empty())
 
@@ -133,9 +139,9 @@ func _initialize() -> void:
 	s = _play(s, _card("parallel_mirror"))
 	assert(s["hand"].size() == 8, "Echo + parallel_mirror must double 3 times (1->8), got %d" % s["hand"].size())
 
-	# 12. 레오 + 정리 타격: 2 attacks, 2 file-top discards, 2 draws
+	# 12. 레오 + 쳐내기: 2 attacks, 2 file-top discards, 2 draws
 	s = _state([100])
-	s = _play(s, _card("leo"))
+	s = _play_leo(s)
 	s = _play(s, _card("boomerang"))
 	assert(s["enemies"][0]["hp"] == 82)
 	assert(s["pending_pile_operation"] == "discardTop" and int(s["pending_pile_operation_count"]) == 2)
@@ -165,10 +171,10 @@ func _initialize() -> void:
 	s = _play(s, _card("dice_throw"))
 	assert(s["enemies"][0]["hp"] == 200 - 48 and s["dice"] == [10, 10, 10, 10])
 
-	# 15. 레오 + 일점 돌파: killing enemy 0 & enemy 1 gives +6 energy and +4 pending draws
+	# 15. 레오 + 마무리 일격: killing enemy 0 & enemy 1 gives +6 energy and +4 pending draws
 	s = _state([8, 8, 100])
 	s["energy"] = 10
-	s = _play(s, _card("leo"))
+	s = _play_leo(s)
 	s["energy"] = 1
 	s["piles"] = [[_card("defend"), _card("defend"), _card("defend"), _card("defend"), _card("defend")]]
 	# Ensure cast 2 hits enemy 1 by giving enemy 2 hp 8 too

@@ -1,6 +1,5 @@
 extends RefCounted
 
-const CardStickers = preload("res://scripts/stickers.gd")
 const MAX_FILE_HEIGHT := 7
 
 
@@ -92,9 +91,7 @@ static func move_error(state: Dictionary, payload: Dictionary, target_file: int)
 	return ""
 
 
-static func solitaire_star_cost(state: Dictionary, card: Dictionary, from_hand := false) -> int:
+static func solitaire_star_cost(state: Dictionary, _card: Dictionary, from_hand := false) -> int:
 	if from_hand and state.get("deck_editions", []).has("reverse"):
 		return -1
-	if int(state.get("temporary_solitaire_actions", 0)) > 0 and CardStickers.solitaire_star_cost(card) > 0:
-		return 0
-	return CardStickers.solitaire_star_cost(card)
+	return 0 if int(state.get("temporary_solitaire_actions", 0)) > 0 else 1

@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="296" height="340" viewBox="0 0 148 170">
-  <g fill="white" transform="translate(32 98) rotate(-18) scale(1.254) translate(-74 -77)">
+<svg xmlns="http://www.w3.org/2000/svg" width="286" height="328" viewBox="0 0 143 164">
+  <g transform="matrix(1.2054 0 0 1.2055 -72.9018 27.9726)" fill="white">
     <g stroke="white" stroke-width="1.55" stroke-linejoin="round" stroke-linecap="round" fill="none">
       <path d="M54 52C36 48 19 58 20 80C18 111 46 133 79 144C95 149 116 155 122 144C128 128 123 91 111 72L111 65Q119 60 130 61L129 52L113 53L126 46L122 38L102 49Q105 30 94 24L99 11L92 8L87 21L80 19L80 6L72 6L72 19L66 21L62 10L55 13L60 26Q54 31 52 39L47 24L33 29L39 49Q25 50 23 56Q20 63 23 68"/>
       <path d="M40 49Q44 47 53 52Q46 58 43 68Q41 84 23 86M50 54Q60 52 66 59Q55 71 49 73L43 72 M52 41Q49 48 57 53M66 56Q61 41 71 35Q81 29 88 42M57 70C83 74 69 44 115 36L109 26Q71 34 67 57M86 62Q99 59 110 71M86 54L95 51Q89 60 98 60Q103 54 112 53M65 73C80 87 83 51 99 66Q103 72 110 73M42 86Q59 74 68 83C96 107 75 116 106 143"/>

@@ -1,12 +1,16 @@
 extends Control
 
+const Quantity = preload("res://scripts/card_quantity.gd")
+const FullFace = preload("res://scripts/full_card_face.gd")
 const SLOT_SIZE := Vector2(82.0, 82.0)
-const DIVIDER_SIZE := Vector2(11.0, 82.0)
+const DIVIDER_SIZE := Vector2(7.0, 82.0)
 
 var slot_kind: String = "normal"
+var count := 1
 
 
-func configure(kind: String) -> void:
+func configure(kind: String, amount := 1) -> void:
+	count = amount
 	slot_kind = kind
 	custom_minimum_size = DIVIDER_SIZE if slot_kind == "divider" else SLOT_SIZE
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -20,25 +24,21 @@ func _ready() -> void:
 
 func _draw() -> void:
 	if slot_kind == "divider":
-		draw_rect(Rect2(Vector2(5.0, 0.0), Vector2(1.0, size.y)), Color(232.0 / 255.0, 228.0 / 255.0, 218.0 / 255.0, 0.42), true)
+		draw_rect(Rect2(3, 14, 1, 54), Color("#a68750"))
 		return
 	var rare := slot_kind == "rare"
-	var fill := Color(213.0 / 255.0, 169.0 / 255.0, 40.0 / 255.0, 0.18) if rare else Color(1.0, 1.0, 1.0, 0.045)
-	var edge := Color(213.0 / 255.0, 169.0 / 255.0, 40.0 / 255.0, 0.88) if rare else Color(1.0, 1.0, 1.0, 0.25)
-	var radius := 4.0 if rare else 3.0
-	var fill_style := StyleBoxFlat.new()
-	fill_style.bg_color = fill
-	fill_style.set_corner_radius_all(int(radius))
-	draw_style_box(fill_style, Rect2(Vector2.ZERO, size))
-	var left := 0.5
-	var top := 0.5
-	var right := maxf(left, size.x - 0.5)
-	var bottom := maxf(top, size.y - 0.5)
-	draw_dashed_line(Vector2(left + radius, top), Vector2(right - radius, top), edge, 1.0, 5.0, true)
-	draw_dashed_line(Vector2(right, top + radius), Vector2(right, bottom - radius), edge, 1.0, 5.0, true)
-	draw_dashed_line(Vector2(right - radius, bottom), Vector2(left + radius, bottom), edge, 1.0, 5.0, true)
-	draw_dashed_line(Vector2(left, bottom - radius), Vector2(left, top + radius), edge, 1.0, 5.0, true)
-	draw_arc(Vector2(right - radius, top + radius), radius, -PI * 0.5, 0.0, 8, edge, 1.0, true)
-	draw_arc(Vector2(right - radius, bottom - radius), radius, 0.0, PI * 0.5, 8, edge, 1.0, true)
-	draw_arc(Vector2(left + radius, bottom - radius), radius, PI * 0.5, PI, 8, edge, 1.0, true)
-	draw_arc(Vector2(left + radius, top + radius), radius, PI, PI * 1.5, 8, edge, 1.0, true)
+	var inventory := slot_kind == "inventory"
+	var style := StyleBoxFlat.new()
+	style.set_corner_radius_all(5)
+	if not rare:
+		style.bg_color = Color("#484848") if inventory else Color("#463e31")
+		draw_style_box(style, Rect2(Vector2.DOWN, size))
+	style.bg_color = Color("#241d25") if rare else (Color("#191919") if inventory else Color("#151411"))
+	style.border_color = Color("#967747") if rare else Color("#090c0ab0")
+	style.set_border_width_all(1)
+	draw_style_box(style, Rect2(Vector2.ZERO, size))
+	draw_rect(Rect2(4, 1, size.x - 8, 2), Color("#00000031"))
+	if rare:
+		draw_texture_rect(FullFace.bookmark_texture(true), Rect2(3, 0, 23.52, 28), false, Color(1, 1, 1, 0.68))
+	elif slot_kind == "normal":
+		Quantity.draw_count(self, size * 0.5, count, 18, Color("#bdb4a5"))

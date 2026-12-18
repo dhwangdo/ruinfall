@@ -1,7 +1,9 @@
 extends RefCounted
 
 const NAME_SIZE := 18
-const BODY_SIZE := 12
+const BODY_SIZE := 14
+const CARD_BODY := preload("res://assets/fonts/MaruBuri-SemiBold.ttf")
+const CARD_BOLD := preload("res://assets/fonts/MaruBuri-Bold.ttf")
 static var _fonts: Dictionary = {}
 
 
@@ -10,11 +12,9 @@ static func font(role: String, weight: float = 400.0) -> FontVariation:
 	if not _fonts.has(key):
 		var variation := FontVariation.new()
 		var filename := "PretendardVariable.woff2"
-		if role == "name":
-			weight = 800.0
-		elif role == "body" or role == "tooltip_title":
-			weight = 700.0 if role == "tooltip_title" or weight >= 600.0 else 400.0
-			filename = "MaruBuri-Bold.ttf" if weight == 700.0 else "MaruBuri-Regular.ttf"
+		if role == "tooltip_title":
+			weight = 700.0
+			filename = "MaruBuri-Bold.ttf"
 		elif role == "tooltip_body":
 			weight = 500.0
 		variation.base_font = load("res://assets/fonts/" + filename)

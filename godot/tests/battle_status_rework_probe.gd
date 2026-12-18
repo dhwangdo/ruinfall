@@ -174,7 +174,7 @@ func _initialize() -> void:
 	for initial_confusion in [0, 1]:
 		before = state()
 		before.player_confusion = initial_confusion
-		var frenzy: Dictionary = Catalog.SPECIAL_CARDS.filter(func(entry): return entry.name == "광란의 일격")[0].duplicate(true)
+		var frenzy: Dictionary = Catalog.SPECIAL_CARDS.filter(func(entry): return entry.name == "광란")[0].duplicate(true)
 		frenzy.merge({"id": 9000, "revealed": true})
 		before.hand = [frenzy, card("defend")]
 		after = Rules.play_card(before, frenzy.id)

@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="429" height="492" viewBox="0 0 143 164">
+  <g fill="white" transform="translate(23 115)">
+    <path transform="rotate(0)" d="M0 -3L1.8 -57L0 -112L-1.8 -57Z"/>
+    <path transform="rotate(6.93)" d="M0 -16L0.45 -38L0 -75L-0.45 -38Z"/>
+    <path transform="rotate(18.28)" d="M0 -3L1.25 -87L0 -170L-1.25 -87Z"/>
+    <path transform="rotate(24.92)" d="M0 -3L1.45 -53L0 -103L-1.45 -53Z"/>
+    <path transform="rotate(32.16)" d="M0 -3L0.65 -71L0 -139L-0.65 -71Z"/>
+    <path transform="rotate(43.47)" d="M0 -16L0.5 -26L0 -51L-0.5 -26Z"/>
+    <path transform="rotate(49.84)" d="M0 -3L0.85 -81L0 -158L-0.85 -81Z"/>
+    <path transform="rotate(57.41)" d="M0 -3L1.8 -57L0 -112L-1.8 -57Z"/>
+    <path transform="rotate(68.64)" d="M0 -3L0.45 -38L0 -75L-0.45 -38Z"/>
+    <path transform="rotate(74.77)" d="M0 -16L1.25 -87L0 -170L-1.25 -87Z"/>
+    <path transform="rotate(82.67)" d="M0 -3L1.45 -53L0 -103L-1.45 -53Z"/>
+    <path transform="rotate(93.78)" d="M0 -3L0.65 -71L0 -139L-0.65 -71Z"/>
+    <path transform="rotate(99.71)" d="M0 -3L0.5 -26L0 -51L-0.5 -26Z"/>
+    <path transform="rotate(107.95)" d="M0 -16L0.85 -81L0 -158L-0.85 -81Z"/>
+    <path transform="rotate(118.91)" d="M0 -3L1.8 -57L0 -112L-1.8 -57Z"/>
+    <path transform="rotate(124.66)" d="M0 -3L0.45 -38L0 -75L-0.45 -38Z"/>
+    <path transform="rotate(133.24)" d="M0 -3L1.25 -87L0 -170L-1.25 -87Z"/>
+    <path transform="rotate(144.01)" d="M0 -16L1.45 -53L0 -103L-1.45 -53Z"/>
+    <path transform="rotate(149.62)" d="M0 -3L0.65 -71L0 -139L-0.65 -71Z"/>
+    <path transform="rotate(158.54)" d="M0 -3L0.5 -26L0 -51L-0.5 -26Z"/>
+    <path transform="rotate(169.09)" d="M0 -3L0.85 -81L0 -158L-0.85 -81Z"/>
+    <path transform="rotate(174.59)" d="M0 -16L1.8 -57L0 -112L-1.8 -57Z"/>
+    <path transform="rotate(183.84)" d="M0 -3L0.45 -38L0 -75L-0.45 -38Z"/>
+    <path transform="rotate(194.15)" d="M0 -3L1.25 -87L0 -170L-1.25 -87Z"/>
+    <path transform="rotate(199.58)" d="M0 -3L1.45 -53L0 -103L-1.45 -53Z"/>
+    <path transform="rotate(209.15)" d="M0 -16L0.65 -71L0 -139L-0.65 -71Z"/>
+    <path transform="rotate(219.19)" d="M0 -3L0.5 -26L0 -51L-0.5 -26Z"/>
+    <path transform="rotate(224.58)" d="M0 -3L0.85 -81L0 -158L-0.85 -81Z"/>
+    <path transform="rotate(234.46)" d="M0 -3L1.8 -57L0 -112L-1.8 -57Z"/>
+    <path transform="rotate(244.2)" d="M0 -16L0.45 -38L0 -75L-0.45 -38Z"/>
+    <path transform="rotate(249.61)" d="M0 -3L1.25 -87L0 -170L-1.25 -87Z"/>
+    <path transform="rotate(259.77)" d="M0 -3L1.45 -53L0 -103L-1.45 -53Z"/>
+    <path transform="rotate(269.2)" d="M0 -3L0.65 -71L0 -139L-0.65 -71Z"/>
+    <path transform="rotate(274.66)" d="M0 -16L0.5 -26L0 -51L-0.5 -26Z"/>
+    <path transform="rotate(285.08)" d="M0 -3L0.85 -81L0 -158L-0.85 -81Z"/>
+    <path transform="rotate(294.18)" d="M0 -3L1.8 -57L0 -112L-1.8 -57Z"/>
+    <path transform="rotate(299.73)" d="M0 -3L0.45 -38L0 -75L-0.45 -38Z"/>
+    <path transform="rotate(310.38)" d="M0 -16L1.25 -87L0 -170L-1.25 -87Z"/>
+    <path transform="rotate(319.15)" d="M0 -3L1.45 -53L0 -103L-1.45 -53Z"/>
+    <path transform="rotate(324.82)" d="M0 -3L0.65 -71L0 -139L-0.65 -71Z"/>
+    <path transform="rotate(335.68)" d="M0 -3L0.5 -26L0 -51L-0.5 -26Z"/>
+    <path transform="rotate(344.1)" d="M0 -16L0.85 -81L0 -158L-0.85 -81Z"/>
+    <path transform="rotate(349.93)" d="M0 -3L1.8 -57L0 -112L-1.8 -57Z"/>
+    <path d="M0 -56 Q1 -4 5 -5 L45 -21 Q6 -2 6 0 L74 12 Q4 3 3 4 L13 32 Q0 3 -1 5 L-12 44 Q-2 6 -5 3 L-32 9 Q-5 0 -5 -2 L-25 -25 Q-2 -3 -2 -6Z"/>
+    <circle r="3.5"/>
+  </g>
+</svg>

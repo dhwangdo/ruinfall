@@ -69,34 +69,32 @@ func _add_event_card(game: Main, board: Control, card: Dictionary) -> Control:
 	assert(not Compact.RoleMark.shows_on(card))
 	assert(Compact.RoleMark.shows_on(Catalog.SPECIAL_CARDS[0]))
 	assert(not Art.applies_to(Catalog.LEGENDARY_CARDS[0]))
-	var full := game._card_widget(card, false, false, false, false)
+	var full := game._card_widget(card, false, false, false)
 	var frame := Hover.create(full)
 	frame.position = Vector2(15, 15)
 	board.add_child(frame)
-	var body := full.get_child(0) as Art
+	var body := full.get_child(0) as Compact.FullFace
 	assert(body != null and body.illustration == Art.ILLUSTRATIONS[card.effect])
 	assert(full.get_theme_stylebox("panel").bg_color == Art.PAPER)
-	assert(body.get_child(0).get_theme_stylebox("panel").bg_color == Art.BAND)
+	assert(body.family_ink == Art.BAND)
+	assert(body.get_child(0).get_theme_stylebox("panel").bg_color == Color.TRANSPARENT)
+	assert(full.get_theme_stylebox("panel").border_color == Compact.RoleMark.FRAME_COLOR)
 	var title := full.find_child("CardTitle", true, false) as Label
-	assert(title.get_theme_color("font_color") == Color.WHITE)
+	assert(title.get_theme_color("font_color") == Compact.FullFace.INK)
 	var drag := full.duplicate()
 	assert(drag.get_child(0).illustration == body.illustration)
 	drag.free()
 
 	for i in 2:
-		var small := Compact.create(card, 1 + i, Callable(), Callable(), Callable(), null, false)
+		var small := Compact.create(card, 1 + i, Callable(), Callable(), false)
 		small.position = Vector2(210, 41 + 100 * i)
 		board.add_child(small)
-		var face := small.get_node("CompactCardWrapper/CompactCardVisual")
-		var band := face.get_node("RarityBand")
-		assert(not (face is Art) and not (face is TextureRect))
-		assert(not band.show_mark and band.get_theme_stylebox("panel").bg_color == Art.BAND)
+		var face := small.get_node("CompactCardWrapper/CompactCardVisual") as Compact.Face
+		assert(face != null and face.band_color == Art.BAND)
 		assert(small.get_theme_stylebox("panel").bg_color == Art.PAPER)
-		assert(face.get_node("CompactCardName").text == card.name)
-		if card.has("cost"):
-			assert(face.get_node("CompactCardCost").display_text == str(card.cost))
-		else:
-			assert(not face.has_node("CompactCardCost"))
+		assert(face.title == card.name)
+		assert(Compact.Face.cost_text(face.card) == (str(card.cost) if card.has("cost") else "–"))
 		if i == 1:
-			assert(small.get_node("CompactCardStackBacks").band_color == Art.BAND)
+			assert(small.get_node("CompactCardStackBacks").layers == 1)
+			assert(small.get_node("CompactCardWrapper/InventoryCardCount").text == "×2")
 	return full

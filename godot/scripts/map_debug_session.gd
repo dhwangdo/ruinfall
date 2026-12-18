@@ -1,14 +1,13 @@
 extends RefCounted
 
 const ALL_DECK_ID := "debug-all-cards"
-const STICKER_DECK_ID := "debug-sticker-catalog"
 
 var active := false
 var previous_active_deck_id := ""
 
 
 static func is_temporary_deck(deck_id: String) -> bool:
-	return deck_id in [ALL_DECK_ID, STICKER_DECK_ID]
+	return deck_id == ALL_DECK_ID
 
 
 func enter(state: Dictionary) -> Dictionary:

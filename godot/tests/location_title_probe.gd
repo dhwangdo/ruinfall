@@ -38,7 +38,7 @@ func _run() -> void:
 	root.add_child(game)
 	await game._start_run()
 	assert(game.get_node("LocationTitle").place == "낙하지점")
-	assert(audio.played.count("region_gong") == 1)
+	assert(not audio.played.has("region_gong"))
 	var start: Vector2i = game.run_state.position
 	game.run_state.position = game.run_state.map.enemy_positions[0]
 	game._start_battle(game.run_state.position)
@@ -50,7 +50,7 @@ func _run() -> void:
 	game._debug_kill_all_enemies()
 	await create_timer(0.75).timeout
 	assert(game.screen_name == "map" and not game.has_node("LocationTitle"))
-	assert(audio.played.count("region_gong") == 1)
+	assert(not audio.played.has("region_gong"))
 	game.run_state.position = start
 	var state := game.run_state
 	state.map.room_types[state.position] = "timeRoomGate"
@@ -89,7 +89,7 @@ func _run() -> void:
 	game._show_title()
 	await game._load_saved_run()
 	_check_special(game, "관문")
-	assert(audio.played.count("region_gong") == 1)
+	assert(not audio.played.has("region_gong"))
 	audio.played.clear()
 	state = game.run_state
 	state.position = state.map.safe_portals[1]
@@ -103,7 +103,7 @@ func _run() -> void:
 		await process_frame
 	var title := game.get_node("LocationTitle") as Title
 	assert(title.heading == "2지역" and title.place == "형벌소")
-	assert(audio.played.count("region_gong") == 1 and not audio.played.has("portal"))
+	assert(not audio.played.has("region_gong") and not audio.played.has("portal"))
 	assert(title.mouse_filter == Control.MOUSE_FILTER_IGNORE)
 	game._show_map()
 	assert(game.get_node("LocationTitle") == title)
@@ -120,13 +120,13 @@ func _run() -> void:
 	game._use_current_map_tile(KEY_E)
 	game._tick_portal_hold(game._portal_hold_started_ms + 1000)
 	assert(game.screen_name == "map" and not game.has_node("LocationTitle"))
-	assert(audio.played.count("region_gong") == 1)
+	assert(not audio.played.has("region_gong"))
 	await Rules.generate_region(state.map, 3, state.map_seed)
 	state.position = state.map.safe_portals[2]
 	game._use_current_map_tile(KEY_E)
 	game._tick_portal_hold(game._portal_hold_started_ms + 1000)
 	assert(game.get_node("LocationTitle").place == "마른 바다")
-	assert(audio.played.count("region_gong") == 2)
+	assert(not audio.played.has("region_gong"))
 	game._clear_run_save()
 	game.queue_free()
 	await create_timer(0.25).timeout

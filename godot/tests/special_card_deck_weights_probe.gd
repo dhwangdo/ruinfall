@@ -11,7 +11,7 @@ func _initialize() -> void:
 
 
 func _check_kind_weights() -> void:
-	var names := ["버림수", "융합", "운명 뒤집기", "백스텝", "운 시험", "파국", "가호", "수레바퀴", "용맹한 일격"]
+	var names := ["버림수", "융합", "운명 뒤집기", "백스텝", "운 시험", "파국", "액막이", "수레바퀴", "용맹한 일격"]
 	var pool := Catalog.SPECIAL_CARDS.filter(func(card): return card.name in names)
 	assert(pool.size() == names.size())
 	var role_totals := [0, 0, 0, 0]

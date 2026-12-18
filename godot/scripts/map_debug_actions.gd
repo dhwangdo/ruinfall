@@ -34,8 +34,6 @@ static func apply(run_state: Dictionary, action: String, payload: Dictionary, ra
 				_generate_region_decks(state, int(region["value"]), int(count["value"]), rng)
 		"create_all_cards_deck":
 			_create_all_cards_deck(state)
-		"create_sticker_test_deck":
-			_create_sticker_test_deck(state)
 	return state
 
 
@@ -126,23 +124,6 @@ static func _generate_region_decks(state: Dictionary, region: int, count: int, r
 		next_id = int(result["next_card_id"])
 	state["floor_deck_drops"] = drops
 	state["next_card_id"] = next_id
-
-
-static func _create_sticker_test_deck(state: Dictionary) -> void:
-	var result := DebugDecks.create_sticker_test_deck(int(state.get("next_card_id", 1)))
-	var deck: Dictionary = result.get("deck", {})
-	if deck.is_empty():
-		return
-	var owned: Array = state.get("owned_decks", []).duplicate(true)
-	var filtered: Array = []
-	for existing in owned:
-		if str(existing.get("id", "")) != "debug-sticker-catalog":
-			filtered.append(existing)
-	filtered.push_front(deck)
-	state["owned_decks"] = filtered
-	state["active_deck_id"] = str(deck.get("id", "debug-sticker-catalog"))
-	state["deck"] = deck.get("cards", []).duplicate(true)
-	state["next_card_id"] = int(result.get("next_card_id", state.get("next_card_id", 1)))
 
 
 static func _strict_integer(value: Variant) -> Dictionary:

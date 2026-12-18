@@ -145,7 +145,8 @@ func run() -> void:
 	release_at(header_point)
 	await process_frame
 	assert(game.run_state.owned_decks[0].id == "b" and game.run_state.owned_decks[1].id == "a")
-	assert(game.run_state.deck.map(ids) == [2, 3, 6])
+	assert(game.run_state.active_deck_id == "b" and game.run_state.deck.map(ids) == [99, 1, 4, 5])
+	assert(game.run_state.owned_decks[1].cards.map(ids) == [2, 3, 6])
 
 	# 7. Drop owned deck onto a card widget in the floor row -> drops deck to floor.
 	for frame in 4:
@@ -166,6 +167,7 @@ func run() -> void:
 	release_at(floor_card_point)
 	await process_frame
 	assert(game.run_state.owned_decks.size() == 1 and game.run_state.owned_decks[0].id == "a")
+	assert(game.run_state.active_deck_id == "a" and game.run_state.deck.map(ids) == [2, 3, 6])
 	assert(game.run_state.floor_deck_drops.size() == 1 and game.run_state.floor_deck_drops[0].deck.id == "b")
 
 	game.queue_free()

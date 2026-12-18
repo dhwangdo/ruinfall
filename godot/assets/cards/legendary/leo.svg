@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="438" height="618" viewBox="0 0 146 206">
+  <g fill="none" stroke="#313a61" stroke-width="1.75">
+  <path d="M175 -8C132 56 25 -3 26 37C27 66 141 52 59 82C2 103 92 129 68 151C47 172 -27 151 15 232" transform="translate(1 -5)"/>
+  <path d="M161 -14C92 42 13 3 23 41C31 76 114 52 53 79C-4 102 61 125 53 146C45 162 -44 159 -5 238" transform="translate(1 4)"/>
+  </g>
+  <path d="M175 -8C132 56 25 -3 26 37C27 66 141 52 59 82C2 103 92 129 68 151C47 172 -27 151 15 232L-5.0 238.0C-44.0 159.0 45.0 162.0 53.0 146.0C61.0 125.0 -4.0 102.0 53.0 79.0C114.0 52.0 31.0 76.0 23.0 41.0C13.0 3.0 92.0 42.0 161.0 -14.0Z" fill="#313a61"/>
+  <path transform="translate(36.0 56.33) scale(1.0)" d="M0 -15 Q1.6 -2.5 12 0Q1.6 2.5 0 15Q-1.6 2.5 -12 0Q-1.6 -2.5 0 -15Z" fill="#313a61" stroke="#10162e" stroke-width="2.6"/>
+  <path transform="translate(84.67 167.0) scale(0.9)" d="M0 -15 Q1.6 -2.5 12 0Q1.6 2.5 0 15Q-1.6 2.5 -12 0Q-1.6 -2.5 0 -15Z" fill="#313a61" stroke="#10162e" stroke-width="2.6"/>
+  <path transform="translate(109.0 41.67) scale(0.59)" d="M0 -15 Q1.6 -2.5 12 0Q1.6 2.5 0 15Q-1.6 2.5 -12 0Q-1.6 -2.5 0 -15Z" fill="#313a61" stroke="#10162e" stroke-width="2.6"/>
+  <path transform="translate(37.0 163.33) scale(0.5)" d="M0 -15 Q1.6 -2.5 12 0Q1.6 2.5 0 15Q-1.6 2.5 -12 0Q-1.6 -2.5 0 -15Z" fill="#313a61" stroke="#10162e" stroke-width="2.6"/>
+</svg>

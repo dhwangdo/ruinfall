@@ -3,6 +3,10 @@ class_name PortConsumableTicketVisual
 
 const FONT_REGULAR = preload("res://assets/fonts/PretendardVariable.woff2")
 const FONT_BOLD = preload("res://assets/fonts/PretendardVariable700.tres")
+const RoundedTexture = preload("res://scripts/rounded_texture.gd")
+const FRAME_WIDTH := 4
+const FRAME_RADIUS := 6
+const BADGE_INSET := Vector2.ONE * (FRAME_WIDTH + 1)
 
 static var _medium_font: FontVariation
 static var _count_font: FontVariation
@@ -103,8 +107,8 @@ static func _frame_style(palette: Dictionary, tier: int, selected := false) -> S
 	var style := StyleBoxFlat.new()
 	style.bg_color = palette["fill"]
 	style.border_color = Color("#d9af37") if selected else Color("#d5a928") if tier == 3 else palette["border"]
-	style.set_border_width_all(2 if selected else 4)
-	style.set_corner_radius_all(4)
+	style.set_border_width_all(2 if selected else FRAME_WIDTH)
+	style.set_corner_radius_all(FRAME_RADIUS)
 	style.content_margin_left = 0
 	style.content_margin_top = 0
 	style.content_margin_right = 0
@@ -117,12 +121,11 @@ static func _add_content(content: Control, item: Dictionary, palette: Dictionary
 	var tier := int(palette.get("tier", 0))
 	var gradient: GradientTexture2D = palette.get("gradient")
 	if gradient != null:
-		var gradient_rect := TextureRect.new()
-		gradient_rect.position = Vector2(4.0, 4.0)
-		gradient_rect.size = frame_size - Vector2(8.0, 8.0)
+		var gradient_rect := RoundedTexture.new()
+		gradient_rect.position = Vector2.ONE * FRAME_WIDTH
+		gradient_rect.size = frame_size - 2 * gradient_rect.position
 		gradient_rect.texture = gradient
-		gradient_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		gradient_rect.stretch_mode = TextureRect.STRETCH_SCALE
+		gradient_rect.radius = FRAME_RADIUS - FRAME_WIDTH
 		gradient_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		content.add_child(gradient_rect)
 	var title: Control
@@ -167,7 +170,7 @@ static func _add_content(content: Control, item: Dictionary, palette: Dictionary
 	if tier > 0:
 		var stars := Label.new()
 		stars.text = "★".repeat(tier)
-		stars.position = Vector2(5.0, 3.0)
+		stars.position = BADGE_INSET
 		stars.size = Vector2(44.0, 15.0)
 		stars.add_theme_font_override("font", _star_font)
 		stars.add_theme_font_size_override("font_size", 11)
@@ -180,7 +183,7 @@ static func _add_content(content: Control, item: Dictionary, palette: Dictionary
 		var badge_size := Vector2(ceilf(text_width) + 6.0, 16.0)
 		var badge := Panel.new()
 		badge.name = "TicketCountBadge"
-		badge.position = frame_size - badge_size - Vector2(3.0, 3.0)
+		badge.position = frame_size - badge_size - BADGE_INSET
 		badge.size = badge_size
 		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var badge_style := StyleBoxFlat.new()
@@ -228,7 +231,7 @@ static func set_display_count(item_front: Control, display_count: int) -> void:
 			var badge_text := "x%d" % display_count
 			var text_width := _count_font.get_string_size(badge_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 			var badge_size := Vector2(ceilf(text_width) + 6.0, 16.0)
-			badge.position = Vector2(82.0, 82.0) - badge_size - Vector2(3.0, 3.0)
+			badge.position = Vector2(82.0, 82.0) - badge_size - BADGE_INSET
 			badge.size = badge_size
 			var count_label := badge.get_node_or_null("TicketCountText") as TicketCountText
 			if count_label != null:
@@ -246,9 +249,9 @@ static func draw_compact(canvas: CanvasItem, item: Dictionary, front_rect: Rect2
 		_draw_canvas_frame(canvas, Rect2(front_rect.position - Vector2(7.0 * layer * scale, 0.0), front_rect.size), palette, tier, scale)
 	_draw_canvas_frame(canvas, front_rect, palette, tier, scale)
 	var gradient: GradientTexture2D = palette.get("gradient")
-	var border_width := maxf(1.0, roundf(4.0 * scale))
 	if gradient != null:
-		canvas.draw_texture_rect(gradient, front_rect.grow(-border_width), false, Color.WHITE)
+		var inset := maxi(1, roundi(FRAME_WIDTH * scale))
+		RoundedTexture.draw_on(canvas, gradient, front_rect.grow(-inset), maxi(1, roundi(FRAME_RADIUS * scale) - inset))
 	var name_size := maxi(1, roundi(13.0 * scale))
 	var name := _fit_text(_medium_font, str(item.get("name", "아이템")), name_size, front_rect.size.x - 20.0 * scale)
 	var name_width := _medium_font.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, name_size).x
@@ -258,8 +261,8 @@ static func draw_compact(canvas: CanvasItem, item: Dictionary, front_rect: Rect2
 	if tier > 0:
 		var star_size := maxi(1, roundi(11.0 * scale))
 		var star_text := "★".repeat(tier)
-		canvas.draw_string(_star_font, Vector2(front_rect.position.x + 5.0 * scale,
-			front_rect.position.y + 3.0 * scale + _star_font.get_ascent(star_size)), star_text,
+		var baseline := front_rect.position + BADGE_INSET * scale + Vector2.DOWN * _star_font.get_ascent(star_size)
+		canvas.draw_string(_star_font, baseline, star_text,
 			HORIZONTAL_ALIGNMENT_LEFT, -1, star_size,
 			Color.WHITE if tier == 3 else palette["fill"].lerp(Color.BLACK, 0.55))
 	if count > 1:
@@ -268,8 +271,8 @@ static func draw_compact(canvas: CanvasItem, item: Dictionary, front_rect: Rect2
 
 static func _draw_canvas_frame(canvas: CanvasItem, rect: Rect2, palette: Dictionary, tier: int, scale: float) -> void:
 	var style := _frame_style(palette, tier)
-	style.set_border_width_all(maxi(1, roundi(4.0 * scale)))
-	style.set_corner_radius_all(maxi(1, roundi(4.0 * scale)))
+	style.set_border_width_all(maxi(1, roundi(FRAME_WIDTH * scale)))
+	style.set_corner_radius_all(maxi(style.border_width_left + 1, roundi(FRAME_RADIUS * scale)))
 	style.draw(canvas, rect)
 
 
@@ -278,7 +281,8 @@ static func _draw_canvas_count_badge(canvas: CanvasItem, rect: Rect2, count: int
 	var font_size := maxi(1, roundi(14.0 * scale))
 	var width := _count_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x + 6.0 * scale
 	var height := 16.0 * scale
-	var badge_rect := Rect2(rect.end - Vector2(width + 3.0 * scale, height + 3.0 * scale), Vector2(width, height))
+	var badge_size := Vector2(width, height)
+	var badge_rect := Rect2(rect.end - badge_size - BADGE_INSET * scale, badge_size)
 	var badge_style := StyleBoxFlat.new()
 	badge_style.bg_color = Color("#17234f")
 	badge_style.set_border_width_all(0)

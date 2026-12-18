@@ -1,6 +1,8 @@
 extends RefCounted
 
 const BattleSpeed = preload("res://scripts/battle_animation_speed.gd")
+const FRAME_WIDTH := 2
+const FILL_RADIUS := 2
 
 
 static func apply_style(bar: ProgressBar, label: Label) -> void:
@@ -9,14 +11,18 @@ static func apply_style(bar: ProgressBar, label: Label) -> void:
 	var background := StyleBoxFlat.new()
 	background.bg_color = Color("#2c2825")
 	background.border_color = Color("#512522")
-	background.set_border_width_all(2)
-	background.set_corner_radius_all(3)
+	background.set_border_width_all(FRAME_WIDTH)
+	background.set_corner_radius_all(FRAME_WIDTH + FILL_RADIUS)
 	bar.add_theme_stylebox_override("background", background)
+	# ProgressBar normally paints the fill over the entire frame. Both layers
+	# need the same inset, including at zero HP and when a hit starts at full HP.
+	bar.add_theme_stylebox_override("fill", StyleBoxEmpty.new())
 	var fill := StyleBoxFlat.new()
 	fill.bg_color = Color("#b34a42")
-	fill.set_corner_radius_all(2)
-	bar.add_theme_stylebox_override("fill", fill)
-	bar.draw.connect(_draw_damage_trail.bind(bar))
+	fill.set_corner_radius_all(FILL_RADIUS)
+	var trail := fill.duplicate() as StyleBoxFlat
+	trail.bg_color = Color("#ffc382")
+	bar.draw.connect(_draw_health.bind(bar, fill, trail))
 
 	var font := preload("res://scripts/game_fonts.gd").make(800)
 	label.add_theme_font_override("font", font)
@@ -30,13 +36,16 @@ static func apply_style(bar: ProgressBar, label: Label) -> void:
 	label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 
-static func _draw_damage_trail(bar: ProgressBar) -> void:
-	if not bar.has_meta("hp_trail"):
+static func _draw_health(bar: ProgressBar, fill: StyleBoxFlat, trail: StyleBoxFlat) -> void:
+	var inner := Rect2(Vector2.ZERO, bar.size).grow(-FRAME_WIDTH)
+	if not inner.has_area():
 		return
-	var start := roundf(bar.size.x * bar.ratio)
-	var end := roundf(bar.size.x * float(bar.get_meta("hp_trail")))
-	if end > start:
-		bar.draw_rect(Rect2(start, 0, end - start, bar.size.y), Color("#ffc382"))
+	var previous := clampf(float(bar.get_meta("hp_trail", 0.0)), 0.0, 1.0)
+	if previous > bar.ratio:
+		bar.draw_style_box(trail, Rect2(inner.position, Vector2(inner.size.x * previous, inner.size.y)))
+	if bar.ratio > 0:
+		inner.size.x *= bar.ratio
+		bar.draw_style_box(fill, inner)
 
 
 static func set_display_hp(bar: ProgressBar, label: Label, target: int, animate: bool = true) -> void:

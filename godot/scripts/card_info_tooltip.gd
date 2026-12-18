@@ -118,7 +118,7 @@ func _add_section(section: Dictionary) -> void:
 	var title := str(section.get("title", ""))
 	var description := str(section.get("description", ""))
 	var kind := str(section.get("kind", "keyword"))
-	var blue := kind in ["sticker", "edition", "status", "enemy", "rule"]
+	var blue := kind in ["edition", "status", "enemy", "rule"]
 	var purple := kind == "debuff"
 	var is_preview := str(section.get("preview", "")) == "radiance" and _preview_factory.is_valid()
 

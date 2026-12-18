@@ -23,7 +23,6 @@ class Game extends "res://scripts/main.gd":
 
 	func _ready() -> void:
 		_install_theme()
-		battle_deck_check_enabled = false
 
 	func _start_background_map_generation(_map_seed: int, _start_region: int) -> void:
 		pass
@@ -75,7 +74,10 @@ func _run() -> void:
 	var second_deck: Dictionary = game.run_state.owned_decks[0].duplicate(true)
 	second_deck.id = "second"
 	game.run_state.owned_decks.append(second_deck)
-	game.battle_deck_check_enabled = true
+	second_deck.cards.pop_back()
+	game.run_state.active_deck_id = "second"
+	game.run_state.deck = second_deck.cards.duplicate(true)
+	assert(RunSave.write_run_save(save_path, game.run_state))
 	assert(game.game_audio.encounters == 0)
 	game._try_move(ENCOUNTER)
 	assert(game.game_audio.encounters == 1)
@@ -86,9 +88,13 @@ func _run() -> void:
 	_press(KEY_F5)
 	await process_frame
 	assert(game.reload_requests == 1 and game.screen_name == "map" and game.run_state.position == APPROACH)
+	assert(game.run_state.active_deck_id == "starter" and game.run_state.deck.size() == cards.size())
+	game.run_state.owned_decks.reverse()
 	game._try_move(ENCOUNTER)
 	game._finish_map_encounter(ENCOUNTER, game.map_encounter_generation)
-	assert(game.screen_name == "battleDeckCheck" and game.battle_state.is_empty())
+	assert(game.screen_name == "battle" and game.run_state.active_deck_id == "second")
+	assert(game.run_state.deck.size() == cards.size() - 1)
+	assert(game.run_state.owned_decks[1].cards.size() == cards.size())
 	assert(game.game_audio.encounters == 2)
 	game.queue_free()
 	await process_frame
@@ -115,7 +121,7 @@ func _run() -> void:
 	game = _new_game()
 	game._load_saved_run()
 	assert(game.screen_name == "map" and game.run_state.position == APPROACH)
-	assert(game.run_state.owned_decks.size() == 1 and not game.battle_deck_check_enabled)
+	assert(game.run_state.owned_decks.size() == 1 and game.run_state.active_deck_id == "second")
 	assert(not game.run_state.has("encounter_position") and not game.run_state.has("battle_retreat_position"))
 	game.queue_free()
 	await process_frame

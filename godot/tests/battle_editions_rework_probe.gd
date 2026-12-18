@@ -5,7 +5,6 @@ const PlainCards = preload("res://tests/fixtures/plain_battle_cards.gd")
 const Rules = preload("res://scripts/battle_rules.gd")
 const Status = preload("res://scripts/battle_status_rules.gd")
 const Catalog = preload("res://scripts/card_catalog.gd")
-const Stickers = preload("res://scripts/stickers.gd")
 const Solitaire = preload("res://scripts/solitaire_rules.gd")
 const Preview = preload("res://scripts/battle_card_preview.gd")
 var serial := 1000
@@ -426,14 +425,14 @@ func _initialize() -> void:
 		before.hand = [moving]
 		after = Rules.play_card(before, moving.id)
 		for value in after.hand:
-			assert(value.effect == "radiance" and Stickers.card_sticker_ids(value).is_empty())
+			assert(value.effect == "radiance" and not value.has("stickers"))
 	before = state(["prism"])
 	before.active_rule_cards = [card("optics_research")]
 	before.pending_radiance = [{"turns": 1, "count": 2}]
 	after = Rules.end_turn(before)
 	assert(after.hand.size() == 3)
 	for value in after.hand:
-		assert(Stickers.card_sticker_ids(value).is_empty())
+		assert(not value.has("stickers"))
 	# Self-vulnerability uses exactly the same resistance path as enemy effects.
 	var charge: Dictionary = {}
 	for blueprint in Catalog.SPECIAL_CARDS:

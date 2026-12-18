@@ -2,7 +2,6 @@ extends RefCounted
 class_name PortDebugDecks
 
 const CardCatalog = preload("res://scripts/card_catalog.gd")
-const CardStickers = preload("res://scripts/stickers.gd")
 
 const DEBUG_CARD_RARITIES := [
 	{"rarity": "legendary", "label": "전설 카드"},
@@ -33,34 +32,6 @@ static func create_all_cards_deck(first_id: int) -> Dictionary:
 		next_card_id += 1
 	return {
 		"deck": _make_debug_deck("debug-all-cards", "ALL", cards),
-		"next_card_id": next_card_id,
-	}
-
-
-static func create_sticker_test_deck(first_id: int) -> Dictionary:
-	if not CardStickers.ENABLED:
-		return {"deck": {}, "next_card_id": first_id}
-	var next_card_id := first_id
-	var available_blueprints := _all_card_blueprints()
-	var cards: Array[Dictionary] = []
-	for sticker_id in CardStickers.SPAWN_STICKER_IDS:
-		var blueprint_index := -1
-		for index in range(available_blueprints.size()):
-			var candidate: Dictionary = available_blueprints[index].duplicate(true)
-			candidate["id"] = -1
-			candidate["revealed"] = false
-			if CardStickers.compatible_stickers(candidate).has(sticker_id):
-				blueprint_index = index
-				break
-		if blueprint_index < 0:
-			push_error("No compatible debug card found for sticker: %s" % sticker_id)
-			return {"deck": {}, "next_card_id": first_id}
-		var blueprint: Dictionary = available_blueprints.pop_at(blueprint_index)
-		var card := CardCatalog._make_card(blueprint, next_card_id)
-		cards.append(CardStickers.with_card_stickers(card, [sticker_id]))
-		next_card_id += 1
-	return {
-		"deck": _make_debug_deck("debug-sticker-catalog", "스티커 도감", cards),
 		"next_card_id": next_card_id,
 	}
 

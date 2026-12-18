@@ -2,11 +2,12 @@ extends RefCounted
 class_name PortDeckCardView
 
 const CardUse = preload("res://scripts/card_use.gd")
-const CardStickers = preload("res://scripts/stickers.gd")
 const DeckEditorRules = preload("res://scripts/deck_editor_rules.gd")
 const DeckEditions = preload("res://scripts/deck_editions.gd")
+const EventCardArt = preload("res://scripts/event_card_art.gd")
 const RARITY_ORDER := {
-	"legendary": 0, "rare": 1, "permanent": 2, "special": 3, "basic": 4, "starter": 4, "status": 5,
+	"legendary": 0, "rare": 1, "event": 2, "permanent": 3,
+	"special": 4, "basic": 5, "starter": 5, "status": 6,
 }
 
 
@@ -52,16 +53,16 @@ static func create(deck: Dictionary, show_normal_empty_slots := true) -> Diction
 	for group in rare_cards:
 		items.append({"kind": "card", "group": group,
 			"width": 82 + mini(5, maxi(0, group["card_ids"].size() - 1)) * 7})
-	for slot_index in range(maxi(0, rare_capacity - (normal_count + rare_count if royal else rare_count))):
+	var rare_empty := rare_capacity - (normal_count + rare_count if royal else rare_count)
+	for slot_index in range(rare_empty):
 		items.append({"kind": "rare-slot", "slot": slot_index, "width": 82})
 	if rare_capacity > 0 and not royal and (not normal_cards.is_empty() or (show_normal_empty_slots and normal_capacity > normal_count)):
-		items.append({"kind": "divider", "width": 11})
+		items.append({"kind": "divider", "width": 7})
 	for group in normal_cards:
 		items.append({"kind": "card", "group": group,
 			"width": 82 + mini(5, maxi(0, group["card_ids"].size() - 1)) * 7})
-	if show_normal_empty_slots:
-		for slot_index in range(maxi(0, normal_capacity - normal_count)):
-			items.append({"kind": "normal-slot", "slot": slot_index, "width": 82})
+	if show_normal_empty_slots and not royal and normal_capacity > normal_count:
+		items.append({"kind": "normal-slot", "count": normal_capacity - normal_count, "width": 82})
 	return {
 		"items": items,
 		"rare_slot_count": rare_count,
@@ -72,7 +73,6 @@ static func create(deck: Dictionary, show_normal_empty_slots := true) -> Diction
 
 
 static func _group_key(card: Dictionary) -> String:
-	var sticker_ids := CardStickers.card_sticker_ids(card)
 	var completed_forges: Variant = card.get("forge_costs_completed", card.get("forgeCostsCompleted", []))
 	return JSON.stringify([
 		str(card.get("name", "")),
@@ -83,7 +83,6 @@ static func _group_key(card: Dictionary) -> String:
 		card.get("kill_log"),
 		card.get("facets"),
 		str(card.get("rarity", "")),
-		sticker_ids,
 		bool(card.get("forged", false)),
 		bool(card.get("enemy_token", card.get("enemyToken", false))),
 		completed_forges,
@@ -108,11 +107,18 @@ static func sorted_cards(cards: Array, cost_for: Callable = Callable()) -> Array
 	return sorted
 
 
+static func _display_rank(card: Dictionary) -> int:
+	# Event cards keep their original rarity for slot and exhaust rules.
+	if EventCardArt.applies_to(card):
+		return RARITY_ORDER.event
+	return int(RARITY_ORDER.get(card.get("rarity", ""), 7))
+
+
 static func _card_group_less(left: Dictionary, right: Dictionary) -> bool:
 	var left_card: Dictionary = left["card"]
 	var right_card: Dictionary = right["card"]
-	var left_rank := int(RARITY_ORDER.get(left_card.get("rarity", ""), 6))
-	var right_rank := int(RARITY_ORDER.get(right_card.get("rarity", ""), 6))
+	var left_rank := _display_rank(left_card)
+	var right_rank := _display_rank(right_card)
 	if left_rank != right_rank:
 		return left_rank < right_rank
 	var left_role := CardUse.role(left_card)
@@ -149,4 +155,4 @@ static func korean_name_key(name: String) -> String:
 static func _card_cost(card: Dictionary) -> int:
 	if not CardUse.is_playable(card):
 		return -1
-	return int(CardStickers.card_energy_cost(card) if card.has("cost") else -1)
+	return int(card.get("cost", -1))

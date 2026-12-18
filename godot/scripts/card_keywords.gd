@@ -2,7 +2,6 @@ extends RefCounted
 class_name PortCardKeywords
 
 const CardUse = preload("res://scripts/card_use.gd")
-const CardStickers = preload("res://scripts/stickers.gd")
 const StatusRules = preload("res://scripts/battle_status_rules.gd")
 
 const DESCRIPTIONS := {
@@ -44,6 +43,7 @@ const MARKERS := {
 	"forge_done": ["재련됨", "재련"],
 	"unusable": ["사용 불가", "사용 불가"],
 	"star": ["★", "★"],
+	"star_outline": ["☆", "★"],
 	"energy": ["에너지", "에너지"],
 	"discard": ["버리기", "버리기 X"],
 	"strength": ["힘", "힘 X"],
@@ -129,11 +129,6 @@ static func tooltip_sections(card: Dictionary, display_description: String = "")
 		if PREVIEWS.has(keyword):
 			section["preview"] = PREVIEWS[keyword]
 		sections.append(section)
-	for sticker_id in CardStickers.card_sticker_ids(card):
-		var sticker: Dictionary = CardStickers.STICKERS.get(sticker_id, {})
-		if not sticker.is_empty():
-			sections.append({"title": str(sticker.get("name", "")),
-				"description": str(sticker.get("description", "")), "kind": "sticker"})
 	return sections
 
 

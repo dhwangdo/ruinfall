@@ -3,6 +3,7 @@ class_name PortMapHudStyle
 
 # Keep the map HUD on its original classic style.
 const DEFAULT_THEME := "classic"
+const HP_FILL_RADIUS := 2
 
 const THEMES := [{"id": "classic", "label": "클래식"}]
 
@@ -57,10 +58,14 @@ class HoldProgress extends RefCounted:
 class HoldBackground extends StyleBox:
 	var base: StyleBox
 	var progress: HoldProgress
+	var meter_fill := StyleBoxFlat.new()
 
 	func _init(original: StyleBox, meter: HoldProgress) -> void:
 		base = original
 		progress = meter
+		meter_fill.bg_color = HoldProgress.COLOR
+		if original is StyleBoxFlat:
+			meter_fill.set_corner_radius_all(maxi(0, original.corner_radius_top_left - 1))
 		for side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
 			set_content_margin(side, base.get_margin(side))
 
@@ -68,8 +73,8 @@ class HoldBackground extends StyleBox:
 		base.draw(canvas_item, rect)
 		if progress.ratio > 0.0:
 			var fill := rect.grow(-1.0)
-			fill.size.x *= progress.ratio
-			RenderingServer.canvas_item_add_rect(canvas_item, fill, HoldProgress.COLOR)
+			fill.size.x *= minf(1.0, progress.ratio)
+			meter_fill.draw(canvas_item, fill)
 
 
 static func style_action_button(button: Button, theme_id: String, role: String, font: Font) -> void:
@@ -117,18 +122,28 @@ static func style_hp_panel(panel: PanelContainer, bar: ProgressBar, label: Label
 	ps.bg_color = Color("#2c2825")
 	ps.border_color = Color("#512522")
 	ps.set_border_width_all(2)
-	ps.set_corner_radius_all(3)
+	ps.set_corner_radius_all(HP_FILL_RADIUS + ps.border_width_left)
 	panel.add_theme_stylebox_override("panel", ps)
 	var bg := StyleBoxFlat.new()
 	bg.bg_color = Color("#2c2825")
-	bg.set_corner_radius_all(2)
+	bg.set_corner_radius_all(HP_FILL_RADIUS)
 	var fill := StyleBoxFlat.new()
 	fill.bg_color = Color("#b34a42")
-	fill.set_corner_radius_all(2)
+	fill.set_corner_radius_all(HP_FILL_RADIUS)
 	bar.add_theme_stylebox_override("background", bg)
 	bar.add_theme_stylebox_override("fill", fill)
 	label.add_theme_font_size_override("font_size", 16)
 	label.add_theme_color_override("font_color", Color.WHITE)
+
+
+static func style_hp_extension(extension: ColorRect) -> void:
+	var mask := ShaderMaterial.new()
+	mask.shader = preload("res://shaders/hp_extension.gdshader")
+	mask.set_shader_parameter("radius", float(HP_FILL_RADIUS))
+	extension.material = mask
+	var sync_size := func(): mask.set_shader_parameter("extent", extension.size)
+	extension.resized.connect(sync_size)
+	extension.ready.connect(sync_size, CONNECT_ONE_SHOT)
 
 
 static func style_hp_fill_only(_bar: ProgressBar, _theme_id: String, _low_hp: bool) -> void:

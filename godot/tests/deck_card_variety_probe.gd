@@ -55,16 +55,17 @@ func _check_catalogue() -> void:
 	var all: Array = Catalog.BASIC_CARDS + Catalog.SPECIAL_CARDS + Catalog.RARE_CARDS + Catalog.LEGENDARY_CARDS
 	for card in all:
 		assert(card.name not in ["타격", "날 세우기"])
-		if card.name == "빈틈 메우기":
+		if card.name == "배수진":
 			assert(card.rarity == "special" and card.effect == "last_card_guard")
 	var manual: Dictionary = Catalog.SPECIAL_CARDS.filter(func(c): return c.effect == "combat_manual")[0]
 	assert(manual.rarity == "special" and manual.value == 3)
 	assert(Formatter.format(manual).contains("힘과 강인함을 3"))
 	assert(Compact.rarity_band_color("basic") == Compact.rarity_band_color("special"))
 	var radiance := Catalog.create_radiance_card(1)
-	assert(Compact.rarity_frame_color(radiance) == Compact.NATIVE_TOKEN_COLOR)
+	assert(Compact.rarity_frame_color(radiance) == Compact.RoleMark.FRAME_COLOR)
+	assert(Compact.band_color_for(radiance) == Compact.RoleMark.TOKEN)
 	var rare_token := Catalog.create_random_rare_token(2, RandomNumberGenerator.new())
-	assert(not Compact.is_native_token(rare_token) and Compact.rarity_frame_color(rare_token) == Color("#d5a928"))
+	assert(not Compact.is_native_token(rare_token) and Compact.rarity_frame_color(rare_token) == Color("#a57d42"))
 	for card in DebugDecks.create_all_cards_deck(1).deck.cards:
 		assert(card.name not in ["타격", "날 세우기"])
 	# A hand-edited deck may contain more kinds than a generated one.

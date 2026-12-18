@@ -51,9 +51,9 @@ func _run() -> void:
 	assert(not game._can_transfer_deck_card(rare, false, "locked"))
 	game.free()
 	var heading := Heading.new()
-	heading.configure("free", ["freeEdit"], 1, 20, false, true)
-	assert(heading.get_meta("deck_case_can_edit") and not heading._animate_unlock_on_ready)
-	assert(heading._lock_shackle_progress == 1.0)
+	heading.configure("free", ["freeEdit"], 1, 20)
+	assert(not heading.find_child("DeckCaseLockTooltip", true, false))
+	assert(heading.find_child("DeckCaseEditions", true, false).get_child_count() == 1)
 	heading.free()
 	var royal := {"capacity": 20, "rare_slot_capacity": 1, "editions": ["royal"], "cards": [normal, rare]}
 	assert(Editions.rare_slot_capacity(royal) == 20)
@@ -63,9 +63,10 @@ func _run() -> void:
 	for item in view.items:
 		assert(item.kind not in ["normal-slot", "divider"])
 		if item.kind == "rare-slot":
+			assert(item.slot == empty)
 			empty += 1
 		elif item.kind == "card":
 			cards += item.group.card_ids.size()
 	assert(empty == 18 and cards == 2)
-	print("PASS: free edit outside safety, locked/bound guards, open lock, Royal capacity and occupied slot layout")
+	print("PASS: free edit outside safety, locked/bound guards, edition heading, Royal capacity and occupied slot layout")
 	quit()

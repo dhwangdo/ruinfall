@@ -1,7 +1,6 @@
 extends RefCounted
 class_name PortMapGenerationRules
 
-const CardStickers = preload("res://scripts/stickers.gd")
 const UINT32_MASK := 0xffffffff
 const UINT32_SCALE := 4294967296.0
 const CARDINAL_DIRECTIONS := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
@@ -102,8 +101,6 @@ static func roll_region_location_counts(seed_value: int, region_index: int) -> D
 		next_random(rng)
 	return {
 		"floorDeckSpawn": floor_decks,
-		"stickerAltar": int(CardStickers.ENABLED),
-		"tinkerer": int(CardStickers.ENABLED),
 		# Reserve the two-tile site until the larger event rooms have been fitted.
 		"cardTransmuter": 1,
 		"wayfinder": 3,
@@ -181,7 +178,7 @@ static func place_region_locations(map_data: Dictionary, counts: Dictionary, see
 				and index != floori(float(width) / 2.0):
 				available.append(index)
 	var result: Dictionary = {}
-	var kinds: Array[String] = ["floorDeckSpawn", "wayfinder", "stickerAltar", "tinkerer", "cardTransmuter", "demolitionSite", "timeRoomGate"]
+	var kinds: Array[String] = ["floorDeckSpawn", "wayfinder", "cardTransmuter", "demolitionSite", "timeRoomGate"]
 	for kind in kinds:
 		var count := int(counts.get(kind, 0))
 		if count == 0:

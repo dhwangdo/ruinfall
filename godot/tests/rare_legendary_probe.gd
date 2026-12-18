@@ -36,7 +36,8 @@ func _initialize() -> void:
 	var s := battle()
 	s.enemies[0].hp = 74
 	s = play(s, "레오")
-	assert(s.energy == 19)
+	assert(s.energy == 20 and s.pending_draws == 1 and s.discard.back().name == "레오")
+	s = Rules.draw_from_file(s, 0)
 	s = play(s, "기요틴")
 	assert(s.enemy_hp == 2) # 24 then 48 at exactly half health.
 	var guillotine := card("기요틴")
@@ -53,7 +54,7 @@ func _initialize() -> void:
 	s = play(s, "절대영도")
 	assert(s.energy == 19 and s.player_block == 8 and s.exhausted.back().name == "절대영도")
 	assert(s.enemies.all(func(e): return e.weak == 2))
-	s = play(s, "장송곡")
+	s = play(s, "재의 갑옷")
 	assert(s.player_block == 8)
 	var forging := s.duplicate(true)
 	var dagger := card("흑요석 단검")
@@ -76,20 +77,24 @@ func _initialize() -> void:
 	s = play(s, "비르고")
 	for kind in Rules.StatusRules.DEBUFFS:
 		assert(s["player_" + kind] == 0)
-	assert(s.energy == 19 and s.pending_draws == 3 and s.discard.back().name == "비르고")
-	assert(s.magic_resistance == 0)
+	assert(s.energy == 19 and s.pending_draws == 0 and s.discard.back().name == "비르고")
+	assert(s.magic_resistance == 2 and Rules.end_turn(s).magic_resistance == 0)
 	s = play(battle(100), "크럭스")
+	assert(s.energy == 28 and s.stars == 8 and s.exhausted.back().name == "크럭스")
 	s = play(s, "벨라")
+	assert(s.energy == 25)
 	assert(s.player_invulnerability_turns == 3 and s.exhausted.back().name == "벨라")
 	for turn in 3:
 		s = Rules.end_turn(s)
-		assert(s.energy == 3 and s.stars == 5 * (turn + 1) and s.player_hp == 70)
+		assert(s.energy == 3 and s.stars == 8 and s.player_hp == 70)
 	assert(s.player_invulnerability_turns == 0)
 	assert(Rules.end_turn(s).status == "lost")
 	check_turn_priority()
 	check_file_plays()
+	check_leo()
 	check_phoenix()
-	print("PASS: new rare and legendary effects, Eridanus limits and Phoenix consumption")
+	check_legacy_effects()
+	print("PASS: rare and legendary effects, Eridanus limits, Leo combos and Phoenix revival")
 	quit()
 
 
@@ -128,7 +133,7 @@ func check_turn_priority() -> void:
 		assert(s.enemy_hp == 88 and s.player_block == 8)
 
 		s = battle()
-		s.active_rule_cards = [card("진화론"), card("별의 샘"), card("크럭스"), card("역장")]
+		s.active_rule_cards = [card("진화의 나선"), card("별의 샘"), card("잔광")]
 		if reverse:
 			s.active_rule_cards.reverse()
 		s.piles[0].append(card("전투 교본"))
@@ -136,33 +141,33 @@ func check_turn_priority() -> void:
 		var draw_view := {}
 		s = Rules.end_turn(s, draw_view)
 		assert(draw_view.before.agility == 1 and draw_view.before.strength == 1)
-		assert(draw_view.before.energy == 3 and draw_view.before.stars == 6)
-		assert(s.agility == 4 and s.player_block == 1 + (5 + 4) + (25 + 4))
+		assert(draw_view.before.energy == 3 and draw_view.before.stars == 1)
+		assert(s.agility == 4 and s.player_block == (5 + 4) + (25 + 4))
 		assert(s.pending_iron_song.is_empty())
 
 	var refill := battle()
-	refill.active_rule_cards = [card("진화론"), card("크럭스")]
+	refill.active_rule_cards = [card("진화의 나선")]
 	refill.piles = [[card("수비")]]
 	refill.pending_extra_turns = 1
 	refill = Rules.end_turn(play(refill, "철의 노래"))
-	assert(refill.has("refill_draw_files") and refill.agility == 1 and refill.stars == 5 and refill.energy == 3)
+	assert(refill.has("refill_draw_files") and refill.agility == 1 and refill.stars == 0 and refill.energy == 3)
 	assert(refill.player_block == 0)
 	refill = Rules.draw_refilled_hand(refill)
-	assert(refill.player_block == 6 and refill.agility == 1 and refill.stars == 5 and refill.energy == 3)
+	assert(refill.player_block == 6 and refill.agility == 1 and refill.stars == 0 and refill.energy == 3)
 
 	var draws := battle()
-	draws.active_rule_cards = [card("사서의 특권"), card("역장"), card("광학 연구")]
+	draws.active_rule_cards = [card("사서의 특권"), card("잔광"), card("등대지기")]
 	draws.pending_random_turn_draws = 1
 	draws.pending_foresight_draws = 1
 	draws.piles[0].append(card("수비"))
 	draws = Rules.end_turn(draws)
 	assert(draws.hand.size() == 3 and draws.hand[1].effect == "radiance")
-	assert(draws.player_block == 2 and draws.pending_draws == 3)
+	assert(draws.player_block == 0 and draws.pending_draws == 3)
 
 
 func check_file_plays() -> void:
 	var s := play(battle(), "에리다누스")
-	assert(s.energy == 18 and Rules.eridanus_remaining(s) == 3)
+	assert(s.energy == 20 and Rules.eridanus_remaining(s) == 3)
 	s.piles[1] = [card("수비"), card("수비")]
 	s.piles[0][-2].revealed = false
 	assert(Rules.play_card(s, s.piles[0][-2].id).piles == s.piles)
@@ -189,47 +194,87 @@ func check_file_plays() -> void:
 	assert(s.enemy_hp == 85 and s.energy == 2 and Rules.eridanus_remaining(s) == 2)
 
 
+func check_legacy_effects() -> void:
+	var old := [
+		{"effect": "leo", "rule": true, "exhaust": true, "cost": 1, "value": 0},
+		{"effect": "crux", "rule": true, "value": 5},
+		{"effect": "phoenix", "playable": false, "use_mode": "unplayable", "value": 50},
+		{"effect": "virgo", "draw": 3},
+	]
+	for c in old:
+		c.id = 42
+		c.edition_bound = true
+	Save._update_saved_cards({"deck": old})
+	assert(old[0].cost == 0 and old[0].draw == 1 and not old[0].has("rule") and not old[0].has("exhaust"))
+	assert(old[1].value == 8 and not old[1].has("rule"))
+	assert(old[2].playable and old[2].rule and old[2].cost == 2 and old[2].value == 5)
+	assert(old[3].temporary_magic_resistance == 2 and not old[3].has("draw"))
+	assert(old.all(func(c): return c.id == 42 and c.edition_bound))
+	old[2].cost = 0
+	Save._update_saved_cards({"deck": old})
+	assert(old[2].cost == 0)
+
+
+func with_leo(s: Dictionary) -> Dictionary:
+	return Rules.draw_from_file(play(s, "레오"), 0)
+
+
+func check_leo() -> void:
+	var s := play(with_leo(battle()), "크럭스")
+	assert(s.energy == 36 and s.stars == 16 and s.exhausted.size() == 1)
+	s = play(s, "타우루스")
+	assert(s.strength == 3 and s.agility == 3)
+	s = play(with_leo(battle()), "벨라")
+	assert(s.player_invulnerability_turns == 6 and s.energy == 17)
+	s = play(with_leo(battle()), "호롤로지움")
+	assert(s.pending_extra_turns == 2)
+	s = Rules.end_turn(with_leo(battle()))
+	s = play(s, "타우루스")
+	assert(s.strength == 6 and s.agility == 6 and s.energy == 2)
+
+
 func check_phoenix() -> void:
-	var phoenix := card("피닉스")
 	var s := battle(80)
-	s.hand.append(phoenix)
+	s.hand.append(card("피닉스"))
+	assert(Rules.end_turn(s).status == "lost")
+	s.enemies[0].actions[0].hits = 3
+	s.enemies.append(s.enemies[0].duplicate(true))
+	for i in 4:
+		s.piles[0].append(card("수비"))
+	s = play(with_leo(s), "피닉스")
+	assert(s.energy == 18 and s.active_rule_cards.size() == 2)
 	var view := {}
 	s = Rules.end_turn(s, null, view)
-	assert(view.steps[0].hits[0].damage == 50 and not view.has("hits"))
-	assert(s.status == "playing" and s.player_hp == 35 and s.enemy_hp == 50)
-	assert(s.permanent_consumed.has(phoenix.id) and s.discard.is_empty())
+	assert(view.steps[0].player_hp == 0 and not view.steps[0].has("hits"))
+	assert(s.turn == 2 and s.status == "playing" and s.player_hp == 5 and s.enemy_hp == 100)
+	assert(s.player_invulnerability_turns == 1 and s.active_rule_cards.size() == 1)
+	assert(s.get("permanent_consumed", {}).is_empty())
+	s = Rules.end_turn(s)
+	assert(s.player_hp == 5 and s.player_invulnerability_turns == 0)
+	s = Rules.end_turn(s)
+	assert(s.turn == 4 and s.player_hp == 5 and s.active_rule_cards.is_empty())
+	assert(s.player_invulnerability_turns == 1)
+	s = Rules.end_turn(s)
+	assert(s.turn == 5 and s.player_invulnerability_turns == 0)
 	assert(Rules.end_turn(s).status == "lost")
-	var deck := {"cards": [phoenix], "editions": []}
-	var saved := {"deck": [phoenix], "owned_decks": [deck]}
-	Save.consume_permanent_cards(saved, s.permanent_consumed, {})
-	assert(saved.deck.is_empty() and deck.cards.is_empty() and deck.editions.is_empty())
-	s = battle()
-	s.piles[0].append(phoenix)
+
+	s = play(battle(80), "피닉스")
 	s.player_hp = 1
-	s.enemies.append(s.enemies[0].duplicate(true))
 	s = play(s, "혈투")
-	assert(s.player_hp == 35 and s.enemies[0].hp == 38 and s.enemies[1].hp == 50)
-	assert(s.piles[0].back().revealed and s.permanent_consumed.has(phoenix.id))
-	s = battle()
+	assert(s.turn == 2 and s.player_hp == 5 and s.enemy_hp == 88)
+	s = play(battle(), "피닉스")
 	s.player_hp = 1
 	s.enemies[0].thorns = 5
-	phoenix.token = true
-	s.hand.append(phoenix)
 	s = play(s, "기요틴")
-	assert(s.player_hp == 35 and s.enemy_hp == 26 and not s.has("permanent_consumed"))
-	s = battle(90)
-	s.enemies[0].hp = 45
-	s.discard.append(card("피닉스"))
-	s = Rules.end_turn(s)
-	assert(s.status == "won" and s.player_hp == 35)
-	s = battle()
+	assert(s.turn == 2 and s.player_hp == 5 and s.enemy_hp == 76)
+	s = play(battle(), "피닉스")
 	s.player_hp = 5
-	s.hand = [card("피닉스"), Catalog.create_toxic_slime_card(909)]
+	s.hand.append(Catalog.create_toxic_slime_card(909))
+	s.pending_extra_turns = 1
 	s = Rules.end_turn(s, null, view)
-	assert(s.player_hp == 35 and s.enemy_hp == 50 and view.toxic_slime.hits.size() == 1)
-	s = battle()
+	assert(s.player_hp == 5 and s.player_invulnerability_turns == 1 and s.enemy_hp == 100)
+	s = play(battle(), "피닉스")
 	s.enemies[0].hp = 10
 	s.enemies[0].powder = 100
-	s.hand.append(card("피닉스"))
 	s = play(s, "천벌")
-	assert(s.status == "won" and s.player_hp == 35)
+	assert(s.status == "won" and s.player_hp == 5)

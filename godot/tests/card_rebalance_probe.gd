@@ -9,9 +9,6 @@ const Codex = preload("res://scripts/map_debug_enemy_codex.gd")
 const Text = preload("res://scripts/card_description_text.gd")
 const Formatter = preload("res://scripts/card_description_formatter.gd")
 const RunSave = preload("res://scripts/run_save.gd")
-const Stickers = preload("res://scripts/stickers.gd")
-const StickerArt = preload("res://scripts/sticker_art_draw.gd")
-const StickerWidget = preload("res://scripts/sticker_art.gd")
 
 var next_id := 100
 
@@ -43,7 +40,7 @@ func play(before: Dictionary, effect: String) -> Dictionary:
 	return Rules.play_card(before, value.id)
 
 
-func _check_play_stickers() -> void:
+func _check_retired_card_data() -> void:
 	var before := state()
 	before.enemies[0].hp = 1
 	before.next_card_echo_triggers = 2
@@ -59,20 +56,12 @@ func _check_play_stickers() -> void:
 	after.hand.append(defend)
 	after = Rules.play_card(after, defend.id)
 	assert(after.enemies[0].vulnerable == 0 and after.enemies[1].vulnerable == 0)
-	for sticker_id in ["bulb", "die", "sapphire", "ruby"]:
-		assert(Stickers.sticker_icon(sticker_id).get_size() == Vector2(320, 320))
-		assert(StickerArt.atlas_cell_rect(sticker_id).size == Vector2(320, 320))
-		assert(StickerArt.linear_sticker_texture(sticker_id) != null)
-		var widget := StickerWidget.new()
-		widget.configure(sticker_id, 25.0)
-		assert(widget.get_child_count() == 1 and widget.get_child(0).texture == Stickers.sticker_icon(sticker_id))
-		widget.free()
 
 
 func _check_special_defense() -> void:
 	var base_values := {"무리한 방어": 9, "과감한 회피": 13, "철의 노래": 5, "재주넘기": 7,
-		"얼음 방패": 7, "약점 보완": 6, "황동 주사위": 7, "안전책": 5, "위압": 7,
-		"백스텝": 5, "수호": 10, "철벽": 24}
+		"얼음 방패": 7, "약점 보완": 6, "십이각 방패": 7, "안전책": 5, "위압": 7,
+		"백스텝": 5, "항마 방패": 10, "철벽": 24}
 	for blueprint in Catalog.SPECIAL_CARDS:
 		var name := str(blueprint.name)
 		if not base_values.has(name):
@@ -88,7 +77,7 @@ func _check_special_defense() -> void:
 		assert(Formatter.format(defense_card).contains("방어를 %d 얻습니다." % base_block), name)
 		assert(Formatter.format(defense_card, before, true).contains("방어를 %d 얻습니다." % (base_block + 3)), name)
 		assert(Rules.play_card(before, defense_card.id).player_block == base_block + 3, name)
-		if name not in ["백스텝", "수호", "철벽"]:
+		if name not in ["백스텝", "항마 방패", "철벽"]:
 			var saved_card := defense_card.duplicate(true)
 			saved_card.value = base_block + 1
 			saved_card.erase("bonus_block")
@@ -96,8 +85,45 @@ func _check_special_defense() -> void:
 			assert(saved_card.value == base_block and saved_card.get("bonus_block", 0) == defense_card.get("bonus_block", 0), name)
 
 
+func _check_card_names() -> void:
+	var legacy := RunSave.PREVIOUS_CARD_NAMES
+	var saved := {"deck": [], "inventory_cards": [], "floor_cards": [], "owned_decks": [{"cards": []}]}
+	var expected := []
+	for blueprint in Catalog.SPECIAL_CARDS + Catalog.RARE_CARDS:
+		if not legacy.has(blueprint.name):
+			continue
+		var copy: Dictionary = blueprint.duplicate(true)
+		copy.id = expected.size()
+		expected.append(blueprint)
+		copy.name = legacy[blueprint.name]
+		if copy.has("cost") and copy.effect != "law_research":
+			copy.cost = 0
+		copy.description = ""
+		saved.deck.append(copy)
+		saved.inventory_cards.append(copy.duplicate(true))
+		saved.floor_cards.append({"card": copy.duplicate(true)})
+		saved.owned_decks[0].cards.append(copy.duplicate(true))
+	assert(expected.size() == legacy.size())
+	RunSave._update_saved_cards(saved)
+	for cards in RunSave._saved_card_arrays(saved, true):
+		for copy in cards:
+			var current: Dictionary = expected[copy.id]
+			assert(copy.name == current.name and copy.name != legacy[current.name])
+			assert(copy.get("cost", 0) == (1 if copy.effect == "law_research" else 0))
+			assert(copy.description == current.description)
+	var permanent := {"effect": "legal_interpretation", "name": "금서 해방", "rarity": "permanent"}
+	var guard := {"effect": "defend", "name": "철벽", "rarity": "special"}
+	var quick := {"effect": "quick_step", "name": "퀵스텝", "rarity": "special"}
+	var draw_file := {"effect": "draw_entire_file", "name": "뽑아내기", "rarity": "rare"}
+	RunSave._update_saved_cards({"deck": [permanent, guard, quick, draw_file]})
+	assert(quick.name == "두 장 뽑기" and quick.draw == 2)
+	assert(draw_file.name == "뽑아내기")
+	assert(permanent.name == "금서 해방" and guard.name == "철벽")
+
+
 func _initialize() -> void:
-	_check_play_stickers()
+	_check_card_names()
+	_check_retired_card_data()
 	_check_special_defense()
 	var old_quill := {"effect": "sulfur_quill", "rarity": "permanent"}
 	var old_aries := {"effect": "aries", "rarity": "legendary", "edition_bound": true}
@@ -253,7 +279,7 @@ func _initialize() -> void:
 	assert(after.energy == 0 and after.player_block == 13 and after.hand.is_empty())
 
 	assert(Catalog.LEGENDARY_CARDS.size() == 8 and Catalog.LEGENDARY_CARDS[0].effect == "leo" \
-		and Catalog.LEGENDARY_CARDS[0].cost == 1)
+		and Catalog.LEGENDARY_CARDS[0].cost == 0)
 	for pool in [Catalog.SPECIAL_CARDS, Catalog.RARE_CARDS]:
 		for item in pool:
 			assert(item.effect not in ["star_ark", "mass_deal"])

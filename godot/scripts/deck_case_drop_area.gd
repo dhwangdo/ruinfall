@@ -1,5 +1,7 @@
 extends Control
 
+const ROW_RADIUS := 8
+
 var deck_drop_target: Dictionary = {}
 var deck_drop_callback: Callable
 var swap_zone_control: Control
@@ -30,7 +32,8 @@ func _ensure_zone_overlay() -> void:
 
 func _split_x() -> float:
 	if is_instance_valid(swap_zone_control):
-		var local_right := swap_zone_control.get_global_rect().end.x - get_global_rect().position.x
+		var to_local := get_global_transform().affine_inverse() * swap_zone_control.get_global_transform()
+		var local_right := (to_local * Vector2(swap_zone_control.size.x, 0)).x
 		if local_right > 1.0:
 			return clampf(local_right, 1.0, maxf(1.0, size.x))
 	return minf(192.0, size.x * 0.3)
@@ -45,20 +48,34 @@ func _zone_for_local_position(at_position: Vector2) -> String:
 func _draw() -> void:
 	if str(deck_drop_target.get("area", "")) != "emptyOwned":
 		return
-	var rect := Rect2(Vector2.ZERO, size)
-	draw_rect(rect, Color(1.0, 1.0, 1.0, 0.04), true)
-	if size.x <= 10.0 or size.y <= 10.0:
-		return
-	var edge := Color(1.0, 1.0, 1.0, 0.3)
-	var radius := 5.0
-	draw_dashed_line(Vector2(radius, 0.5), Vector2(size.x - radius, 0.5), edge, 1.0, 5.0, true)
-	draw_dashed_line(Vector2(size.x - 0.5, radius), Vector2(size.x - 0.5, size.y - radius), edge, 1.0, 5.0, true)
-	draw_dashed_line(Vector2(size.x - radius, size.y - 0.5), Vector2(radius, size.y - 0.5), edge, 1.0, 5.0, true)
-	draw_dashed_line(Vector2(0.5, size.y - radius), Vector2(0.5, radius), edge, 1.0, 5.0, true)
-	draw_arc(Vector2(radius, radius), radius, PI, PI * 1.5, 8, edge, 1.0, true)
-	draw_arc(Vector2(size.x - radius, radius), radius, -PI * 0.5, 0.0, 8, edge, 1.0, true)
-	draw_arc(Vector2(size.x - radius, size.y - radius), radius, 0.0, PI * 0.5, 8, edge, 1.0, true)
-	draw_arc(Vector2(radius, size.y - radius), radius, PI * 0.5, PI, 8, edge, 1.0, true)
+	var slot := StyleBoxFlat.new()
+	slot.bg_color = Color("#171511e0")
+	slot.border_color = Color("#463e31")
+	slot.set_border_width_all(1)
+	slot.set_corner_radius_all(ROW_RADIUS)
+	draw_style_box(slot, Rect2(Vector2.ZERO, size))
+
+
+static func draw_row_overlay(canvas: Control, fill: Color, edge := Color.TRANSPARENT, zone := "full", split := 0.0) -> void:
+	var rect := Rect2(Vector2.ZERO, canvas.size)
+	var overlay := StyleBoxFlat.new()
+	overlay.bg_color = fill
+	overlay.set_corner_radius_all(ROW_RADIUS)
+	if edge.a > 0.0:
+		overlay.border_color = edge
+		overlay.set_border_width_all(3)
+	# Only the outer ends are round. The divider between the two zones is straight.
+	if zone == "swap":
+		rect.size.x = clampf(split, 0, canvas.size.x)
+		overlay.corner_radius_top_right = 0
+		overlay.corner_radius_bottom_right = 0
+	elif zone == "transfer":
+		rect.position.x = clampf(split, 0, canvas.size.x)
+		rect.size.x -= rect.position.x
+		overlay.corner_radius_top_left = 0
+		overlay.corner_radius_bottom_left = 0
+	if rect.has_area():
+		canvas.draw_style_box(overlay, rect)
 
 
 func _draw_zone_overlay() -> void:
@@ -67,25 +84,13 @@ func _draw_zone_overlay() -> void:
 	var overlay_size := _zone_overlay.size
 	if overlay_size.x <= 2.0 or overlay_size.y <= 2.0:
 		return
-	var split := _split_x()
-	if is_instance_valid(swap_zone_control):
-		var overlay_split := swap_zone_control.get_global_rect().end.x - _zone_overlay.get_global_rect().position.x
-		if overlay_split > 1.0:
-			split = overlay_split
+	var split := _split_x() - _zone_overlay.position.x
 	if _hover_zone == "swap":
-		var clamped_split := clampf(split, 2.0, overlay_size.x)
-		var rect := Rect2(1.0, 1.0, maxf(0.0, clamped_split - 1.0), maxf(0.0, overlay_size.y - 2.0))
-		_zone_overlay.draw_rect(rect, Color("#ffd27d", 0.14), true)
-		_zone_overlay.draw_rect(rect, Color("#ffd27d", 0.95), false, 3.0)
+		draw_row_overlay(_zone_overlay, Color("#ffd27d", 0.14), Color("#ffd27d", 0.95), _hover_zone, split)
 	elif _hover_zone == "transfer":
-		var clamped_split := clampf(split, 1.0, overlay_size.x - 2.0)
-		var rect := Rect2(clamped_split, 1.0, maxf(0.0, overlay_size.x - clamped_split - 1.0), maxf(0.0, overlay_size.y - 2.0))
-		_zone_overlay.draw_rect(rect, Color("#8ddac5", 0.14), true)
-		_zone_overlay.draw_rect(rect, Color("#8ddac5", 0.95), false, 3.0)
+		draw_row_overlay(_zone_overlay, Color("#8ddac5", 0.14), Color("#8ddac5", 0.95), _hover_zone, split)
 	else:
-		var rect := Rect2(1.0, 1.0, maxf(0.0, overlay_size.x - 2.0), maxf(0.0, overlay_size.y - 2.0))
-		_zone_overlay.draw_rect(rect, Color("#fff0c2", 0.10), true)
-		_zone_overlay.draw_rect(rect, Color("#fff0c2", 0.88), false, 2.5)
+		draw_row_overlay(_zone_overlay, Color("#fff0c2", 0.10), Color("#fff0c2", 0.88))
 
 
 func can_drop_deck_zone(zone: String, data: Variant) -> bool:

@@ -34,6 +34,10 @@ func configure(enemy: Dictionary, state: Dictionary) -> void:
 	has_block = not bool(enemy.get("stunned", false)) and int(action.get("block_gain", 0)) > 0
 	damage = maxi(0, int(state.get("enemy_attack", 0)) / hits) if has_attack else 0
 	effects = _effects(action, enemy)
+	if int(enemy.get("sleep", 0)) > 0:
+		effects.push_front(Effect.new("잠", str(enemy.sleep), null, SPECIAL))
+	if state.get("blessings", []).has("slow") and int(state.turn) % 2 == 1:
+		effects.push_front(Effect.new("다음 턴", "", null, SPECIAL))
 	count_x = 30.0 + Fonts.make(800).get_string_size(str(damage), HORIZONTAL_ALIGNMENT_LEFT, -1, DAMAGE_SIZE).x
 	var width := count_x
 	if hits > 1:

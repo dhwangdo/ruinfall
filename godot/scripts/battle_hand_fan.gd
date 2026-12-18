@@ -5,8 +5,9 @@ signal layout_height_changed(height: float)
 
 const CardVisualScale = preload("res://scripts/card_visual_scale.gd")
 
-const CARD_WIDTH := 149.6
-const CARD_HEIGHT := 210.1
+const Board = preload("res://scripts/battle_board_layout.gd")
+const CARD_WIDTH := CardVisualScale.BASE_SIZE.x
+const CARD_HEIGHT := CardVisualScale.BASE_SIZE.y
 const MAX_VISIBLE_CARDS := 9
 const HAND_ANGLE_STEP := 4.2
 const PREFERRED_CARD_STEP := CARD_WIDTH * 0.84
@@ -122,7 +123,9 @@ func _layout_cards() -> void:
 		var edge_extent := CARD_WIDTH / 2.0 * cos(edge_angle) + CARD_HEIGHT * sin(edge_angle)
 		var available_radius := maxf(0.0, (viewport_width * 0.5 - HAND_EDGE_MARGIN - edge_extent) / sin(edge_angle))
 		fan_radius = minf(preferred_radius, available_radius)
-	var clearance := maxf(52.0, ceil(fan_radius * (1.0 - cos(edge_angle)) + CARD_WIDTH / 2.0 * sin(edge_angle) + 16.0))
+	# Allow for the lowest rotated corner and the board's hand offset.
+	var edge_drop := fan_radius * (1.0 - cos(edge_angle)) + CARD_WIDTH * 0.5 * sin(edge_angle)
+	var clearance := ceilf(edge_drop) + Board.HAND_DOWN_OFFSET
 	var fan_height := CARD_HEIGHT + 22.0 + clearance
 	for index in range(available_cards.size()):
 		var card := available_cards[index]
@@ -131,7 +134,6 @@ func _layout_cards() -> void:
 		card.visible = visible_index >= 0 and visible_index < visible_count
 		if not card.visible:
 			continue
-		card.size = Vector2(CARD_WIDTH, CARD_HEIGHT)
 		CardVisualScale.apply(card, 1.0)
 		var distance := float(visible_index) - float(visible_count - 1) / 2.0
 		var angle := deg_to_rad(distance * HAND_ANGLE_STEP)
@@ -142,11 +144,13 @@ func _layout_cards() -> void:
 		card.rotation = angle
 		card.z_index = visible_index + 1
 		if card == hovered_card:
+			var bounds := card.get_transform() * Rect2(Vector2.ZERO, card.size)
 			card.rotation = 0
-			CardVisualScale.apply(card, 1.3)
-			card.position.x -= CARD_WIDTH * 0.15
-			card.position.y = 8.0 - CARD_HEIGHT * 0.3
 			card.pivot_offset = Vector2.ZERO
+			CardVisualScale.apply(card, 1.3)
+			var enlarged := card.size * card.scale
+			card.position = Vector2(clampf(bounds.get_center().x - enlarged.x * 0.5,
+				0.0, maxf(viewport_width - enlarged.x, 0.0)), bounds.end.y - enlarged.y).round()
 			card.z_index = MAX_VISIBLE_CARDS + 10
 	# The board owns the hand width and center, including on resize.
 	custom_minimum_size = Vector2(0.0, fan_height)

@@ -1,14 +1,10 @@
 extends RefCounted
 class_name PortMapTileAppearance
 
-const StickerServices = preload("res://scripts/sticker_services.gd")
-const CardStickers = preload("res://scripts/stickers.gd")
-const StickerArtDraw = preload("res://scripts/sticker_art_draw.gd")
 const DeckIconArt = preload("res://scripts/deck_icon_art.gd")
 const PadlockGlyphArt = preload("res://scripts/padlock_glyph_art.gd")
 const VICTORY_GOLD := Color("#edbc57")
 const VICTORY_DIM := Color("#858598")
-const ALTAR_TEXTURE = preload("res://assets/terrain/dcss/kikubaaqudgha.png")
 const TRANSMUTER_TEXTURE = preload("res://assets/terrain/dcss/ru.png")
 const PORTAL_TEXTURE = preload("res://assets/terrain/dcss/zig_portal.png")
 const HEAL_TEXTURE = preload("res://assets/terrain/dcss/sparkling_fountain2.png")
@@ -29,11 +25,11 @@ const LEAP_OF_FAITH_FACES: Array[Texture2D] = [
 ]
 const LEAP_OF_FAITH_PEDESTAL := Rect2i(0, 24, 32, 8)
 const GATE_TEXTURE = preload("res://assets/terrain/dcss/runed_door.png")
+const GATE_OPENING = preload("res://assets/terrain/gate_opening.png")
 const HeartStatueArt = preload("res://scripts/heart_statue_art.gd")
 const ROOM_TEXTURES := {
 	"heartStatue": HeartStatueArt.STATUE,
 	"appearanceMirror": preload("res://assets/terrain/appearance_mirror.png"),
-	"stickerAltar": ALTAR_TEXTURE,
 	"cardTransmuter": TRANSMUTER_TEXTURE,
 	"portal": PORTAL_TEXTURE,
 	"safePortal": PORTAL_TEXTURE,
@@ -54,8 +50,6 @@ const ROOM_BADGES := {
 	"mindEyeShrine": "심안의 성소",
 	"transformShrine": "변환의 성소",
 	"treasureChest": "보물 상자",
-	"stickerAltar": "제단",
-	"tinkerer": "땜장이",
 	"cardTransmuter": "변환기",
 	"wayfinder": "길잡이",
 	"demolitionSite": "파괴소",
@@ -139,10 +133,6 @@ static func _region_floor_color(region_index: int) -> Color:
 	return REGION_FLOOR_COLORS[index]
 
 
-static func draw_altar(canvas: CanvasItem, rect: Rect2) -> void:
-	draw_room_art(canvas, rect, "stickerAltar")
-
-
 static var _room_used_rect_cache: Dictionary = {}
 static var _leap_altar_gray_faces: Dictionary = {}
 
@@ -209,47 +199,28 @@ static func draw_room_art(canvas: CanvasItem, rect: Rect2, room_type: String, mo
 
 
 static var _closed_portal_texture: ImageTexture
-static var _lit_portal_texture: ImageTexture
 static var _portal_glow: ImageTexture
 
 
-static func lit_portal_texture() -> ImageTexture:
-	if _lit_portal_texture != null:
-		return _lit_portal_texture
-	var art := PORTAL_TEXTURE.get_image()
-	art.convert(Image.FORMAT_RGBA8)
-	var padding := Vector2i(8, 8)
-	var size := art.get_size() + padding * 2
-	var glow := Image.create(size.x, size.y, false, Image.FORMAT_RGBA8)
-	glow.fill(Color(1, 1, 1, 0))
-	for y in art.get_height():
-		for x in art.get_width():
-			var pixel := art.get_pixel(x, y)
-			if pixel.a == 0.0:
-				continue
-			# Light the violet opening and gold steps separately, preserving the dark outline.
-			var light := pixel
-			if pixel.b > pixel.g:
-				light = Color("#c38aff").lerp(Color("#fff4ff"), pixel.b)
-			elif pixel.r > 0.0:
-				light = Color("#ab6122").lerp(Color("#fffde2"), minf(1.0, pixel.r * 1.12))
-			art.set_pixel(x, y, Color(light, pixel.a))
-			glow.set_pixelv(Vector2i(x, y) + padding, Color(1, 1, 1, pixel.a))
-	# Soften the sprite silhouette once, keeping the actual tile pixel-sharp.
-	glow.resize(8, 8, Image.INTERPOLATE_LANCZOS)
-	glow.resize(size.x * 2, size.y * 2, Image.INTERPOLATE_BILINEAR)
-	_portal_glow = ImageTexture.create_from_image(glow)
-	_lit_portal_texture = ImageTexture.create_from_image(art)
-	return _lit_portal_texture
-
-
-static func draw_portal_charge(canvas: CanvasItem, rect: Rect2, progress: float) -> void:
-	var texture := lit_portal_texture()
-	var dest := room_art_draw_rect(rect, room_art_used_rect("portal"))
-	var light := smoothstep(0.0, 1.0, progress)
-	var halo := dest.grow(dest.size.x * 0.25)
-	canvas.draw_texture_rect(_portal_glow, halo, false, Color("#c18aff", 0.62 * light))
-	canvas.draw_texture_rect(texture, dest, false, Color(Color.WHITE, light))
+static func draw_portal_glow(canvas: CanvasItem, rect: Rect2, progress: float) -> void:
+	const PADDING := 8
+	var src := room_art_used_rect("portal")
+	if _portal_glow == null:
+		# Blur the silhouette once. The original sprite is drawn over it at full contrast.
+		var art := PORTAL_TEXTURE.get_image().get_region(Rect2i(src))
+		var size := art.get_size() + Vector2i.ONE * (2 * PADDING)
+		var mask := Image.create(size.x, size.y, false, Image.FORMAT_RGBA8)
+		mask.fill(Color(1, 1, 1, 0))
+		for y in art.get_height():
+			for x in art.get_width():
+				mask.set_pixel(x + PADDING, y + PADDING, Color(Color.WHITE, art.get_pixel(x, y).a))
+		mask.resize(roundi(size.x / 6.0), roundi(size.y / 6.0), Image.INTERPOLATE_TRILINEAR)
+		mask.resize(size.x * 2, size.y * 2, Image.INTERPOLATE_BILINEAR)
+		_portal_glow = ImageTexture.create_from_image(mask)
+	var dest := room_art_draw_rect(rect, src)
+	var bounds := dest.grow(PADDING * dest.size.x / src.size.x)
+	var strength := smoothstep(0.0, 1.0, progress)
+	canvas.draw_texture_rect(_portal_glow, bounds, false, Color("#b98aff", 0.48 * strength))
 
 
 static func region_exit_portal_texture(opened: bool) -> Texture2D:
@@ -498,10 +469,10 @@ static func draw_enemy_badge(canvas: CanvasItem, rect: Rect2, tile_size: float,
 				alerted = true
 	var shadow_rect := badge_rect
 	shadow_rect.position.y += 4.0 * scale
-	_draw_rounded_panel(canvas, shadow_rect, 8.0 * scale, Color(0.0, 0.0, 0.0, 0.4), Color.TRANSPARENT, 0.0)
+	draw_rounded_panel(canvas, shadow_rect, 8.0 * scale, Color(0.0, 0.0, 0.0, 0.4), Color.TRANSPARENT, 0.0)
 	if alerted:
-		_draw_rounded_panel(canvas, badge_rect.grow(3.0 * scale), 9.0 * scale, Color("#ff735b", 0.28), Color.TRANSPARENT, 0.0)
-	_draw_rounded_panel(canvas, badge_rect, 8.0 * scale, fill_color, border_color, 2.0 * scale)
+		draw_rounded_panel(canvas, badge_rect.grow(3.0 * scale), 9.0 * scale, Color("#ff735b", 0.28), Color.TRANSPARENT, 0.0)
+	draw_rounded_panel(canvas, badge_rect, 8.0 * scale, fill_color, border_color, 2.0 * scale)
 	var text_color := Color("#fff7e8")
 	var text_top := badge_rect.position.y + 9.0 * scale
 	var state_baseline := text_top + state_font_size * 0.9
@@ -551,45 +522,22 @@ static func _wrap_enemy_name(font: Font, value: String, font_size: int, max_widt
 	return lines
 
 
-static func _draw_rounded_panel(canvas: CanvasItem, rect: Rect2, radius: float,
-	fill: Color, border: Color, border_width: float) -> void:
-	var r := minf(radius, minf(rect.size.x, rect.size.y) * 0.5)
-	var points := PackedVector2Array()
-	var corners := [
-		[Vector2(rect.end.x - r, rect.position.y + r), -90.0],
-		[Vector2(rect.end.x - r, rect.end.y - r), 0.0],
-		[Vector2(rect.position.x + r, rect.end.y - r), 90.0],
-		[Vector2(rect.position.x + r, rect.position.y + r), 180.0],
-	]
-	for corner in corners:
-		var center: Vector2 = corner[0]
-		var start_angle: float = corner[1]
-		for step in range(5):
-			var angle := deg_to_rad(start_angle + float(step) * 90.0 / 4.0)
-			points.append(center + Vector2(cos(angle), sin(angle)) * r)
-	canvas.draw_colored_polygon(points, fill)
-	if border_width > 0.0 and not border.is_equal_approx(Color.TRANSPARENT):
-		var closed_points := points.duplicate()
-		closed_points.append(points[0])
-		canvas.draw_polyline(closed_points, border, border_width, true)
-
-
-static func draw_tinkerer_sticker(canvas: CanvasItem, rect: Rect2, tile_size: float,
-	position: Vector2i, map_seed: int, draw_backing: bool = true, min_icon_size: float = 0.0) -> void:
-	if draw_backing:
-		var scale := tile_size / 136.0
-		# Restore the classic light-gray stone building outer shell around the dark workshop interior,
-		# keeping the region's biome floor untouched around the tile perimeter.
-		var outer_rect := rect.grow(-tile_size * 0.025)
-		_draw_rounded_panel(canvas, outer_rect, 4.0 * scale,
-			Color("#c4c3bc"), Color("#16181a"), maxf(1.5, 2.5 * scale))
-		var inner_rect := rect.grow(-tile_size * 0.11)
-		_draw_rounded_panel(canvas, inner_rect, 3.0 * scale,
-			Color("#292522"), Color("#1b1d1f"), maxf(1.2, 2.0 * scale))
-	var sticker_id := StickerServices.tinkerer_sticker_at(position, map_seed)
-	var icon_size := maxf(tile_size * 0.56, min_icon_size)
-	StickerArtDraw.draw_map_sticker(canvas, sticker_id,
-		Rect2(rect.get_center() - Vector2.ONE * icon_size * 0.5, Vector2.ONE * icon_size))
+# One antialiased contour for the fill and stroke. Keep the original centered
+# stroke, including fractional widths on zoomed map badges.
+static func draw_rounded_panel(canvas: CanvasItem, rect: Rect2, radius: float,
+		fill: Color, border: Color, border_width: float) -> void:
+	var half := border_width * 0.5
+	var unit := half if half > 0.0 else 1.0
+	var box := StyleBoxFlat.new()
+	box.bg_color = fill
+	box.border_color = border
+	box.set_border_width_all(2 if half > 0.0 else 0)
+	box.set_corner_radius_all(maxi(1, roundi((radius + half) / unit)))
+	box.anti_aliasing_size = 1.0 / unit
+	var outer := rect.grow(half)
+	canvas.draw_set_transform(outer.position, 0, Vector2.ONE * unit)
+	canvas.draw_style_box(box, Rect2(Vector2.ZERO, outer.size / unit))
+	canvas.draw_set_transform(Vector2.ZERO)
 
 
 static func draw_safe_area_padlock(canvas: CanvasItem, rect: Rect2, color: Color) -> void:
@@ -601,6 +549,14 @@ static func draw_safe_area_padlock(canvas: CanvasItem, rect: Rect2, color: Color
 static func draw_sealed_gate(canvas: CanvasItem, rect: Rect2, visible: bool, tint := Color.WHITE) -> void:
 	var modulate := Color.WHITE if visible else Color(0.54, 0.56, 0.60, 1.0)
 	canvas.draw_texture_rect(GATE_TEXTURE, rect, false, modulate * tint)
+
+
+static func draw_open_gate(canvas: CanvasItem, rect: Rect2, visible: bool, progress: float) -> void:
+	var side := GATE_OPENING.get_height()
+	var frames := GATE_OPENING.get_width() / side
+	var index := mini(floori(progress * frames), frames - 1)
+	var tint := Color.WHITE if visible else Color(0.54, 0.56, 0.60, 1.0)
+	canvas.draw_texture_rect_region(GATE_OPENING, rect, Rect2(index * side, 0, side, side), tint)
 
 
 static func minimap_color(room_type: String) -> Color:

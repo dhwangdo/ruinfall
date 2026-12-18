@@ -2,7 +2,7 @@ extends SceneTree
 
 const MapRules = preload("res://scripts/map_rules.gd")
 const NonmodalRules = preload("res://scripts/nonmodal_terrain_rules.gd")
-const StickerServices = preload("res://scripts/sticker_services.gd")
+const Transmuter = preload("res://scripts/card_transmuter.gd")
 const CardCatalog = preload("res://scripts/card_catalog.gd")
 const TileAppearance = preload("res://scripts/map_tile_appearance.gd")
 const RegionExit = preload("res://scripts/region_exit_rules.gd")
@@ -40,9 +40,9 @@ func _check_access(map: Dictionary, region: int) -> void:
 
 func _initialize() -> void:
 	assert(TileAppearance.room_art_texture("demolitionSite").resource_path.ends_with("/makhleb_flame1.png"))
-	# Seed 918 also exercises the fallback for a lake that cannot fit.
+	# Seed 901 exercises the fallback for a lake that cannot fit in region 6.
 	var counts := {"cardTransmuter": 0, "demolitionSite": 0}
-	for raw_seed in [101, 2026, 7777, 918]:
+	for raw_seed in [101, 2026, 7777, 918, 901]:
 		var seed_val := int(raw_seed)
 		var map_data := MapRules.create_empty_map(seed_val)
 		for region in range(1, MapRules.REGION_COUNT):
@@ -87,7 +87,7 @@ func _initialize() -> void:
 				if MapRules.region_index_at(tile) == region and room_types[tile] == "cardTransmuter":
 					local_transmuters += 1
 			assert(local_transmuters <= 1 and int(has_lake) + int(has_fork) + local_transmuters == 2)
-			if seed_val == 918 and region == 6:
+			if seed_val == 901 and region == 6:
 				assert(not has_lake and has_fork and local_transmuters == 1)
 		assert(map_data.mirror_rooms.size() == 1)
 		assert(map_data.room_types.values().count("timeRoomGate") == 1)
@@ -138,7 +138,7 @@ func _initialize() -> void:
 		run_state["floor_cards"] = [{"x": tr_slot.x, "y": tr_slot.y, "card": permanent}]
 		run_state.map.room_types[tr_pos] = "cardTransmuter"
 		run_state.map.service_slot_tiles[tr_slot] = transmuter_slot
-		var permanent_preview := StickerServices.create_transmuter_preview(permanent, rng)
+		var permanent_preview := Transmuter.create_transmuter_preview(permanent, rng)
 		var permanent_result := NonmodalRules.execute_terrain(run_state, tr_pos, rng)
 		assert(permanent_result.ok and run_state.gold == 0)
 		for transformed in [permanent_preview, permanent_result.after_card]:

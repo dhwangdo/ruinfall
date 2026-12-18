@@ -101,7 +101,7 @@ func _build() -> void:
 		cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_grid.add_child(cell)
 		_cells.append(cell)
-		var visual: Control = _game._card_widget(card, false, false, false, false)
+		var visual: Control = _game._card_widget(card, false, false, false)
 		if visual == null:
 			continue
 		visual.position = Vector2.ZERO

@@ -41,13 +41,26 @@ static func _next_rng(state: Dictionary) -> RandomNumberGenerator:
 	return rng
 
 
+static func _roll(rng: RandomNumberGenerator, state: Dictionary) -> int:
+	var value := rng.randi_range(MIN_FACE, MAX_FACE)
+	if state.get("blessings", []).has("extreme"):
+		while value >= 8 and value <= 12:
+			value = rng.randi_range(MIN_FACE, MAX_FACE)
+	return value
+
+
+static func _ammo(state: Dictionary, face: int) -> void:
+	if state.get("blessings", []).has("ammo"):
+		state.get_or_add("ammo_hits", []).append(effective_value(state, face))
+
+
 static func roll_die_value(state: Dictionary) -> int:
 	var rng := _next_rng(state)
-	var chosen := rng.randi_range(MIN_FACE, MAX_FACE)
+	var chosen := _roll(rng, state)
 	for rule_card in state.get("active_rule_cards", []):
 		if rule_card.get("effect", "") != "dice_rig_fate":
 			continue
-		var rolled := rng.randi_range(MIN_FACE, MAX_FACE)
+		var rolled := _roll(rng, state)
 		if effective_value(state, rolled) > effective_value(state, chosen):
 			chosen = rolled
 	state["dice_random_state"] = rng.state
@@ -67,6 +80,11 @@ static func gain_die(state: Dictionary, fixed_value: int = -1, view: Variant = n
 	var cap := capacity(state)
 	var gained := dice.size() < cap or has_arcana(state)
 	var dropped := -1
+	if gained and state.get("blessings", []).has("laplace") and state.get("laplace_turn", 0) != state.turn:
+		raw_val = 20
+		state.laplace_turn = state.turn
+	if fixed_value < MIN_FACE:
+		_ammo(state, raw_val)
 	if gained:
 		dice.append(raw_val)
 		state["dice"] = dice
@@ -253,6 +271,7 @@ static func reroll_all(state: Dictionary) -> Array[int]:
 	var results: Array[int] = []
 	for _i in range(dice.size()):
 		var rolled := roll_die_value(state)
+		_ammo(state, rolled)
 		next_dice.append(rolled)
 		results.append(effective_value(state, rolled))
 	state["dice"] = next_dice

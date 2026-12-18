@@ -1,11 +1,10 @@
 extends RefCounted
 
 const Editions = preload("res://scripts/deck_editions.gd")
-const CardStickers = preload("res://scripts/stickers.gd")
-# Keep w in the saved shape, fixed at zero while stickers are disabled.
-const VALUES := [12, 8, 5, 15, 5 if CardStickers.ENABLED else 0]
+# Keep the last coordinate at zero for compatibility with the existing deck tables.
+const VALUES := [12, 8, 5, 15, 0]
 # The last stage groups rare pairs by point cost. Earlier stages can be drawn with a fixed pair.
-const SCORE_GROUPS := [0, 3, 4, 1] if CardStickers.ENABLED else [0, 3, 1]
+const SCORE_GROUPS := [0, 3, 1]
 const TABLE_PATH := "res://assets/data/deck_maxent.json"
 const PERMANENT_TABLE_PATH := "res://assets/data/permanent_deck_counts.json"
 const PERMANENT_POINTS := [6, 9, 15]
@@ -75,7 +74,7 @@ static func final_capacity(v: Array, editions: Array) -> int:
 static func compatible(v: Array, editions: Array, permanent_count := 0) -> bool:
 	var capacity := final_capacity(v, editions)
 	return capacity > 0 and int(v[1]) + int(v[2]) + 2 + permanent_count <= capacity \
-		and int(v[4]) <= (capacity - int(v[2]) - 2 - permanent_count if CardStickers.ENABLED else 0)
+		and int(v[4]) == 0
 
 
 static func valid(v: Array, permanent_count := 0) -> bool:
@@ -111,7 +110,7 @@ static func _fallback_roll(region: int, random: RandomNumberGenerator) -> Dictio
 	var variance := pow(6.0 + 2.0 * (r - 1), 2) / squared_weights
 	var edition_total := int(_patterns.keys().max())
 	var means := [0.7 + r / 2.0, 0.5625 + 0.375 * r, 0.1875 + 0.125 * r,
-		minf(float(edition_total - 1), 0.3 * r), 0.25 + r / 4.0 if CardStickers.ENABLED else 0.0]
+		minf(float(edition_total - 1), 0.3 * r), 0.0]
 	var v: Array = []
 	while true:
 		v = []

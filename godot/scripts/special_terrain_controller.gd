@@ -59,6 +59,7 @@ func enter_time_room(host: Node, gate_position: Vector2i) -> bool:
 		if not editions.has("giftFromFuture"):
 			editions.append("giftFromFuture")
 		future_deck["editions"] = editions
+		preload("res://scripts/blessing_run.gd").apply_slots(run_state, future_deck)
 		var deck_name := _ensure_unique_future_deck_name(run_state, str(future_deck.get("name", "미래 덱")))
 		future_deck["name"] = deck_name
 		var deck_tile := MapRules.time_room_tile_at(future_region - 1)
@@ -66,7 +67,6 @@ func enter_time_room(host: Node, gate_position: Vector2i) -> bool:
 		floor_drops.append({"x": deck_tile.x, "y": deck_tile.y, "deck": future_deck})
 		run_state["floor_deck_drops"] = floor_drops
 		run_state["time_room_floor_deck_drops"] = floor_drops
-	host.safe_area_unlock_pending_animation = false
 	run_state["position"] = arrival_tile
 	return true
 
@@ -84,7 +84,6 @@ func leave_time_room(host: Node) -> void:
 		run_state["floor_deck_drops"] = run_state.get("overworld_floor_deck_drops", [])
 	run_state["floor_consumable_drops"] = run_state.get("overworld_floor_consumable_drops", [])
 	var return_pos: Vector2i = run_state.get("time_room_return_position", MapRules.START)
-	host.safe_area_unlock_pending_animation = false
 	run_state["position"] = return_pos
 	if host.has_method("_materialize_pending_floor_decks"):
 		host.call("_materialize_pending_floor_decks")
