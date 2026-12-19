@@ -119,11 +119,13 @@ func _check_regional_pairs(rng: RandomNumberGenerator) -> void:
 		for i in 600:
 			var id := Catalog.pick_region_encounter_from_roll(region - 1, (i + 0.5) / 600.0)
 			rolls[id] = int(rolls.get(id, 0)) + 1
-		assert(rolls.size() == 36)
+		var types := 5 if region == 2 else 6
+		assert(ids.size() == types * (types - 1))
+		assert(rolls.size() == singles.size() + ids.size())
 		for id in singles:
 			assert(rolls[id] == 50)
 		for id in ids:
-			assert(rolls[id] == 10)
+			assert(rolls[id] * ids.size() == 300)
 			var encounter := Catalog.create_encounter(id, rng, region)
 			assert(encounter.enemies.size() == 2)
 			assert(encounter.enemies[0].name != encounter.enemies[1].name)
@@ -132,8 +134,12 @@ func _check_regional_pairs(rng: RandomNumberGenerator) -> void:
 				assert(enemy.name not in ["화약 운반병", "발효 슬라임", "족쇄 간수"])
 				assert(Art.texture_for(enemy).get_size() == Vector2(32, 32))
 				frequencies[enemy.name] = int(frequencies.get(enemy.name, 0)) + 1
-		assert(ordered.size() == 30 and frequencies.size() == 6)
-		assert(frequencies.values().all(func(value): return value == 10))
+		assert(ordered.size() == ids.size() and frequencies.size() == types)
+		assert(frequencies.values().all(func(value): return value == 2 * (types - 1)))
+	for id in Catalog.RETIRED_TWO_PAIRS:
+		var pair := Catalog.create_encounter(id, rng, 2)
+		assert(pair.enemies.size() == 2 and pair.enemies[0].name != pair.enemies[1].name)
+		assert(pair.enemies.all(func(enemy): return not enemy.has("seals_pile")))
 	assert(Catalog.create_encounter(36, rng).name == "화약 운반병 + 수색견")
 	assert(Catalog.create_encounter(56, rng).name == "발효 슬라임 + 화약 운반병")
 	assert(Catalog.create_encounter(66, rng).name == "굶주린 들개 + 칼잡이")
@@ -167,7 +173,7 @@ func _check_regional_patterns(rng: RandomNumberGenerator) -> void:
 	volley = Rules.end_turn(volley)
 	assert(volley.player_hp == 92 and volley.player_weak == 1 and volley.player_vulnerable == 1)
 	assert(Rules.end_turn(volley).player_hp == 71)
-	for check in [[108, 1, 2], [120, 2, 2], [129, 0, 2], [131, 1, 3]]:
+	for check in [[108, 1, 2], [120, 2, 2], [131, 1, 3]]:
 		var enemy: Dictionary = Catalog.create_encounter(check[0], rng).enemies[0]
 		enemy.action_index = check[1]
 		var result := Rules.end_turn(Rules.start_battle([], 100, enemy, 100))
@@ -361,7 +367,7 @@ func _check_debuff_curve() -> void:
 	var singles := [Catalog.REGION_ONE_SINGLES, Catalog.REGION_TWO_SINGLES, Catalog.REGION_THREE_SINGLES]
 	var pairs := [Catalog.REGION_ONE_PAIR_IDS, Catalog.REGION_TWO_PAIR_IDS, Catalog.REGION_THREE_PAIR_IDS]
 	# Expected first three turns, in units of 1/24, in StatusRules.DEBUFFS order.
-	var opening := [[17, 18, 8, 0, 0], [20, 20, 12, 4, 6], [26, 24, 14, 10, 10]]
+	var opening := [[17, 18, 8, 0, 0], [18.4, 17.6, 13.6, 4, 6], [26, 24, 14, 10, 10]]
 	for resistance in 3:
 		var previous := {}
 		for r in 3:
@@ -391,5 +397,15 @@ func _check_debuff_curve() -> void:
 					var key := "%s-2" % Rules.StatusRules.DEBUFFS[i]
 					assert(is_equal_approx(curve.get(key, 0.0) * 24.0, float(opening[r][i])))
 			for key in previous:
-				assert(curve.get(key, 0.0) + 0.000001 >= previous[key], "Region %d, resistance %d, %s" % [r + 1, resistance, key])
+				# With five pair candidates, these two cumulative curves cross.
+				var delta: float = curve.get(key, 0.0) - previous[key]
+				var gaps := {
+					1: {"vulnerable-1": 24, "vulnerable-2": 6, "vulnerable-4": 30, "vulnerable-5": 12,
+						"vulnerable-7": 36, "vulnerable-8": 18, "vulnerable-10": 42, "vulnerable-11": 24},
+					2: {"corrosion-1": 16, "corrosion-4": 10, "corrosion-7": 4},
+				}
+				if resistance == 0 and gaps[r].has(key):
+					assert(is_equal_approx(delta * 360.0, -float(gaps[r][key])))
+				else:
+					assert(delta >= -0.000001, "Region %d, resistance %d, %s" % [r + 1, resistance, key])
 			previous = curve

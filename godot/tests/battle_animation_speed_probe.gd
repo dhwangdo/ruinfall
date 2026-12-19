@@ -141,11 +141,13 @@ func _check_opening_enemy_effects() -> void:
 	var confiscations: Array = []
 	game.battle_state = Rules.start_battle([rare, filler], 50, {"enemies": [
 		{"name": "압수관", "hp": 100, "confiscates_rare": true, "actions": [{"damage": 0}]},
-		{"name": "봉인 파수꾼", "hp": 100, "seals_pile": true, "actions": [{"damage": 0}]},
+		{"name": "표시 테스트", "hp": 100, "seals_pile": true, "actions": [{"damage": 0}]},
 	]}, 50, [], 10, null, 123456, true, confiscations)
 	assert(confiscations.size() == 1 and confiscations[0].card.id == 777)
 	assert(game.battle_state.enemies[0].confiscated_cards[0].id == 777)
-	assert(game.battle_state.piles[0].size() == 1 and Rules.sealed_file_indexes(game.battle_state) == [0])
+	assert(game.battle_state.piles[0].size() == 1 and Rules.sealed_file_indexes(game.battle_state).is_empty())
+	# Exercise the marker independently of the encounter roster.
+	game.battle_state.enemies[1].merge({"sealed_turn": 1, "sealed_pile_index": 0}, true)
 	game.battle_draw_presentation.begin_opening(game, confiscations, 0.89)
 	if DisplayServer.accessibility_should_reduce_animation() != 1:
 		var opening_file = game.battle_pile_widgets[0]

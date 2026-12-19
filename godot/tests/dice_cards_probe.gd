@@ -87,14 +87,6 @@ func _initialize() -> void:
 	s = play_effect(s, "dice_gamble_strike")
 	assert(s["enemies"][0]["hp"] == 470 and s["dice"] == [5, 7])
 
-	var seven_view := {}
-	s = make_state()
-	var seven := make_card("dice_lucky_seven")
-	s.hand = [seven]
-	s = Rules.play_card(s, seven.id, seven_view)
-	assert(s.energy == 98 and s.enemies[0].hp == 493 and s.player_block == 7)
-	assert(s.dice == [7, 7] and seven_view.dice_rolls == [7, 7])
-
 	var keepsake := make_card("dice_keepsake")
 	s = make_state()
 	s.hand = [keepsake]
@@ -144,18 +136,20 @@ func _initialize() -> void:
 			break
 	assert(coin_faces.has(10) and coin_faces.has(11))
 
-	# 8. 투척 도끼, 보물 주머니, 십이각 방패, 운 시험, 삼중투척, 주사위 강타, 과감한 투척
-	s = make_state()
-	s = play_effect(s, "dice_throw")
-	assert(s["enemies"][0]["hp"] == 488 and s["dice"] == [10])
-
-	s = make_state()
-	s = play_effect(s, "dice_treasure_pouch")
-	assert(s["dice"] == [5, 15])
-
-	s = make_state()
-	s = play_effect(s, "dice_brass_die")
-	assert(s["player_block"] == 7 and s["dice"] == [12])
+	# 8. 투척 도끼와 행운의 방패는 굴림 효과를 적용하고 보물 주머니는 15 하나만 준다.
+	for editions in [[], ["polarization", "riggedDice"]]:
+		var before := make_state(editions)
+		var rolled := before.duplicate(true)
+		DiceRules.gain_die(rolled)
+		for effect in ["dice_throw", "dice_brass_die"]:
+			s = play_effect(before.duplicate(true), effect)
+			assert(s.energy == 98 and s.dice == rolled.dice and s.dice_random_state == rolled.dice_random_state)
+			if effect == "dice_throw":
+				assert(s.enemies[0].hp == 488)
+			else:
+				assert(s.player_block == 8)
+		s = play_effect(before, "dice_treasure_pouch")
+		assert(s.energy == 98 and s.dice == [15])
 
 	s = make_state()
 	s["piles"] = [[make_card("strike"), make_card("defend")]]
@@ -169,9 +163,13 @@ func _initialize() -> void:
 	s.dice = [20, 20, 20, 20, 20, 20]
 	assert(play_effect(s, "dice_cascade").dice == s.dice)
 
-	s = make_state()
-	s = play_effect(s, "dice_bold_strike")
-	assert(s["enemies"][0]["hp"] == 482 and s["dice"] == [8, 10, 15])
+	for editions in [[], ["polarization"], ["riggedDice"]]:
+		s = make_state(editions)
+		var expected_strike := s.duplicate(true)
+		DiceRules.gain_dice(expected_strike, 3)
+		s = play_effect(s, "dice_bold_strike")
+		assert(s.enemies[0].hp == 482 and s.energy == 97)
+		assert(s.dice == expected_strike.dice and s.dice_random_state == expected_strike.dice_random_state)
 
 	s = make_state()
 	var fodder := make_card("strike")
@@ -262,9 +260,12 @@ func _initialize() -> void:
 	assert(s["dice"] == [20], "Boost must clamp at 20")
 
 	var forged_gold := Formatter.format(make_card("dice_golden_die", true))
-	assert(forged_gold.contains("대신 16") and not forged_gold.contains("12[16]"))
-	assert(play_effect(make_state(), "dice_golden_die").dice == [12])
-	assert(play_effect(make_state(), "dice_golden_die", true).dice == [16])
+	assert(forged_gold.contains("눈을 4 높입니다") and not forged_gold.contains("얻습니다"))
+	for forged in [false, true]:
+		var empty := play_effect(make_state(), "dice_golden_die", forged)
+		assert(empty.dice.is_empty() and empty.hand.size() == 1)
+		empty.dice = [1, 10]
+		assert(Rules.play_card(empty, empty.hand[0].id).dice == [1, 14 if forged else 12])
 	assert(play_effect(make_state(), "dice_gambling").dice.size() == 1)
 	s = make_state()
 	s["dice"] = [1, 1, 1]
@@ -330,13 +331,17 @@ func _initialize() -> void:
 	s["dice"] = [20]
 	s = play_effect(s, "dice_echo")
 	assert(int(s["next_card_echo_triggers"]) == 3 and s["dice"].is_empty() and s["exhausted"].is_empty())
-	s = play_effect(s, "dice_throw") # Three hits for 12, three dice showing 10.
-	assert(s["enemies"][0]["hp"] == 464 and s["dice"] == [10, 10, 10] and int(s["next_card_echo_triggers"]) == 0)
+	var echo_dice := s.duplicate(true)
+	DiceRules.gain_dice(echo_dice, 3)
+	s = play_effect(s, "dice_throw")
+	assert(s.enemies[0].hp == 464 and s.dice == echo_dice.dice and s.next_card_echo_triggers == 0)
 
 	# 13. Verify keywords and dice badge icon
 	var echo_card := make_card("dice_echo")
 	assert(Keywords.tooltip_text(echo_card).contains("주사위"))
 	var rig_card := make_card("dice_rig_fate")
+	assert(rig_card.rarity == "rare")
+	assert(Catalog.RARE_CARDS.any(func(c): return c.effect == "dice_rig_fate"))
 	assert(Keywords.tooltip_text(rig_card).contains("주사위"))
 	assert(rig_card.description.contains("1개 더 굴려 가장 높은 눈 하나") and not rig_card.description.contains("중첩"))
 	var badge := Badge.create({"id": "dice", "category": "buff", "text": "주사위 20", "title": "주사위 20", "number": "20", "tooltip": "테스트", "tooltip_kind": "status"})

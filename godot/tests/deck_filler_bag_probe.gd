@@ -17,7 +17,7 @@ func _initialize() -> void:
 			total += count
 			squares += count * count
 		var bag_size := roundi(slots * 1.33)
-		var p := 0.40
+		var p := 0.55
 		var fraction := fposmod(bag_size * p, 1.0)
 		var rounding_variance := fraction * (1.0 - fraction)
 		var expected_variance := rounding_variance
@@ -34,5 +34,5 @@ func _initialize() -> void:
 	b.seed = 42
 	for slots in range(100):
 		assert(Sampling.roll_special_count(slots, a) == Sampling.roll_special_count(slots, b))
-	print("PASS: special cards have 40% mean, finite bag variance and seeded determinism")
+	print("PASS: special cards have 55% mean, finite bag variance and seeded determinism")
 	quit()

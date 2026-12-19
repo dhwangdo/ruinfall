@@ -239,7 +239,33 @@ func _check_eclipse() -> void:
 	s = Rules.draw_from_file(Rules.draw_from_file(s, 1), 1)
 	assert(s.pending_draws == 0 and s.hand.size() == 2)
 	s = Rules.start_battle(deck.slice(0, 5), 70, {"hp": 10, "actions": [{}], "seals_pile": true}, 70, ["eclipse"])
-	assert(s.pending_draws == 0 and not s.has("eclipse_opening"))
+	assert(s.pending_draws == 4 and s.eclipse_opening and Rules.sealed_file_indexes(s).is_empty())
+	s = state()
+	s.enemies[0].seals_pile = true
+	s.piles = [[card("strike"), card("strike"), card("strike")], []]
+	for left in [2, 1]:
+		s = Rules.end_turn(s)
+		assert(s.hand.size() == 1 and s.piles[0].size() == left)
+	s = Rules.end_turn(s)
+	assert(s.has("refill_draw_files") and s.reshuffle_count == 1)
+	for editions in [[], ["eclipse"]]:
+		s = state(editions)
+		s.enemies[0].seals_pile = true
+		s.piles = [[card("strike"), card("strike"), card("strike")], [card("defend"), card("defend")]]
+		s.discard = [card("defend")]
+		s = Rules.end_turn(s)
+		assert(Rules.sealed_file_indexes(s).size() == 1 and s.reshuffle_count == 0)
+		s = state(editions)
+		s.enemies[0].seals_pile = true
+		s.piles = [[card("strike")], [card("defend")]]
+		if editions.has("eclipse"):
+			s.piles[0].append_array([card("strike"), card("strike")])
+		s.discard = [card("defend")]
+		s = Rules.end_turn(s)
+		assert(Rules.sealed_file_indexes(s).is_empty() and s.has("refill_draw_files"))
+		s = Rules.draw_refilled_hand(s)
+		assert(s.reshuffle_count == 1)
+		assert(s.pending_draws == 4 if editions.has("eclipse") else s.hand.size() == 2)
 	# A partial file survives CLEAR in order, even when a full refill would overflow it.
 	s = state(["eclipse"])
 	var remaining := [card("strike"), card("defend"), card("strike")]

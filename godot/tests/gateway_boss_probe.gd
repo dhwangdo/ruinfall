@@ -92,6 +92,7 @@ func _run() -> void:
 
 func _check_gateway(region: int) -> void:
 	var game := _new_game()
+	game.game_audio.setup(game)
 	var map := MapRules.create_empty_map(MAP_SEED)
 	MapRules.generate_region(map, region, MAP_SEED)
 	var entry: Vector2i = map.safe_area_entries[region]
@@ -134,6 +135,7 @@ func _check_gateway(region: int) -> void:
 	assert(game.screen_name == "encounter")
 	game._finish_map_encounter(boss, game.map_encounter_generation)
 	assert(game.screen_name == "battle")
+	assert(game.game_audio._track == "battle_magistar")
 	assert(game.battle_state.enemies.size() == preview.size())
 	for i in preview.size():
 		var member: Dictionary = game.battle_state.enemies[i]
@@ -146,6 +148,7 @@ func _check_gateway(region: int) -> void:
 	assert(game.run_state.position == left and game._is_live_map_enemy(boss))
 	game._try_move(boss)
 	game._finish_map_encounter(boss, game.map_encounter_generation)
+	assert(game.game_audio._track == "battle_magistar")
 	assert(game.battle_state.battle_seed == first and game.battle_state.enemies[0].name == identity)
 	game.battle_state.player_hp = 12
 	game._finish_battle_win()

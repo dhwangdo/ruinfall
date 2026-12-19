@@ -9,7 +9,7 @@ const Preview = preload("res://scripts/card_mechanic_preview.gd")
 const CONDITIONS := {
 	"야수화": "소멸 카드",
 	"금속화": "사용 불가 카드", "철의 노래": "사용 불가 카드",
-	"청동 철퇴": "2 또는 3코스트",
+	"청동 철퇴": "2코스트 이상",
 	"치환 합금": "비용이 있는 카드", "회전 베기": "1코스트",
 	"황금 주사위": "3코스트", "흑요석 단검": "공격 카드",
 }
@@ -21,7 +21,7 @@ func _eligible(condition: String, target: Dictionary) -> bool:
 		"소멸 카드": return target.get("exhaust", false)
 		"사용 불가 카드": return not Use.is_playable(target)
 		"비용이 있는 카드": return target.has("cost")
-		"2 또는 3코스트": return target.get("cost") in [2, 3]
+		"2코스트 이상": return target.get("cost", -1) >= 2
 		_: return target.get("cost") == int(condition.trim_suffix("코스트"))
 
 

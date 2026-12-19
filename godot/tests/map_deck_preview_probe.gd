@@ -233,7 +233,7 @@ func _check_description_lines(body: RichTextLabel, card: Dictionary) -> void:
 			assert(body.get_paragraph_count() == 2)
 			return
 		"사냥 일지": phrases = ["처치할 때마다 피해가", "영구히 5 증가합니다."]
-		"청동 철퇴": phrases = ["[한 번 더 공격합니다.]", "재련: [2 또는 3코스트]"]
+		"청동 철퇴": phrases = ["[한 번 더 공격합니다.]", "재련: [2코스트 이상]"]
 		"회전 베기": phrases = ["[모든 적을 공격합니다.]"]
 		"철의 노래": phrases = ["다음 턴[과 다다음 턴]", "시작 시 반복합니다.", "재련: [사용 불가 카드]"]
 		"치환 합금": phrases = ["[비용이 있는 카드]"]

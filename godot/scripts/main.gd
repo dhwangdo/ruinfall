@@ -305,7 +305,7 @@ func _open_map_settings() -> void:
 	map_settings_overlay.volume_changed.connect(game_audio.set_volume)
 	map_settings_overlay.volume_committed.connect(func():
 		_save_settings()
-		game_audio.effect("pickup")
+		game_audio.effect("volume_commit")
 	)
 	map_settings_overlay.close_requested.connect(_close_map_settings_overlay)
 	map_settings_overlay.battle_animation_speed_changed.connect(_on_battle_animation_speed_changed)
@@ -346,11 +346,11 @@ func _input(event: InputEvent) -> void:
 			if (not event.pressed and event.keycode == _portal_hold_key) \
 					or (not event.pressed and event.keycode == KEY_SHIFT and _portal_hold_key == KEY_PERIOD) \
 					or (event.pressed and event.keycode in [KEY_ESCAPE, KEY_R]):
-				_cancel_portal_hold()
+				_cancel_portal_hold(true)
 		elif _portal_hold_key == KEY_NONE:
 			if event is InputEventScreenTouch or (event is InputEventMouseButton \
 					and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed):
-				_cancel_portal_hold()
+				_cancel_portal_hold(true)
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
 		map_debug_controller.trace_toolbar_pointer_release(self, event)
 	if (event is InputEventMouseButton and event.pressed) \
@@ -1042,7 +1042,7 @@ func _show_title() -> void:
 	else:
 		title.menu_item("탐험 시작", _leave_title.bind(_start_run), true)
 	title.menu_item("설정", _open_map_settings)
-	title.selection_changed.connect(game_audio.effect.bind("place"))
+	title.selection_changed.connect(game_audio.effect.bind("title_move"))
 	title.enable_navigation()
 
 
@@ -1139,11 +1139,14 @@ func _leave_title(enter: Callable) -> void:
 	run_reset_hold.cancel()
 	game_audio.effect("title_enter")
 	_descending_title = get_node("TitleScreen")
+	_descending_title.fall_started.connect(game_audio.effect.bind("title_fall"), CONNECT_ONE_SHOT)
 	_descending_title.begin_descent()
 	await enter.call()
 	var viewport := active_map_view.get_parent() as Control
 	_descending_title.attach_map(viewport)
 	await _descending_title.landed
+	game_audio.effect("title_land")
+	active_map_view.play_landing_shake()
 	_descending_title.queue_free()
 	_descending_title = null
 	_attach_map_hud(active_map_surface, run_state["position"])
@@ -2154,7 +2157,7 @@ func _portal_available(map_data: Dictionary, current: Vector2i, room_type: Strin
 func _on_portal_pointer_changed(pressed: bool, tile: Vector2i) -> void:
 	if not pressed:
 		if _portal_hold_key == KEY_NONE:
-			_cancel_portal_hold()
+			_cancel_portal_hold(true)
 		return
 	if screen_name != "map" or auto_travel_active or map_travel_active or _inspection_touches.size() > 1:
 		return
@@ -2179,13 +2182,13 @@ func _begin_portal_hold(key: Key, tile: Vector2i) -> void:
 			_bump_wall(tile - _portal_hold_origin, false)
 
 
-func _cancel_portal_hold() -> void:
+func _cancel_portal_hold(play_release := false) -> void:
 	if _portal_hold_started_ms < 0:
 		return
 	_portal_hold_started_ms = -1
 	_portal_hold_key = KEY_NONE
 	BlessingView.highlight(active_map_surface, Vector2i(-1, -1))
-	game_audio.stop_portal_charge()
+	game_audio.stop_portal_charge(play_release)
 	if is_instance_valid(active_map_view):
 		active_map_view.set_portal_progress(-1.0)
 
@@ -2576,13 +2579,14 @@ func _map_enemy_hover_rows(enemy_position: Vector2i) -> Array[Dictionary]:
 
 
 func _start_battle_now(enemy_position: Vector2i) -> void:
-	game_audio.battle_music()
+	var is_boss := MapRules.room_type_at(run_state.map, enemy_position) == "gatewayBoss"
+	game_audio.battle_music(is_boss)
 	battle_session_generation += 1
 	battle_card_presentation.invalidate()
 	battle_turn_resolving = false
 	run_state["encounter_position"] = enemy_position
 	run_state["battle_retreat_position"] = _find_battle_retreat_tile()
-	if MapRules.room_type_at(run_state.map, enemy_position) != "gatewayBoss":
+	if not is_boss:
 		RegionExit.on_battle_started(run_state["map"], enemy_position)
 	_write_run_checkpoint()
 	var owned_decks: Array = run_state.get("owned_decks", [])
@@ -4339,8 +4343,8 @@ func _try_execute_nonmodal_terrain(terrain_pos: Vector2i) -> void:
 			else:
 				active_map_view.show_misfire_question_popup()
 		return
-	var destruction: Dictionary = res.get("destruction", {})
-	game_audio.effect("transmute" if destruction.is_empty() else "lightning")
+	var destruction: Dictionary = res.destruction
+	game_audio.effect("lightning")
 	_hide_card_hover_preview()
 	var struck: bool = destruction.get("position") == run_state.position
 	if struck:
@@ -4353,12 +4357,9 @@ func _try_execute_nonmodal_terrain(terrain_pos: Vector2i) -> void:
 		_save_run()
 	_refresh_map_after_turn()
 	if is_instance_valid(active_map_view):
-		if destruction.is_empty():
-			active_map_view.trigger_nonmodal_flash(res.get("affected_positions", [terrain_pos]))
-		else:
-			active_map_view.start_destruction_strike(destruction)
-			if struck:
-				active_map_view.flash_mercury_damage()
+		active_map_view.start_destruction_strike(destruction)
+		if struck:
+			active_map_view.flash_mercury_damage()
 	if lethal:
 		# Let the lightning reach the deck before replacing the map.
 		screen_name = "lightningDefeat"
@@ -4892,7 +4893,7 @@ func _card_style(card: Dictionary, highlighted := false) -> StyleBoxFlat:
 	style.bg_color = CompactCardView.paper_color_for(card)
 	# Grow outwards only. The face, its corner centers and text stay in place.
 	var extra := 2 if highlighted else 0
-	style.border_color = COLOR_GOLD if highlighted else CompactCardView.rarity_frame_color(card)
+	style.border_color = COLOR_GOLD if highlighted else CompactCardView.rarity_frame_color(card, CompactCardView.RoleMark.FRAME_COLOR)
 	style.set_border_width_all(FullCardFace.frame_width(card) + extra)
 	style.set_corner_radius_all(FullCardFace.RADIUS + extra)
 	style.set_expand_margin_all(extra)

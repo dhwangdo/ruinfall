@@ -20,12 +20,24 @@ const REGION_ONE_PAIR_IDS := [
 	113, 114, 115, 116, 117,
 ]
 const REGION_TWO_PAIR_IDS := [
-	120, 121, 122, 123, 124,
-	125, 42, 43, 126, 45,
-	127, 47, 48, 128, 50,
-	129, 52, 53, 130, 55,
-	131, 132, 133, 134, 135,
-	136, 62, 63, 64, 137,
+	120, 121, 123, 124,
+	125, 42, 126, 45,
+	127, 47, 128, 50,
+	131, 132, 133, 135,
+	136, 62, 63, 137,
+]
+# Preserve the other enemy and its side on saved maps.
+const RETIRED_TWO_PAIRS := {
+	122: 120, 43: 42, 48: 128, 134: 135, 64: 136,
+	129: 125, 52: 47, 53: 133, 130: 137, 55: 124,
+	38: 36, 51: 41, 54: 65, 59: 60,
+}
+const LEGACY_TWO_PAIR_IDS := [
+	36, 37, 39, 40,
+	41, 42, 44, 45,
+	46, 47, 49, 50,
+	56, 57, 58, 60,
+	61, 62, 63, 65,
 ]
 const LEGACY_ONE_PAIR_IDS := [66, 68, 69, 70, 72, 73, 78, 79, 81, 82, 83, 85]
 const REGION_ONE_SINGLES := [1, 5, 19, 20, 25, 86]
@@ -83,6 +95,7 @@ static func create_encounter(encounter_index: int = 1, random: RandomNumberGener
 	if rng == null:
 		rng = RandomNumberGenerator.new()
 		rng.randomize()
+	encounter_index = RETIRED_TWO_PAIRS.get(encounter_index, encounter_index)
 	var blueprints := encounter_blueprints(encounter_index)
 	# Old maps with reused region-one enemies still use their regional multiplier.
 	if encounter_index in GATEWAY_BOSSES.get(region_number, []):
@@ -108,6 +121,7 @@ static func create_encounter(encounter_index: int = 1, random: RandomNumberGener
 
 
 static func encounter_blueprints(encounter_index: int) -> Array[Dictionary]:
+	encounter_index = RETIRED_TWO_PAIRS.get(encounter_index, encounter_index)
 	var blueprints: Array[Dictionary] = []
 	if encounter_index in REGION_ONE_PAIR_IDS:
 		blueprints = _ordered_pair(_region_one_pair_candidates(), REGION_ONE_PAIR_IDS.find(encounter_index))
@@ -115,8 +129,8 @@ static func encounter_blueprints(encounter_index: int) -> Array[Dictionary]:
 		blueprints = _ordered_pair(_region_two_pair_candidates(), REGION_TWO_PAIR_IDS.find(encounter_index))
 	elif encounter_index in REGION_THREE_PAIR_IDS:
 		blueprints = _ordered_pair(_region_three_pair_candidates(), REGION_THREE_PAIR_IDS.find(encounter_index))
-	elif encounter_index >= 36 and encounter_index < 66:
-		blueprints = _ordered_pair(_region_two_pair_candidates(true), encounter_index - 36)
+	elif encounter_index in LEGACY_TWO_PAIR_IDS:
+		blueprints = _ordered_pair(_region_two_pair_candidates(true), LEGACY_TWO_PAIR_IDS.find(encounter_index))
 	elif encounter_index >= 66 and encounter_index < 86:
 		# Retired bandit pairs retain their previous replacement on old maps.
 		var fallback: int = LEGACY_ONE_PAIR_IDS[posmod(encounter_index - 66, LEGACY_ONE_PAIR_IDS.size())]
@@ -388,11 +402,6 @@ static func _region_two_pair_candidates(legacy := false) -> Array[Dictionary]:
 			{"damage": 12, "loop_to": 0},
 			{"strength_gain": 1, "loop_to": 0},
 		], {"opening_action_index": 0, "rests_when_blocked": true, "trait": "공격이 완전히 막히면 다음 행동에 쉬면서 힘을 1 얻습니다."}),
-		_enemy("봉인 파수꾼", 56, [
-			{"damage": 7, "strength_gain": 2, "random_no_repeat": true},
-			{"damage": 4, "hits": 2, "random_no_repeat": true},
-			{"player_weak_gain": 1, "player_vulnerable_gain": 1, "random_no_repeat": true},
-		], {"seals_pile": true, "trait": "매 턴 무작위 파일 하나를 봉인합니다. 봉인된 파일에서는 카드를 뽑을 수 없습니다."}),
 		_enemy("발효 슬라임", 63, [
 			{"damage": 12, "random_no_repeat": true},
 			{"damage": 6, "hits": 2, "random_no_repeat": true},

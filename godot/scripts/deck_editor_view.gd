@@ -12,9 +12,8 @@ const DeckEditorEmptySlotScript = preload("res://scripts/deck_editor_empty_slot.
 const CardTypefaces = preload("res://scripts/card_typefaces.gd")
 const RowShader = preload("res://shaders/deck_editor_row.gdshader")
 const ROW_HEIGHT := 110
-const HEADING_WIDTH := 180
-const CARD_GAP := 6
-const CARD_INSET := 9
+const HEADING_WIDTH := 156
+const CARD_GAP := 10
 const DeckEditorRules = preload("res://scripts/deck_editor_rules.gd")
 const DeckStorageService = preload("res://scripts/deck_storage_service.gd")
 const MapRules = preload("res://scripts/map_rules.gd")
@@ -79,9 +78,9 @@ static func show(host: Node) -> void:
 	var modal_margin := MarginContainer.new()
 	modal_margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	modal_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	modal_margin.add_theme_constant_override("margin_left", 16)
+	modal_margin.add_theme_constant_override("margin_left", 6)
 	modal_margin.add_theme_constant_override("margin_top", 14)
-	modal_margin.add_theme_constant_override("margin_right", 16)
+	modal_margin.add_theme_constant_override("margin_right", 6)
 	modal_margin.add_theme_constant_override("margin_bottom", 22)
 	overlay.add_child(modal_margin)
 	var modal_panel := PanelContainer.new()
@@ -162,7 +161,7 @@ static func _add_gap(parent: Control, height: float) -> void:
 
 static func _leading_spacer() -> Control:
 	var spacer := Control.new()
-	spacer.custom_minimum_size = Vector2(CARD_INSET - CARD_GAP, 1)
+	spacer.custom_minimum_size = Vector2(0, 1)
 	spacer.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return spacer

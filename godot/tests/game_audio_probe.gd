@@ -35,9 +35,18 @@ func run() -> void:
 	var charge := audio._portal_charge_id
 	assert(charge >= 0 and absf(audio._sounds.portal_charge.get_length() - 1.0) < 0.01)
 	assert(await _has_audio(capture), "No output from portal charge")
+	audio.stop_portal_charge(true)
+	var release := audio._portal_cancel_id
+	assert(release >= 0 and absf(audio._sounds.portal_cancel.get_length() - 0.25) < 0.005)
+	audio.stop_portal_charge(true)
+	assert(audio._portal_cancel_id == release)
+	audio.start_portal_charge()
+	assert(audio._portal_cancel_id == -1)
 	audio.stop_portal_charge()
+	assert(audio._portal_cancel_id == -1)
 	await create_timer(0.15).timeout
 	assert(audio._portal_charge_id == -1 and not audio._effects.is_stream_playing(charge))
+	assert(not audio._effects.is_stream_playing(release))
 	capture.clear_buffer()
 	for i in range(1, 5):
 		audio.play_footstep()
@@ -60,30 +69,46 @@ func run() -> void:
 	for sound in ["card_rule", "statue_break", "debuff", "magic_resist", "dice_roll_1", "dice_roll_2", "dice_roll_3",
 			"portal", "heal", "wayfinder", "leap", "transmute", "lightning", "pickup", "place", "forge",
 			"drop", "remove", "insert", "discard", "misfire", "enemy_hit", "enemy_attack", "enemy_death", "victory", "pile_clear",
-			"pile_sweep", "pile_snap", "turn_player", "turn_enemy", "title_enter", "encounter", "player_hit", "player_block", "denied", "avatar_roll", "wall_bump"]:
+			"pile_sweep", "pile_snap", "turn_player", "turn_enemy", "title_move", "title_enter", "encounter", "player_hit", "player_block", "denied", "avatar_roll", "wall_bump"]:
 		audio.effect(sound)
 	for sound in audio._sounds.values():
 		assert(sound is AudioStreamOggVorbis and not sound.loop and sound.get_length() > 0.0)
 	audio.effect("pile_deal")
-	assert(audio._sounds.size() == 45)
+	audio.effect("volume_commit")
+	assert(GameAudio.SAMPLE_ALIASES["volume_commit"] == "title_move" and not audio._sounds.has("volume_commit"))
+	assert(GameAudio.EFFECT_GAIN_DB["volume_commit"] == -2.0)
+	audio.effect("title_fall")
+	audio.effect("title_land")
+	assert(audio._sounds.size() == 49)
+	assert(absf(audio._sounds.title_land.get_length() - 1.461) < 0.005)
+	assert(GameAudio.EFFECT_GAIN_DB.title_land == -5.5)
+	assert(not audio._sounds.title_land.loop)
+	assert(absf(audio._sounds.card_magic.get_length() - 0.330) < 0.005)
+	assert(absf(audio._sounds.title_move.get_length() - 0.103) < 0.005)
+	assert(absf(audio._sounds.title_enter.get_length() - 1.34) < 0.005)
+	assert(absf(audio._sounds.title_fall.get_length() - 2.0) < 0.005)
 	assert(GameAudio.SAMPLE_ALIASES["turn_enemy"] == "turn_player")
 	assert(audio._sounds.has("turn_player") and not audio._sounds.has("turn_enemy"))
 	assert(GameAudio.SAMPLE_ALIASES["portal"] == "leap" and not audio._sounds.has("portal"))
 	assert(audio._sounds.has("leap") and audio._sounds.has("portal_charge"))
 	assert(absf(audio._sounds.pickup.get_length() - 0.271) < 0.005)
 	assert(absf(audio._sounds.drop.get_length() - 0.184) < 0.005)
+	assert(absf(audio._sounds.magic_resist.get_length() - 0.400) < 0.005)
 	assert(absf(audio._sounds.place.get_length() - 0.179) < 0.005)
 	for cue in ["insert", "remove", "pile_deal"]:
 		assert(GameAudio.SAMPLE_ALIASES[cue] == "place" and not audio._sounds.has(cue))
+	await _check_web_resume(host)
 	_check_crossfade(audio)
 	await process_frame
 	assert(host.get_children(true).size() == 2)
-	assert(GameAudio.MUSIC.size() == 11)
+	assert(GameAudio.MUSIC.size() == 13)
 	for key in GameAudio.MUSIC:
 		audio.music(key)
 		if audio._crossfade:
 			audio._crossfade.custom_step(2.1)
 		assert(audio._music_player.playing and audio._music_player.stream.loop)
+		assert(audio._music_player.stream is AudioStreamOggVorbis)
+		assert(is_zero_approx(audio._music_player.stream.loop_offset))
 		assert(audio._music_player.stream.get_length() > 19)
 		audio.set_music_volume(0)
 		assert(is_zero_approx(audio._music_player.volume_linear))
@@ -98,7 +123,7 @@ func run() -> void:
 	assert(audio._track == "region_5" and is_equal_approx(audio._music_player.stream.get_length(), 20.0))
 	audio.map_music({"map": map, "position": center - Vector2i(3, 0)})
 	assert(audio._track == "sanctuary" and audio._music_player.playing)
-	assert(absf(audio._music_player.stream.get_length() - 1109.0) < 2.0)
+	assert(absf(audio._music_player.stream.get_length() - 1085.5) < 0.1)
 	var playback := audio._music_player.get_stream_playback()
 	for tile in [center, center + Vector2i(3, 0)]:
 		audio.map_music({"map": map, "position": tile})
@@ -112,16 +137,33 @@ func run() -> void:
 		assert(audio._track == "region_%d" % region and audio._music_player.playing)
 		var stream := audio._music_player.stream
 		assert(stream.loop)
-		assert(stream is AudioStreamOggVorbis if region == 1 else stream is AudioStreamMP3)
-		var expected_seconds := 104.72 if region == 1 else 314.46
+		var expected_seconds := 104.72 if region == 1 else 307.2
 		assert(absf(audio._music_player.stream.get_length() - expected_seconds) < 1.0)
-	var previous := ""
-	var lengths := {"battle_night_cave": 110.21, "battle_decisions": 88.56}
-	for battle in 5:
+	var rotation: Array[String] = []
+	var lengths := {"battle_night_cave": 104.854, "battle_decisions": 84.0, "battle_drums_of_the_deep": 163.137}
+	for battle in 6:
+		if battle == 2:
+			audio.battle_music(true)
+			assert(audio._track == "battle_magistar")
+			assert(absf(audio._music_player.stream.get_length() - 157.975) < 0.05)
+			audio._music_player.seek(40.0)
+			audio.music("sanctuary")
+			audio.battle_music(true)
+			assert(audio._music_player.get_playback_position() < 0.2)
+			audio._music_player.seek(60.0)
+			audio.music("sanctuary")
+			audio._crossfade.custom_step(2.1)
+			assert(not audio._positions.has(GameAudio.BOSS_TRACK))
+			audio.battle_music(true)
+			assert(audio._music_player.get_playback_position() < 0.2)
 		audio.battle_music()
-		assert(audio._track in lengths and audio._track != previous)
-		assert(absf(audio._music_player.stream.get_length() - lengths[audio._track]) < 0.5)
-		previous = audio._track
+		assert(audio._track in lengths)
+		assert(absf(audio._music_player.stream.get_length() - lengths[audio._track]) < 0.05)
+		if battle < 3:
+			assert(audio._track not in rotation)
+			rotation.append(audio._track)
+		else:
+			assert(audio._track == rotation[battle - 3])
 		audio.music("region_1")
 		assert(audio._track == "region_1" and audio._music_player.playing)
 	audio.music()
@@ -136,8 +178,24 @@ func run() -> void:
 	audio._effects = null
 	host.free()
 	await create_timer(0.2).timeout
-	print("PASS: 11 looping tracks, battle alternation, sanctuary transitions, 45 samples, shared turn cue and card placement, increasing statue chips, capped hit gain, gate unlock, pickup, drop, shared portal landing, portal charge cancellation and independent volume")
+	print("PASS: 13 looping tracks, three regular tracks, boss restart, sanctuary transitions, 49 samples, title chime, wind, landing and magic beam, menu navigation, shared turn cue and card placement, increasing statue chips, capped hit gain, gate unlock, pickup, drop, shared portal landing, portal charge cancellation and independent volume")
 	quit()
+
+
+func _check_web_resume(host: Node) -> void:
+	# Exercise the web loop policy with the headless stream mixer.
+	var layer := GameAudio.MusicLayer.new()
+	host.add_child(layer)
+	var original: AudioStreamOggVorbis = load("res://assets/audio/region_5.ogg")
+	layer.stream = original
+	var length := original.get_length()
+	layer.resume_loop(2.0 * length - 0.5, true)
+	assert(original.loop and not layer.stream.loop)
+	assert(absf(layer.get_playback_position() - (length - 0.5)) < 0.1)
+	await create_timer(0.9).timeout
+	assert(layer.playing and layer.get_playback_position() < 1.0)
+	layer.stop()
+	layer.queue_free()
 
 
 func _check_crossfade(audio: GameAudio) -> void:

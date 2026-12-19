@@ -4,6 +4,7 @@ const Catalog = preload("res://scripts/card_catalog.gd")
 const Sampling = preload("res://scripts/deck_card_sampling.gd")
 func _initialize() -> void:
 	_check_kind_weights()
+	_check_rule_copies()
 	_check_generated_decks()
 	_check_field_cards()
 	print("PASS: role weights, uniform card selection, and unique draws")
@@ -33,6 +34,21 @@ func _check_kind_weights() -> void:
 		assert(complete_pool.filter(func(result): return result.name == card.name).size() == 1)
 
 
+func _check_rule_copies() -> void:
+	var random := RandomNumberGenerator.new()
+	random.seed = 42
+	var rules := Catalog.SPECIAL_CARDS.filter(func(card): return card.get("rule", false)).slice(0, 2)
+	var pool := rules + Catalog.SPECIAL_CARDS.filter(func(card): return not card.get("rule", false)).slice(0, 1)
+	assert(Sampling.special_cards(rules, 2, 10, random).size() == 2)
+	for sample in 100:
+		var cards := Sampling.special_cards(pool, 8, 15, random)
+		assert(cards.size() == 8)
+		for rule in rules:
+			assert(cards.count(rule) == 1)
+		var single := Sampling.special_cards(pool, 3, 5, random)
+		assert(single.size() == 3 and single.count(pool.back()) == 3)
+
+
 func _check_generated_decks() -> void:
 	for region in [1, 7]:
 		var random := RandomNumberGenerator.new()
@@ -42,7 +58,11 @@ func _check_generated_decks() -> void:
 		for _sample in range(2400):
 			var deck: Dictionary = Catalog.create_region_deck(region, 100, random).deck
 			var names := {}
+			var rules := {}
 			for card in deck.cards:
+				if card.get("rule", false):
+					assert(not rules.has(card.name))
+					rules[card.name] = true
 				if card.rarity == "special":
 					names[card.name] = true
 			for card_name in names:

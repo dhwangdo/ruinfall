@@ -50,7 +50,7 @@ func _run() -> void:
 func _check_pixels(game: Main) -> void:
 	# Use an opaque texture so changes to the painting cannot hide a square corner.
 	var viewport := SubViewport.new()
-	viewport.size = Vector2i(940, 690)
+	viewport.size = Vector2i(1260, 690)
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	root.add_child(viewport)
 	var board := ColorRect.new()
@@ -81,6 +81,13 @@ func _check_pixels(game: Main) -> void:
 	row.size = Vector2(360, 110)
 	row.draw.connect(DropArea.draw_row_overlay.bind(row, Color.WHITE, Color.GOLD))
 	board.add_child(row)
+	var rare := Compact.create(Catalog.RARE_CARDS[0], 1, Callable(), Callable(), false)
+	rare.position = Vector2(830, 358)
+	board.add_child(rare)
+	var rare_full := game._card_widget(Catalog.RARE_CARDS[0], false, false, false)
+	rare_full.position = Vector2(940, 16)
+	board.add_child(rare_full)
+	Compact.FullFace.VisualScale.apply(rare_full, 2.0)
 	var stacks := [Catalog.create_god_heart(1), Catalog.create_radiance_card(2),
 		Catalog._make_permanent_card(Catalog.SOLAR_FRAGMENT, 3)]
 	for i in stacks.size():
@@ -104,6 +111,23 @@ func _check_pixels(game: Main) -> void:
 	_check_color(pixels, hp.position + Vector2(100, 0), Color("#512522"))
 	_check_color(pixels, hp.position + Vector2(100, 10), Color("#ffc382"))
 	_check_color(pixels, row.position + Vector2(90, 1), Color.GOLD)
+	var gold := Compact.rarity_frame_color(Catalog.RARE_CARDS[0])
+	# Sample each logical pixel at 2x, inside the antialiased edges of the 149.6px card.
+	var extent := (rare_full.size * rare_full.scale).floor()
+	for inset in [1, 3, 5]:
+		for point in [Vector2(140, inset), Vector2(inset, 180), Vector2(extent.x - inset, 180), Vector2(140, extent.y - inset)]:
+			_check_color(pixels, rare_full.position + point, gold)
+	# The divider's two center samples exclude its antialiased edges when rotated.
+	var divider := rare_full.position + Vector2(70, 40) * rare_full.scale
+	_check_color(pixels, divider - Vector2.DOWN, gold)
+	_check_color(pixels, divider, gold)
+	_check_color(pixels, rare_full.position + Vector2(14, 6) * rare_full.scale, Color("#dfb65f"))
+	# The compact rare frame is solid through its third pixel, with symmetric bookmark edges.
+	for point in [Vector2(40, 2), Vector2(2, 40), Vector2(79, 40), Vector2(40, 79),
+			Vector2(6, 12), Vector2(7, 12), Vector2(22, 12), Vector2(23, 12), Vector2(40, 22), Vector2(40, 23)]:
+		_check_color(pixels, rare.position + point, gold)
+	for x in [8, 21]:
+		_check_color(pixels, rare.position + Vector2(x, 12), Color("#dfb65f"))
 	for i in stacks.size():
 		var ink := Compact.rarity_frame_color(stacks[i])
 		var cap := ink.lerp(Compact.paper_color_for(stacks[i]), 0.38)

@@ -33,8 +33,6 @@ static func format_markup(card: Dictionary, battle_state: Dictionary = {}, use_b
 			if str(blueprint.get("effect", "")) == effect:
 				description = str(blueprint.get("description", description))
 				break
-	if effect == "dice_golden_die" and bool(card.get("forged", card.get("upgraded", false))):
-		description = description.replace("12[16]", "16")
 	if effect == "iron_song" and bool(card.get("forged", card.get("upgraded", false))):
 		description = description.replace("다음 턴[과 다다음 턴]", "다음 턴과 다다음 턴")
 	if card.has("upgraded_draw") and bool(card.get("forged", card.get("upgraded", false))):
@@ -92,6 +90,8 @@ static func _append_forge_description(card: Dictionary, description: String) -> 
 	var requirement := ""
 	if card.has("forge_cost"):
 		requirement = "%d코스트" % int(card["forge_cost"])
+		if card.get("forge_at_least", false):
+			requirement += " 이상"
 	elif card.has("forge_costs"):
 		var costs: Array[String] = []
 		for cost in card["forge_costs"]:

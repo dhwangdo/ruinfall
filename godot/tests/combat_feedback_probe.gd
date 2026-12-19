@@ -33,7 +33,7 @@ func _run() -> void:
 	for card in [Catalog.QUICK_STEP, {"rule": true}, Catalog.SOLAR_FRAGMENT, {"effect": "sand_toss"},
 			{"effect": "scale_armor"}, {"kind": "strike", "grants_block": true}]:
 		audio.play_card(card)
-	assert(audio.played == ["card_skill", "card_skill", "card_harm", "card_harm", "card_defense", "card_impact"])
+	assert(audio.played == ["card_skill", "card_skill", "card_magic", "card_harm", "card_defense", "card_impact"])
 	audio.played.clear()
 	audio.damages.clear()
 	game.game_audio = audio
@@ -41,6 +41,18 @@ func _run() -> void:
 	root.add_child(game)
 	game.run_state = {"deck": [], "max_hp": 70, "player_name": "확인"}
 	var enemy := {"name": "쥐", "hp": 100, "max_hp": 100, "actions": [{"damage": 4, "hits": 2}]}
+	var solar := Catalog._make_permanent_card(Catalog.SOLAR_FRAGMENT, 97)
+	game.battle_state = Rules.start_battle([], 70, enemy, 70)
+	game.battle_state.hand = [solar]
+	game._show_battle()
+	for i in 4:
+		await process_frame
+	await game._execute_card_play(solar.id)
+	await create_timer(1.0).timeout
+	assert(audio.played == ["card_magic", "card_magic", "card_magic", "card_magic"], str(audio.played))
+	assert(audio.damages == [6, 6, 6, 6])
+	audio.played.clear()
+	audio.damages.clear()
 	var mace: Dictionary = Catalog.SPECIAL_CARDS.filter(func(c): return c.name == "청동 철퇴")[0].duplicate(true)
 	mace.id = 99
 	for card in [mace, Catalog.create_radiance_card(98)]:

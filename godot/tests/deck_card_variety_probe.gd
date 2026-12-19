@@ -64,7 +64,7 @@ func _check_catalogue() -> void:
 	assert(Compact.rarity_frame_color(radiance) == Compact.RoleMark.TOKEN)
 	assert(Compact.band_color_for(radiance) == Compact.RoleMark.TOKEN)
 	var rare_token := Catalog.create_random_rare_token(2, RandomNumberGenerator.new())
-	assert(not Compact.is_native_token(rare_token) and Compact.rarity_frame_color(rare_token) == Color("#a57d42"))
+	assert(not Compact.is_native_token(rare_token) and Compact.rarity_frame_color(rare_token) == Color("#99702d"))
 	for card in DebugDecks.create_all_cards_deck(1).deck.cards:
 		assert(card.name not in ["타격", "날 세우기"])
 	# A hand-edited deck may contain more kinds than a generated one.
@@ -130,7 +130,7 @@ func _check_kind_distribution(random: RandomNumberGenerator) -> void:
 
 
 func _check_copy_distribution(random: RandomNumberGenerator) -> void:
-	var selected: Array = Catalog.SPECIAL_CARDS.slice(0, 3)
+	var selected: Array = Catalog.SPECIAL_CARDS.filter(func(card): return not card.get("rule", false)).slice(0, 3)
 	var patterns := {}
 	for sample in range(6000):
 		var counts := {}

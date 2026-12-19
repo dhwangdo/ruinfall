@@ -1,7 +1,7 @@
 extends RefCounted
 
 const EventArt = preload("res://scripts/event_card_art.gd")
-const PERMANENT := Color("#892b48")
+const PERMANENT := Color("#59282b")
 const TOKEN := Color("#1a6560")
 const DEFENSE := Color("#68bef5")
 

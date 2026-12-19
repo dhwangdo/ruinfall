@@ -54,8 +54,8 @@ static func is_attack(card: Dictionary) -> bool:
 # Presentation only. Range, hit count and damage rules do not determine the sound.
 static func attack_family(card: Dictionary) -> String:
 	match card.get("effect", ""):
-		"radiance", "magic_strike", "shockwave", "meteor", "divine_wrath", "dice_collapse_ray", "kaleidoscope", \
-				"death_sentence", "dice_lucky_seven", "exchange", "dice_all_in":
+		"radiance", "solar_fragment", "magic_strike", "shockwave", "meteor", "divine_wrath", "dice_collapse_ray", "kaleidoscope", \
+				"death_sentence", "exchange", "dice_all_in":
 			return "magic"
 		"strike", "double_hit":
 			# Basic slash and flurry share effects with charges and the bronze mace.
@@ -97,6 +97,8 @@ static func matches_forge_target(moving: Dictionary, target: Dictionary, target_
 		return moving.has("cost") and target.has("cost")
 	if moving.get("forge_any", false):
 		return true
+	if moving.get("forge_at_least", false):
+		return target.has("cost") and target_cost >= int(moving["forge_cost"])
 	if moving.has("forge_cost") or moving.has("forge_costs"):
 		return target.has("cost") and (moving.get("forge_cost") == target_cost \
 			or moving.get("forge_costs", []).has(target_cost))

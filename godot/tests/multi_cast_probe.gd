@@ -45,20 +45,28 @@ func _play_leo(s: Dictionary) -> Dictionary:
 	return Rules.draw_from_file(next, 2)
 
 
+func _expected_dice(state: Dictionary, count: int) -> Array:
+	var copy := state.duplicate(true)
+	Rules.DiceRules.gain_dice(copy, count)
+	return copy.dice
+
+
 func _initialize() -> void:
-	# 1. 레오 + 주사위 강타: deals 18 twice AND grants [8, 10, 15] dice twice (6 dice total)
+	# 1. 레오 + 주사위 강타: deals 18 twice AND rolls three fresh dice per cast
 	var s := _state([100, 100])
 	s = _play_leo(s)
+	var expected := _expected_dice(s, 6)
 	s = _play(s, _card("dice_bold_strike"))
 	assert(s["enemies"][0]["hp"] == 64, "Leo + bold strike must deal 36 total")
-	assert(s["dice"] == [8, 10, 15, 8, 10, 15], "Leo + bold strike must grant 3 dice twice, got: %s" % [s["dice"]])
+	assert(s["dice"] == expected, "Leo + bold strike must grant 3 dice twice, got: %s" % [s["dice"]])
 
 	# 2. 연사 + 주사위 강타: same full repeat, consumes rapid_fire after attack
 	s = _state([100, 100])
 	s = _play(s, _card("rapid_fire"))
 	assert(Rules.rapid_fire_stacks(s) == 1)
+	expected = _expected_dice(s, 6)
 	s = _play(s, _card("dice_bold_strike"))
-	assert(s["enemies"][0]["hp"] == 64 and s["dice"] == [8, 10, 15, 8, 10, 15])
+	assert(s["enemies"][0]["hp"] == 64 and s["dice"] == expected)
 	assert(Rules.rapid_fire_stacks(s) == 0 and not bool(s["repeat_next_attack"]))
 
 	# 3. Retarget to random living enemy when target dies on cast 1
@@ -67,9 +75,10 @@ func _initialize() -> void:
 	for seed_val in range(1, 40):
 		var st := _state([10, 100, 100], seed_val)
 		st = _play_leo(st)
+		expected = _expected_dice(st, 6)
 		st = _play(st, _card("dice_bold_strike"))
 		assert(st["enemies"][0]["hp"] == 0, "Enemy 0 must die on cast 1")
-		assert(st["dice"] == [8, 10, 15, 8, 10, 15])
+		assert(st["dice"] == expected)
 		var dmg1: int = 100 - int(st["enemies"][1]["hp"])
 		var dmg2: int = 100 - int(st["enemies"][2]["hp"])
 		assert((dmg1 == 18 and dmg2 == 0) or (dmg1 == 0 and dmg2 == 18), "Cast 2 must hit exactly one living enemy")
@@ -168,8 +177,9 @@ func _initialize() -> void:
 	s["next_card_echo_triggers"] = 3
 	s = _play(s, _card("rapid_fire"))
 	assert(Rules.rapid_fire_stacks(s) == 3)
+	expected = _expected_dice(s, 4)
 	s = _play(s, _card("dice_throw"))
-	assert(s["enemies"][0]["hp"] == 200 - 48 and s["dice"] == [10, 10, 10, 10])
+	assert(s["enemies"][0]["hp"] == 200 - 48 and s["dice"] == expected)
 
 	# 15. 레오 + 마무리 일격: killing enemy 0 & enemy 1 gives +6 energy and +4 pending draws
 	s = _state([8, 8, 100])

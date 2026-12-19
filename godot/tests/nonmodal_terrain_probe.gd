@@ -111,7 +111,10 @@ func _initialize() -> void:
 	var tr_pos := Vector2i(20, 10)
 	var tr_slot := Vector2i(20, 11)
 	var transmuter_slot := {"terrain_pos": tr_pos, "kind": "cardTransmuter", "role": "input", "slot_index": 0}
-	var breaks := 0
+	run_state.map.room_types[tr_pos] = "cardTransmuter"
+	run_state.map.service_slot_tiles[tr_slot] = transmuter_slot
+	assert(not NonmodalRules.execute_terrain(run_state, tr_pos, rng).ok)
+	assert(run_state.map.room_types[tr_pos] == "cardTransmuter" and run_state.map.service_slot_tiles.has(tr_slot))
 	for _trial in range(256):
 		run_state.map.room_types[tr_pos] = "cardTransmuter"
 		run_state.map.service_slot_tiles[tr_slot] = transmuter_slot
@@ -123,15 +126,10 @@ func _initialize() -> void:
 		assert(result.after_card.rarity == "special" and result.after_card.name != clean_card.name)
 		assert(not NonmodalRules.evaluate_terrain(run_state, tr_pos).ready)
 		run_state.floor_cards[0].erase("service_latched")
-		if result.has("destruction"):
-			breaks += 1
-			assert(result.destruction.position == tr_slot and result.destruction.terrain_pos == tr_pos)
-			assert(result.destruction.terrain_kind == "cardTransmuter")
-			assert(run_state.map.room_types[tr_pos] == "empty")
-			assert(not run_state.map.service_slot_tiles.has(tr_slot) and not NonmodalRules.evaluate_terrain(run_state, tr_pos).ready)
-		else:
-			assert(NonmodalRules.evaluate_terrain(run_state, tr_pos).ready, "Surviving transmuter re-arms after re-drop")
-	assert(breaks >= 100 and breaks <= 156, "Expected roughly half of successful uses to break the transmuter")
+		assert(result.destruction.position == tr_slot and result.destruction.terrain_pos == tr_pos)
+		assert(result.destruction.terrain_kind == "cardTransmuter")
+		assert(run_state.map.room_types[tr_pos] == "empty")
+		assert(not run_state.map.service_slot_tiles.has(tr_slot) and not NonmodalRules.evaluate_terrain(run_state, tr_pos).ready)
 	for blueprint in CardCatalog.PERMANENT_CARDS:
 		var permanent := CardCatalog._make_permanent_card(blueprint, 42 + int(blueprint.tier))
 		permanent["stickers"] = ["kite"]
@@ -141,6 +139,7 @@ func _initialize() -> void:
 		var permanent_preview := Transmuter.create_transmuter_preview(permanent, rng)
 		var permanent_result := NonmodalRules.execute_terrain(run_state, tr_pos, rng)
 		assert(permanent_result.ok and run_state.gold == 0)
+		assert(permanent_result.destruction.position == tr_slot and run_state.map.room_types[tr_pos] == "empty")
 		for transformed in [permanent_preview, permanent_result.after_card]:
 			assert(transformed.id == permanent.id and transformed.permanent_origin_id == permanent.id)
 			assert(transformed.rarity == "permanent" and transformed.name != permanent.name)

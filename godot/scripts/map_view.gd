@@ -163,6 +163,7 @@ var _wayfinder_burst: Dictionary = {}
 var _statue_break: Dictionary = {}
 var _destruction_strikes: Dictionary = {}
 var _destruction_shake_offset := Vector2.ZERO
+var _landing_shake_offset := Vector2.ZERO
 var _service_groove_draws: Array[Dictionary] = []
 var _preview_card_draws: Array[Dictionary] = []
 var _preview_card_group: CanvasGroup
@@ -1837,6 +1838,21 @@ func _process(delta: float) -> void:
 		queue_redraw()
 	elif overlay_dirty and is_instance_valid(_overlay_layer):
 		_overlay_layer.queue_redraw()
+
+
+func play_landing_shake() -> void:
+	if not MotionSettings.screen_shake or DisplayServer.accessibility_should_reduce_animation() == 1:
+		return
+	_set_landing_shake(0.0)
+	create_tween().tween_method(_set_landing_shake, 0.0, 1.0, 0.30)
+
+
+func _set_landing_shake(t: float) -> void:
+	var decay := (1.0 - t) * (1.0 - t)
+	var offset := (Vector2(2.0 * sin(TAU * 2.5 * t), 8.0 * cos(TAU * 3.0 * t)) * decay).round()
+	if offset != _landing_shake_offset:
+		set_position(get_position() + offset - _landing_shake_offset)
+		_landing_shake_offset = offset
 
 
 func _update_destruction_shake(elapsed: float) -> void:

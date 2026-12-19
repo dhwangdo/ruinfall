@@ -455,20 +455,26 @@ static func _retarget_random_living_enemy(state: Dictionary) -> void:
 	if current >= 0 and current < enemies.size() and int(enemies[current].get("hp", 0)) > 0:
 		_load_enemy_aliases(state, current)
 		return
+	var chosen := _random_living_enemy_index(state)
+	if chosen >= 0:
+		_load_enemy_aliases(state, chosen)
+
+
+static func _random_living_enemy_index(state: Dictionary) -> int:
+	var enemies: Array = state.get("enemies", [])
 	var living: Array[int] = []
 	for index in range(enemies.size()):
 		if int(enemies[index].get("hp", 0)) > 0:
 			living.append(index)
 	if living.is_empty():
-		return
+		return -1
 	var random := RandomNumberGenerator.new()
 	random.seed = int(state.get("battle_seed", 0)) + int(state.get("turn", 1)) * 104729 + 31337
 	if state.has("retarget_random_state"):
 		random.state = int(state["retarget_random_state"])
 	var chosen := living[random.randi_range(0, living.size() - 1)]
 	state["retarget_random_state"] = random.state
-	state["target_enemy_index"] = chosen
-	_load_enemy_aliases(state, chosen)
+	return chosen
 
 
 static func rapid_fire_stacks(state: Dictionary) -> int:
@@ -1566,13 +1572,17 @@ static func _choose_next_enemy_action_index(state: Dictionary, actions: Array, p
 	return candidates[random.randi_range(0, candidates.size() - 1)]
 
 
-static func _record_enemy_hit(state: Dictionary, view: Variant, index: int, enemy: Dictionary, damage: int, attack := false) -> void:
+static func _record_enemy_hit(state: Dictionary, view: Variant, index: int, enemy: Dictionary, damage: int,
+		attack := false, sound_family := "") -> void:
 	state["damage_dealt"] = int(state.get("damage_dealt", 0)) + damage
 	if not view is Dictionary or (damage <= 0 and not attack):
 		return
 	var hits: Array = view.get_or_add("hits", [])
-	hits.append({"enemy_index": index, "enemy_id": str(enemy.get("id", "")), "damage": damage,
-		"remaining_hp": enemy["hp"], "attack": attack})
+	var hit := {"enemy_index": index, "enemy_id": str(enemy.get("id", "")), "damage": damage,
+		"remaining_hp": enemy["hp"], "attack": attack}
+	if not sound_family.is_empty():
+		hit["attack_family"] = sound_family
+	hits.append(hit)
 
 
 # Each activation contributes one rule. Stay at zero HP until the next turn,
@@ -2222,7 +2232,26 @@ static func _apply_card_play_effect(next: Dictionary, card: Dictionary, card_id:
 				next["enemy_weak"] = int(next.get("enemy_weak", 0)) + 2
 				_save_enemy_aliases(next)
 				next["message"] += " · 약화 2 부여"
-		"odin_spear", "solar_fragment":
+		"solar_fragment":
+			var total_loss := 0
+			var sound_family := CardUse.attack_family(card)
+			for _fragment in range(card.value):
+				var index := _random_living_enemy_index(next)
+				if index < 0:
+					break
+				var enemy: Dictionary = next.enemies[index]
+				var loss := mini(enemy.hp, card.hp_loss)
+				enemy.hp -= loss
+				total_loss += loss
+				_record_enemy_hit(next, play_view, index, enemy, loss, false, sound_family)
+				_check_enemy_half_hp_passive(next, index)
+				if enemy.hp == 0:
+					_resolve_enemy_death_effects(next, play_view)
+					if _all_enemies_defeated(next) or next.player_hp <= 0:
+						break
+			_load_enemy_aliases(next)
+			next.message += " · 적 체력 %d 감소" % total_loss
+		"odin_spear":
 			var stacks := int(card["value"])
 			_save_enemy_aliases(next)
 			for enemy in next.get("enemies", []):
@@ -2364,9 +2393,6 @@ static func _apply_card_play_effect(next: Dictionary, card: Dictionary, card_id:
 					sync_hand_stats(next)
 					copied_count += 1
 			next["message"] += " · 광채 %d장 복사" % copied_count
-		"dice_lucky_seven":
-			DiceRules.gain_die(next, 7, play_view)
-			DiceRules.gain_die(next, 7, play_view)
 		"dice_shooting_star":
 			next["stars"] = int(next.get("stars", 0)) + 1
 			DiceRules.gain_die(next, -1, play_view)
@@ -2377,27 +2403,15 @@ static func _apply_card_play_effect(next: Dictionary, card: Dictionary, card_id:
 				next["energy"] += 1
 				next["pending_draws"] += 1
 				next["message"] += " · 에너지 +1 · 1장 드로우"
-		"dice_shield":
+		"dice_shield", "dice_throw", "dice_brass_die":
 			DiceRules.gain_die(next, -1, play_view)
-		"dice_throw":
-			DiceRules.gain_die(next, 10, play_view)
-			next["message"] += " · 10 주사위 획득"
 		"dice_treasure_pouch":
-			DiceRules.gain_die(next, 5, play_view)
 			DiceRules.gain_die(next, 15, play_view)
-			next["message"] += " · 5와 15 주사위 획득"
-		"dice_brass_die":
-			DiceRules.gain_die(next, 12, play_view)
-			next["message"] += " · 12 주사위 획득"
+			next["message"] += " · 15 주사위 획득"
 		"dice_luck_test", "dice_daring_toss", "dice_twin_fangs":
 			DiceRules.gain_dice(next, 2, play_view)
 			next["message"] += " · 주사위 2개 획득"
-		"dice_bold_strike":
-			DiceRules.gain_die(next, 8, play_view)
-			DiceRules.gain_die(next, 10, play_view)
-			DiceRules.gain_die(next, 15, play_view)
-			next["message"] += " · 8, 10, 15 주사위 획득"
-		"dice_cascade":
+		"dice_bold_strike", "dice_cascade":
 			DiceRules.gain_dice(next, 3, play_view)
 			next["message"] += " · 주사위 3개 획득"
 		"dice_lucky_punch":
@@ -2448,10 +2462,6 @@ static func _apply_card_play_effect(next: Dictionary, card: Dictionary, card_id:
 			var gold_res := DiceRules.boost_highest(next, boost_amount)
 			if bool(gold_res.get("applied", false)):
 				next["message"] += " · 최고 주사위 %d→%d" % [int(gold_res.get("before", 0)), int(gold_res.get("after", 0))]
-			elif next.get("dice", []).is_empty():
-				var face := 16 if gold_forged else 12
-				DiceRules.gain_die(next, face, play_view)
-				next["message"] += " · %d 주사위 획득" % face
 		"dice_gambling":
 			var extra_die := DiceRules.gain_die(next)
 			var rerolled := DiceRules.reroll_all(next)
@@ -3289,9 +3299,14 @@ static func _prepare_enemy_pile_seals(state: Dictionary, supplied_random: Random
 		random = RandomNumberGenerator.new()
 		random.seed = int(state.get("battle_seed", 0)) + int(state.get("turn", 1)) * 65537
 	var candidates: Array[int] = []
+	var remaining := 0
 	for pile_index in range(state.get("piles", []).size()):
 		if not state["piles"][pile_index].is_empty():
 			candidates.append(pile_index)
+			remaining += state["piles"][pile_index].size()
+	var draw_limit := ECLIPSE_DRAWS if state.deck_editions.has("eclipse") else candidates.size()
+	if candidates.size() <= 1 or remaining <= draw_limit:
+		candidates.clear()
 	var enemies: Array = state.get("enemies", [])
 	for enemy_index in range(enemies.size()):
 		var enemy: Dictionary = enemies[enemy_index]

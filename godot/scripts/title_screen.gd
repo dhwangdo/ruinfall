@@ -7,11 +7,14 @@ const SKY_STARS := [Vector2(0.13, 0.53), Vector2(0.32, 0.11), Vector2(0.78, 0.23
 const FIRST_STAR_DEPTH := 4.5 # Screen heights below the title.
 const FALL_BRIGHTNESS := 3.5
 const CELL := 90
+signal fall_started
 signal landed
 signal selection_changed
 
 const DESCENT_HEIGHTS := 10.0
-const DESCENT_SECONDS := 2.0
+const FALL_CUE_SECONDS := 1.34
+# J19 starts 500 ms before the two-second wind ends.
+const DESCENT_SECONDS := FALL_CUE_SECONDS + 1.50
 var _flight_time := -1.0
 var _extra_scroll := 0.0
 var _map_viewport: Control
@@ -151,7 +154,10 @@ func _process(delta: float) -> void:
 	if _map_viewport == null and _flight_time >= DESCENT_SECONDS * 0.7:
 		_extra_scroll += step * DESCENT_HEIGHTS * 1.25 / DESCENT_SECONDS
 		return
+	var previous := _flight_time
 	_flight_time = minf(DESCENT_SECONDS, _flight_time + step)
+	if previous < FALL_CUE_SECONDS and _flight_time >= FALL_CUE_SECONDS:
+		fall_started.emit()
 	var t := _flight_time / DESCENT_SECONDS
 	var progress := t * t / (t * t + (1.0 - t) * (1.0 - t))
 	_descent = progress * DESCENT_HEIGHTS

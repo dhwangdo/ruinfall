@@ -180,7 +180,7 @@ func _present_clear(game, draw_view: Dictionary, prepared: Dictionary, origins: 
 		# Travel most of the way down while keeping the source files distinguishable.
 		var pause_at := Vector2(lerpf(origin.position.x, toward_hand.x, 0.24),
 			lerpf(origin.position.y, toward_hand.y, 0.64))
-		ghost.create_tween().tween_property(ghost, "global_position", pause_at, BattleSpeed.seconds(duration)).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		ghost.create_tween().tween_property(ghost, "global_position", pause_at, BattleSpeed.seconds(duration)).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	await game.get_tree().create_timer(BattleSpeed.seconds(duration)).timeout
 	if not _is_current(game, ticket):
 		return

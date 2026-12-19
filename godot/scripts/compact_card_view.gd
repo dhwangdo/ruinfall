@@ -111,16 +111,16 @@ static func is_native_token(card: Dictionary) -> bool:
 	return RoleMark.is_native_token(card)
 
 
-static func rarity_frame_color(card: Dictionary) -> Color:
+static func rarity_frame_color(card: Dictionary, role_frame := Color("#827e76")) -> Color:
 	var ink := RoleMark.family_ink(card)
 	if ink != Color.TRANSPARENT:
 		return ink
 	if RoleMark.shows_on(card):
-		return RoleMark.FRAME_COLOR
+		return role_frame
 	if card.get("rarity") == "legendary":
 		return LegendaryArt.FRAME
 	match card.get("rarity"):
-		"rare": return Color("#a57d42")
+		"rare": return FullFace.RARE_FRAME
 		"status": return Color("#95413b")
 		_: return Color("#a19883")
 
@@ -138,7 +138,7 @@ static func paper_color_for(card: Dictionary) -> Color:
 	match card.get("rarity"):
 		"legendary": return LegendaryArt.PAPER
 		"rare": return FullFace.RARE_PAPER
-		"permanent": return Color("#f9e6e5")
+		"permanent": return Color("#e1ded6")
 		"status": return Color("#e8d9cc")
 		_: return FullFace.PAPER
 

@@ -78,7 +78,7 @@ func _initialize() -> void:
 			"editions": ["quickHammer"],
 			"cards": [
 				{"id": 1, "name": "초월", "rarity": "rare", "description": "무적을 2 얻습니다."},
-				{"id": 2, "name": "투척 도끼", "rarity": "special", "effect": "dice_throw", "description": "10 주사위를 얻습니다.", "stickers": ["moonstone"]},
+				{"id": 2, "name": "투척 도끼", "rarity": "special", "effect": "dice_throw", "description": "피해를 12 줍니다.\n주사위를 1개 얻습니다.", "stickers": ["moonstone"]},
 				{"id": 3, "name": "운 시험", "rarity": "special", "effect": "dice_luck_test", "description": "주사위를 2개 얻습니다."},
 			],
 		}],

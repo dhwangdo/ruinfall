@@ -22,9 +22,11 @@ void fragment() {
 	float diamond = delta.x + delta.y;
 	float divider = min(delta.x - 0.5, diamond - (selected ? 6.0 : 3.0));
 	float band = min(divider, -dist - 1.0);
-	vec3 ink = mix(edge.rgb, fill, smoothstep(-aa, aa, band));
+	// Keep the outline and divider opaque while the row lets the map show through.
+	vec4 ink = mix(edge, vec4(fill * 0.84, 0.72), smoothstep(-aa, aa, band));
 	if (selected && diamond < 3.0) {
-		ink = heading.rgb;
+		ink = heading;
 	}
-	COLOR = vec4(ink, 1.0 - smoothstep(-aa, aa, dist)) * COLOR;
+	ink.a *= 1.0 - smoothstep(-aa, aa, dist);
+	COLOR *= ink;
 }

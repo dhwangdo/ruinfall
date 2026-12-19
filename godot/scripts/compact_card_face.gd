@@ -10,7 +10,6 @@ const RADIUS := 5
 const NAME_WIDTH := 73
 static var _name_sizes: Dictionary = {}
 static var _caps: Dictionary = {}
-static var _trim: StyleBoxFlat
 
 # The same face is used by the editor, drag copies and the map's direct draw path.
 @export var card: Dictionary
@@ -34,7 +33,9 @@ static func draw_front(canvas: CanvasItem, data: Dictionary, caption: String, ba
 	elif not simple:
 		FullFace.RoundedTexture.draw_on(canvas, FullFace.paper_grain(), inner, radius)
 	if rare:
-		_draw_bookmark(canvas, inner, radius)
+		draw_cap(canvas, Rect2(inner.position, Vector2(inner.size.x, 19)), FullFace.RARE_BAND, radius, radius)
+		canvas.draw_rect(Rect2(inner.position.x, 22, inner.size.x, 2), FullFace.RARE_FRAME)
+		draw_bookmark(canvas)
 	elif common:
 		var role := CardUse.role(data) if RoleMark.shows_on(data) else -1
 		if role >= 0:
@@ -74,17 +75,9 @@ static func draw_cap(canvas: CanvasItem, rect: Rect2, color: Color, left: int, r
 	canvas.draw_style_box(_caps[key], rect)
 
 
-static func _draw_bookmark(canvas: CanvasItem, inner: Rect2, radius: int) -> void:
-	if not _trim:
-		_trim = StyleBoxFlat.new()
-		_trim.draw_center = false
-		_trim.border_color = FullFace.GILT
-		_trim.set_border_width_all(1)
-		_trim.set_corner_radius_all(radius)
-	draw_cap(canvas, Rect2(inner.position, Vector2(inner.size.x, 21)), FullFace.RARE_BAND, radius, radius)
-	canvas.draw_rect(Rect2(inner.position.x, 21, inner.size.x, 2), FullFace.GILT)
-	canvas.draw_style_box(_trim, inner)
-	canvas.draw_texture_rect(FullFace.bookmark_texture(true), Rect2(3, 1, 23.52, 28), false)
+static func draw_bookmark(canvas: CanvasItem, empty := false) -> void:
+	canvas.draw_texture_rect(FullFace.bookmark_texture(true), Rect2(5, 0 if empty else 1, 20, 28), false,
+		Color(1, 1, 1, 0.68) if empty else Color.WHITE)
 
 
 static func _text(canvas: CanvasItem, value: String, pixels: int, ink: Color, center: Vector2) -> void:

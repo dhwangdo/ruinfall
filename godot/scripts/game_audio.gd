@@ -5,17 +5,21 @@ const MapRules = preload("res://scripts/map_rules.gd")
 # Per-track gain in dB compensates for the different source masters.
 const MUSIC := {
 	"title": ["title.ogg", -2.0],
-	"battle_night_cave": ["battle_night_cave.mp3", -9.0],
-	"battle_decisions": ["battle_decisions.mp3", -11.0],
+	"battle_night_cave": ["battle_night_cave.ogg", -9.0],
+	"battle_decisions": ["battle_decisions.ogg", -11.0],
+	"battle_drums_of_the_deep": ["battle_drums_of_the_deep.ogg", -7.0],
+	"battle_magistar": ["battle_magistar.ogg", -15.9],
 	"sanctuary": ["sanctuary.ogg", -14.0],
 	"region_1": ["region_1.ogg", 0.0],
-	"region_2": ["region_2.mp3", -15.0],
+	"region_2": ["region_2.ogg", -15.0],
 	"region_3": ["region_3.ogg", 4.0],
-	"region_4": ["region_4.mp3", -13.0],
+	"region_4": ["region_4.ogg", -13.0],
 	"region_5": ["region_5.ogg", -18.0],
 	"region_6": ["region_6.ogg", -13.0],
 	"region_7": ["region_7.ogg", -15.0],
 }
+const BATTLE_TRACKS := ["battle_night_cave", "battle_decisions", "battle_drums_of_the_deep"]
+const BOSS_TRACK := "battle_magistar"
 const CROSSFADE_SECONDS := 1.5
 const BATTLE_IN_SECONDS := 0.5
 const BATTLE_OUT_SECONDS := 2.0
@@ -23,6 +27,15 @@ const BATTLE_OUT_SECONDS := 2.0
 class MusicLayer extends AudioStreamPlayer:
 	var power := 0.0
 	var gain := 1.0
+
+	func resume_loop(position: float, web_sample: bool) -> void:
+		# Godot 4.7 Web Audio repeats the resume offset on every loop and
+		# reports cumulative time. Only the first pass should use the offset.
+		if web_sample:
+			stream = stream.duplicate()
+			stream.loop = false
+			finished.connect(play)
+		play(fposmod(position, stream.get_length()))
 
 var music_volume := 70
 var _host: Node
@@ -34,16 +47,19 @@ var _crossfade: Tween
 var _screen_gain := 1.0
 var _track := ""
 var _positions := {}
-var _last_battle_track := ""
+var _battle_index := -1
 
-const HARMFUL_SKILLS := ["sand_toss", "dice_catastrophe", "odin_spear", "solar_fragment", "play_script"]
+const HARMFUL_SKILLS := ["sand_toss", "dice_catastrophe", "odin_spear", "play_script"]
 const CARD_SEMITONES := {"card_skill": -0.8, "card_harm": -2.3}
 const SAMPLE_ALIASES := {
 	"card_harm": "card_skill", "insert": "place", "remove": "place", "pile_deal": "place",
 	"portal": "leap", "turn_enemy": "turn_player",
+	"volume_commit": "title_move",
 }
 const ATTACK_SOUNDS := {"slash": "card_attack", "impact": "card_impact", "magic": "card_magic"}
 const EFFECT_GAIN_DB := {
+	"volume_commit": -2.0,
+	"title_land": -5.5,
 	"card_defense": -8.0, "card_skill": -6.0, "card_harm": -6.5,
 	"player_hit": -5.0, "enemy_hit": -10.0, "pile_deal": -11.0,
 }
@@ -58,6 +74,7 @@ var _attack_index := 0
 var _recent_hits: Array[int] = []
 var _footstep_index := 0
 var _portal_charge_id := -1
+var _portal_cancel_id := -1
 
 
 func setup(host: Node) -> void:
@@ -89,12 +106,18 @@ func _update_music_volume() -> void:
 		layer.volume_linear = volume * layer.gain * sqrt(layer.power)
 
 
-func battle_music() -> void:
-	if _last_battle_track.is_empty():
-		_last_battle_track = "battle_night_cave" if RandomNumberGenerator.new().randi_range(0, 1) == 0 else "battle_decisions"
+func battle_music(is_boss := false) -> void:
+	if is_boss:
+		# The boss loop starts at 0:24 of the original, including on a quick retry.
+		if _layers.has(BOSS_TRACK):
+			_layers[BOSS_TRACK].play()
+		music(BOSS_TRACK)
+		return
+	if _battle_index < 0:
+		_battle_index = RandomNumberGenerator.new().randi_range(0, BATTLE_TRACKS.size() - 1)
 	else:
-		_last_battle_track = "battle_decisions" if _last_battle_track == "battle_night_cave" else "battle_night_cave"
-	music(_last_battle_track)
+		_battle_index = (_battle_index + 1) % BATTLE_TRACKS.size()
+	music(BATTLE_TRACKS[_battle_index])
 
 
 func fade_music(tween: Tween, fade_in: bool, duration: float) -> void:
@@ -139,7 +162,7 @@ func music(key: String = "") -> void:
 		layer.stream = load("res://assets/audio/" + MUSIC[next][0])
 		layer.gain = db_to_linear(MUSIC[next][1])
 		layer.volume_linear = 0.0
-		layer.play(_positions.get(next, 0.0))
+		layer.resume_loop(_positions.get(next, 0.0), web_sample)
 	if previous.is_empty() or next.is_empty() or is_zero_approx(_screen_gain):
 		_finish_crossfade()
 		return
@@ -172,7 +195,8 @@ func _finish_crossfade() -> void:
 		if key == _track:
 			layer.power = 1.0
 			continue
-		_positions[key] = layer.get_playback_position()
+		if key != BOSS_TRACK:
+			_positions[key] = layer.get_playback_position()
 		layer.stop()
 		layer.queue_free()
 		_layers.erase(key)
@@ -181,7 +205,7 @@ func _finish_crossfade() -> void:
 
 static func uses_attack_sound(card: Dictionary) -> bool:
 	var kind: String = card.get("effect", "")
-	return CardUse.is_attack(card) or kind == "armor_burst" or kind in CardUse.EXECUTION_EFFECTS
+	return CardUse.is_attack(card) or kind in ["armor_burst", "solar_fragment"] or kind in CardUse.EXECUTION_EFFECTS
 
 
 func play_card(card: Dictionary) -> void:
@@ -242,10 +266,15 @@ func _play_effect(sound: String, default_gain_db := -7.0, pitch := 1.0) -> int:
 
 func start_portal_charge() -> void:
 	stop_portal_charge()
+	if _portal_cancel_id >= 0:
+		_effects.stop_stream(_portal_cancel_id)
+		_portal_cancel_id = -1
 	_portal_charge_id = _play_effect("portal_charge")
 
 
-func stop_portal_charge() -> void:
+func stop_portal_charge(play_release := false) -> void:
 	if _portal_charge_id >= 0:
 		_effects.stop_stream(_portal_charge_id)
 		_portal_charge_id = -1
+		if play_release:
+			_portal_cancel_id = _play_effect("portal_cancel")

@@ -47,7 +47,8 @@ func run() -> void:
 		if card.effect == "solar_fragment":
 			assert(card.rarity == "permanent" and card.id == card.permanent_origin_id)
 			assert(game._card_header_style(card).bg_color == Color.TRANSPARENT)
-			assert(game.CompactCardView.band_color_for(card) == Color("#892b48"))
+			assert(game._card_style(card).bg_color == Color("#e1ded6"))
+			assert(game.CompactCardView.band_color_for(card) == Color("#59282b"))
 			assert(game._card_style(card).border_color == game.CompactCardView.band_color_for(card))
 			solar_count += 1
 			continue
@@ -56,6 +57,7 @@ func run() -> void:
 		assert(game._card_header_style(card).bg_color == Color.TRANSPARENT)
 		assert(game._card_style(card).bg_color == Color("#f5f1e6"))
 		assert(game._card_style(card).border_color == Color("#555555"))
+		assert(game.CompactCardView.rarity_frame_color(card) == Color("#827e76"))
 		if card.basic_role == "attack":
 			attacks[card.name] = true
 		else:

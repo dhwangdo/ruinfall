@@ -60,7 +60,7 @@ func _check_retired_card_data() -> void:
 
 func _check_special_defense() -> void:
 	var base_values := {"무리한 방어": 9, "과감한 회피": 13, "철의 노래": 5, "재주넘기": 7,
-		"얼음 방패": 7, "약점 보완": 6, "십이각 방패": 7, "안전책": 5, "위압": 5, "유리 방패": 10, "혼신의 방어": 15, "굴려 막기": 8,
+		"얼음 방패": 7, "약점 보완": 6, "행운의 방패": 8, "안전책": 5, "위압": 5, "유리 방패": 10, "혼신의 방어": 15, "굴려 막기": 8,
 		"백스텝": 5, "항마 방패": 10, "철벽": 24}
 	for blueprint in Catalog.SPECIAL_CARDS:
 		var name := str(blueprint.name)
@@ -86,6 +86,12 @@ func _check_special_defense() -> void:
 
 
 func _check_card_names() -> void:
+	var shield := card("dice_brass_die")
+	for old_name in ["황동 주사위", "십이각 방패"]:
+		var old := {"effect": shield.effect, "name": old_name, "value": 7, "cost": 0}
+		RunSave._update_saved_cards({"deck": [old]})
+		assert(old.name == "행운의 방패" and old.value == 8 and old.cost == 0)
+		assert(old.description == shield.description)
 	var legacy := RunSave.PREVIOUS_CARD_NAMES
 	var saved := {"deck": [], "inventory_cards": [], "floor_cards": [], "owned_decks": [{"cards": []}]}
 	var expected := []
@@ -137,7 +143,7 @@ func _check_star_cards_and_overload() -> void:
 	assert(result.exhausted.is_empty() and result.discard.size() == 1)
 
 	var retired := ["dice_discard_lowest", "plate_armor", "dice_fusion", "composure", "nebula",
-		"dice_polarize", "law_research", "dice_critical", "supernova", "star_fortress", "dash", "dice_counter_roll"]
+		"dice_polarize", "law_research", "dice_critical", "supernova", "star_fortress", "dash", "dice_counter_roll", "dice_lucky_seven"]
 	for blueprint in Catalog.SPECIAL_CARDS + Catalog.RARE_CARDS:
 		assert(blueprint.effect not in retired)
 	var saved := {"deck": retired.map(func(effect): return {"effect": effect})}

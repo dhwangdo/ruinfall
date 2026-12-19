@@ -58,41 +58,60 @@ func _check_battle() -> void:
 
 	var solar := _card("solar_fragment", 190)
 	assert(not Battle.CardUse.requires_target(solar) and not Battle.CardUse.is_attack(solar))
-	assert(Formatter.format(solar) == "모든 적에게 약화와 취약을 4 부여합니다.\n영구 소멸.")
+	assert(Formatter.format(solar) == "체력을 6 잃게 하는 파편 4개를 적들에게 무작위로 날립니다.\n영구 소멸.")
 	var old_solar := solar.duplicate(true)
 	old_solar.merge({"kind": "strike", "use_mode": "targeted", "value": 32, "description": "{damage}피해를 32 줍니다.", "stickers": ["hook"]}, true)
-	Save._update_saved_cards({"deck": [old_solar]})
-	assert(old_solar.value == 4 and not Battle.CardUse.requires_target(old_solar) and not Battle.CardUse.is_attack(old_solar))
-	assert(Formatter.format(old_solar) == Formatter.format(solar))
+	var debuff_solar := solar.duplicate(true)
+	debuff_solar.erase("hp_loss")
+	debuff_solar.all_targets = true
+	debuff_solar.description = "모든 적에게 {weak}약화와 {vulnerable}취약을 4 부여합니다."
+	Save._update_saved_cards({"deck": [old_solar, debuff_solar]})
+	for restored in [old_solar, debuff_solar]:
+		assert(restored.value == 4 and restored.hp_loss == 6 and not restored.has("all_targets"))
+		assert(not Battle.CardUse.requires_target(restored) and not Battle.CardUse.is_attack(restored))
+		assert(Formatter.format(restored) == Formatter.format(solar))
 	assert(old_solar.permanent_origin_id == 190 and not old_solar.has("stickers"))
 	var single := _battle()
+	single.enemies.pop_back()
 	single.hand = [solar]
 	single.strength = 7
+	single.player_weak = 2
+	single.enemies[0].vulnerable = 2
+	single.enemies[0].thorns = 5
 	single.double_next_attack_damage = true
 	assert(Preview.describe(solar, solar.description, single, 0) == solar.description)
 	var single_view := {}
 	single = Battle.play_card(single, solar.id, single_view)
-	assert(single.enemies[0].hp == 50 and single.enemies[0].physical_block == 20 and single.enemies[1].hp == 100)
-	assert(single.enemies.all(func(enemy): return enemy.weak == 4 and enemy.vulnerable == 4))
-	assert(single_view.get("hits", []).is_empty() and single.double_next_attack_damage)
+	assert(single.enemies[0].hp == 26 and single.enemy_hp == 26 and single.enemies[0].physical_block == 20)
+	assert(single.enemies[0].weak == 0 and single.enemies[0].vulnerable == 2)
+	assert(single.player_hp == 70 and single.double_next_attack_damage and single.damage_dealt == 24)
+	assert(single_view.hits.size() == 4 and single_view.hits.all(func(hit): return hit.damage == 6 and not hit.attack))
+	var fragile := _battle()
+	fragile.hand = [solar]
+	fragile.enemies[0].hp = 2
+	fragile.enemies[1].hp = 6
+	var finish_view := {}
+	var finished := Battle.play_card(fragile, solar.id, finish_view)
+	assert(finished.status == "won" and finished.damage_dealt == 8 and finished.permanent_consumed.has(solar.id))
+	assert(finish_view.hits.size() == 2 and finish_view.hits[0].enemy_index != finish_view.hits[1].enemy_index)
 	var copy := solar.duplicate(true)
 	copy.id = -40
 	var another_copy := copy.duplicate(true)
 	another_copy.id = -41
 	var before := _battle()
+	before.enemies[0].hp = 100
 	before.hand = [solar, copy, another_copy]
 	before.next_card_echo_triggers = 3
 	var echo_view := {}
 	var after := Battle.play_card(Battle.select_enemy_target(before, 1), -40, echo_view)
-	assert(echo_view.get("hits", []).is_empty())
-	assert(after.enemies[0].hp == 50 and after.enemies[1].hp == 100)
-	assert(after.enemies.all(func(enemy): return enemy.weak == 12 and enemy.vulnerable == 12))
+	assert(echo_view.hits.size() == 12 and after.enemies[0].hp + after.enemies[1].hp == 128)
+	assert(after.enemies.all(func(enemy): return enemy.hp < 100 and enemy.get("weak", 0) == 0 and enemy.get("vulnerable", 0) == 0))
 	assert(after.permanent_consumed == {190: true})
 	assert(after.hand.size() == 2 and after.exhausted.size() == 1)
 	var saved := {"deck": [solar], "owned_decks": [{"cards": [solar]}]}
 	Save.consume_permanent_cards(saved, after.permanent_consumed, {})
 	assert(saved.deck.is_empty() and saved.owned_decks[0].cards.is_empty())
-	assert(Battle.play_card(after, -41).enemies[0].weak == 16)
+	assert(Battle.play_card(after, -41).damage_dealt == 96)
 
 	var decree := _card("death_sentence", 191)
 	before = _battle()

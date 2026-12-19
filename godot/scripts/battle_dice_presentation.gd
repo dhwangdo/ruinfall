@@ -11,7 +11,6 @@ var pending: Array[Dictionary] = []
 var elapsed := 0.0
 var die: Control
 var number: Label
-var skip_button: Button
 var roll_sound_index := 0
 
 
@@ -30,12 +29,6 @@ func _ready() -> void:
 	)
 	number = die.get_child(1)
 	add_child(die)
-	skip_button = Button.new()
-	get_parent()._style_button(skip_button, "건너뛰기", skip, Vector2(112, 40))
-	add_child(skip_button)
-	skip_button.size = skip_button.get_combined_minimum_size()
-	skip_button.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_KEEP_SIZE)
-	skip_button.position.y += 86.0
 	skip()
 
 
@@ -67,14 +60,21 @@ func bind_slots(slots: Dictionary) -> void:
 		var target: Control = matches.pop_back()
 		item.target = target
 		if target != null:
-			target.modulate.a = 0.45
+			# Reserve the landing position without revealing the face or tooltip.
+			target.modulate.a = 0.0
+			target.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	move_to_front.call_deferred()
+
+
+func _reveal(target: Variant) -> void:
+	if is_instance_valid(target):
+		target.modulate.a = 1.0
+		target.mouse_filter = Control.MOUSE_FILTER_PASS
 
 
 func skip() -> void:
 	for item in pending:
-		if is_instance_valid(item.target):
-			item.target.modulate.a = 1.0
+		_reveal(item.target)
 	pending.clear()
 	elapsed = 0.0
 	hide()
@@ -85,8 +85,7 @@ func _process(delta: float) -> void:
 	elapsed += Speed.advance(delta)
 	if elapsed >= ROLL + HOLD + FLIGHT:
 		var item: Dictionary = pending.pop_front()
-		if is_instance_valid(item.target):
-			item.target.modulate.a = 1.0
+		_reveal(item.target)
 		if pending.is_empty():
 			skip()
 			return

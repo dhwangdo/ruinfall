@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Save = preload("res://scripts/run_save.gd")
+const Title = preload("res://scripts/title_screen.gd")
 
 class Game extends "res://scripts/main.gd":
 	func _load_settings() -> void:
@@ -31,18 +32,26 @@ func _menu(game: Game) -> Dictionary:
 func _wait_for_map(game: Game) -> void:
 	assert(game.title_transition_active)
 	assert(game.game_audio._sounds.has("title_enter"))
+	assert(not game.game_audio._sounds.has("title_fall"))
+	assert(not game.game_audio._sounds.has("title_land"))
+	assert(is_equal_approx(Title.DESCENT_SECONDS - Title.FALL_CUE_SECONDS, 1.50))
 	var title := game.get_node("TitleScreen")
+	var cue_times: Array[float] = []
+	title.fall_started.connect(func(): cue_times.append(title._flight_time))
+	var landing_offsets: Array[Vector2] = []
+	game.title_landed.connect(func(): landing_offsets.append(game.active_map_view.position), CONNECT_ONE_SHOT)
 	game._leave_title(func(): assert(false, "Duplicate title action"))
 	var saw_stars := false
 	var saw_map := false
 	var previous_y := INF
-	var deadline := Time.get_ticks_msec() + 6000
+	var deadline := Time.get_ticks_msec() + 8000
 	while game.title_transition_active and Time.get_ticks_msec() < deadline:
 		await process_frame
 		if game.screen_name == "title" and title.menu.get_global_rect().end.y < 0:
 			saw_stars = true
 		if game.screen_name != "map" or not game.title_transition_active:
 			continue
+		assert(not game.game_audio._sounds.has("title_land"))
 		assert(not is_instance_valid(game.active_map_top_hud))
 		assert(not game.has_node("LocationTitle"))
 		assert(not game.has_node("MapDeckSelectorHost"))
@@ -61,6 +70,13 @@ func _wait_for_map(game: Game) -> void:
 				assert(game.run_reset_hold.held_sources().is_empty())
 			saw_map = true
 	assert(saw_map and not game.title_transition_active)
+	assert(cue_times.size() == 1 and cue_times[0] >= 1.34 and cue_times[0] < 1.38)
+	assert(game.game_audio._sounds.has("title_fall"))
+	assert(game.game_audio._sounds.has("title_land"))
+	var shake := Game.MotionSettings.screen_shake and DisplayServer.accessibility_should_reduce_animation() != 1
+	assert(landing_offsets == [Vector2(0, 8) if shake else Vector2.ZERO])
+	await create_timer(0.36).timeout
+	assert(game.active_map_view.position == Vector2.ZERO)
 	assert(game.active_map_view.get_parent().position.y == 0)
 	assert(game.active_map_view.camera_center == Vector2(game.run_state.position) + Vector2(0.5, 0.5))
 	assert(game.active_map_top_hud.visible)
@@ -89,7 +105,8 @@ func run() -> void:
 	assert(items.keys() == ["탐험 시작", "설정"])
 	assert(items["탐험 시작"].has_focus())
 	_tap(KEY_DOWN)
-	assert(items["설정"].has_focus() and game.game_audio._sounds.has("place"))
+	assert(items["설정"].has_focus() and game.game_audio._sounds.has("title_move"))
+	assert(not game.game_audio._sounds.has("place"))
 	_tap(KEY_ENTER)
 	assert(is_instance_valid(game.map_settings_overlay))
 	_tap(KEY_UP)
@@ -102,7 +119,7 @@ func run() -> void:
 	await _wait_for_map(game)
 	assert(game.screen_name == "map" and FileAccess.file_exists(path))
 	assert(game.game_audio._music_player.playing and game.game_audio._track == "region_1")
-	assert(game.game_audio._sounds.size() == 2 and not game.game_audio._sounds.has("region_gong"))
+	assert(game.game_audio._sounds.size() == 4 and not game.game_audio._sounds.has("region_gong"))
 	assert(game.get_node("LocationTitle").place == "낙하지점")
 	await _check_mirror(game)
 	assert(game.run_state.get("steps_taken", 0) == 0)
@@ -145,8 +162,10 @@ func run() -> void:
 	assert(game.run_reset_hold.held_sources().is_empty())
 	assert(game.run_state.is_empty() and Save.read_saved_run(path).state.map_seed == seed_value)
 	_tap(KEY_LEFT)
+	Game.MotionSettings.screen_shake = false
 	_tap(KEY_ENTER)
 	await _wait_for_map(game)
+	Game.MotionSettings.screen_shake = true
 	assert(game.screen_name == "map" and game.run_state.map_seed == seed_value)
 	assert(game.run_state.player_avatar == avatar and game.active_map_view.player_avatar == avatar)
 	assert(game.run_state.map.room_types[Game.MapRules.APPEARANCE_MIRROR] == "appearanceMirror")

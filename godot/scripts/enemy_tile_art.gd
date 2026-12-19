@@ -58,7 +58,6 @@ const TILES := {
 	"도깨비불": preload("res://assets/enemies/dcss/will_o_the_wisp.png"),
 	"화약 운반병": preload("res://assets/enemies/dcss/deep_dwarf_artificer.png"),
 	"대형 망치병": preload("res://assets/enemies/dcss/hill_giant.png"),
-	"봉인 파수꾼": preload("res://assets/enemies/dcss/crystal_guardian.png"),
 	"발효 슬라임": preload("res://assets/enemies/dcss/azure_jelly.png"),
 	"압수관": preload("res://assets/enemies/dcss/orc_knight.png"),
 }

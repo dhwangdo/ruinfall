@@ -78,13 +78,21 @@ func _run() -> void:
 	Input.flush_buffered_events()
 	assert(not game.run_state.in_time_room)
 	assert(game.game_audio._portal_charge_id == -1)
+	assert(not audio._sounds.has("portal_cancel"))
 	assert(not game.has_node("LocationTitle"))
 
 	state = game.run_state
 	state.position = Rules.region_exit_portal(state.map.region_exit_rooms[1])
 	state.map.region_exit_progress[1] = Rules.REGION_EXIT_WINS_PER_OPEN
 	game._use_current_map_tile(KEY_E)
+	var release := InputEventKey.new()
+	release.keycode = KEY_E
+	game._input(release)
+	assert(game._portal_hold_started_ms == -1 and audio._portal_cancel_id >= 0)
+	game._use_current_map_tile(KEY_E)
+	assert(audio._portal_cancel_id == -1)
 	game._tick_portal_hold(game._portal_hold_started_ms + 1000)
+	assert(audio._portal_cancel_id == -1)
 	_check_special(game, "관문")
 	game._show_title()
 	await game._load_saved_run()

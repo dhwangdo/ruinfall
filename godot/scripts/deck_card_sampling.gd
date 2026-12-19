@@ -2,7 +2,7 @@ extends RefCounted
 
 const CardUse = preload("res://scripts/card_use.gd")
 const BAG_MULTIPLIER := 1.33
-const SPECIAL_FRACTION := 0.40
+const SPECIAL_FRACTION := 0.55
 # CardUse.Role order: attack, defense, skill, rule.
 const SPECIAL_ROLE_WEIGHTS := [3.0, 3.0, 3.0, 1.0]
 
@@ -12,8 +12,7 @@ static func roll_special_count(slot_count: int, random: RandomNumberGenerator) -
 	if slot_count == 0:
 		return 0
 	var bag_size := roundi(float(slot_count) * BAG_MULTIPLIER)
-	# Merge the old basic and empty tickets. Preserve the special marginal
-	# with stochastic rounding, then draw without replacement.
+	# Stochastically round the ticket count before drawing without replacement.
 	var offset := float(random.randi()) / 4294967296.0
 	var specials := floori(bag_size * SPECIAL_FRACTION + offset)
 	var drawn := 0
@@ -73,14 +72,17 @@ static func special_cards(pool: Array, count: int, capacity: int, random: Random
 	if count == 0:
 		return []
 	var kinds := roll_kind_count(capacity, 1, mini(count, pool.size()), random)
-	var selected := _pick_special_kinds(pool, kinds, random)
+	var selected := _pick_special_kinds(pool, kinds, random, count > kinds)
+	var repeatable := selected.filter(func(card): return CardUse.role(card) != CardUse.Role.RULE)
 	var bag_size := roundi(float(count) * BAG_MULTIPLIER)
 	var extra_copies: Array[Dictionary] = []
-	_append_extra_copies(extra_copies, selected, bag_size, random)
+	if count > kinds:
+		var rule_count := kinds - repeatable.size()
+		_append_extra_copies(extra_copies, repeatable, bag_size - rule_count, random)
 	return _draw_card_copies(selected, extra_copies, count, random)
 
 
-static func _pick_special_kinds(pool: Array, count: int, random: RandomNumberGenerator) -> Array[Dictionary]:
+static func _pick_special_kinds(pool: Array, count: int, random: RandomNumberGenerator, need_copies: bool) -> Array[Dictionary]:
 	var by_role := [[], [], [], []]
 	for card in pool:
 		by_role[CardUse.role(card)].append(card)
@@ -90,7 +92,12 @@ static func _pick_special_kinds(pool: Array, count: int, random: RandomNumberGen
 			weights[role] = 0.0
 	var selected: Array[Dictionary] = []
 	for i in count:
+		# Reserve the last pick for a repeatable kind if all earlier picks were rules.
+		if need_copies and i == count - 1:
+			weights[CardUse.Role.RULE] = 0.0
 		var role := random.rand_weighted(weights)
+		if role != CardUse.Role.RULE:
+			need_copies = false
 		var candidates: Array = by_role[role]
 		selected.append(candidates.pop_at(random.randi_range(0, candidates.size() - 1)))
 		if candidates.is_empty():

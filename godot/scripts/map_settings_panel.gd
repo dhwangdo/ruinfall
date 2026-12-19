@@ -320,7 +320,7 @@ func _credits() -> VBoxContainer:
 	title.add_theme_font_override("font", section_font)
 	box.add_child(title)
 	for entry in [
-		["Kevin MacLeod · incompetech.com", "Dama-May · Tranquility Base (Ogg 변환)\nNight Cave · Decisions · CC BY 4.0\nhttps://creativecommons.org/licenses/by/4.0/"],
+		["Kevin MacLeod · incompetech.com", "Dama-May · Tranquility Base\nNight Cave · Decisions · Drums of the Deep\nMagistar · 전곡 반복 편집 · CC BY 4.0\nhttps://creativecommons.org/licenses/by/4.0/"],
 		["Cleyton Kauffman", "Exploration Theme · Underwater Theme II"],
 		["yd", "Desert theme · I swear I saw it - background track"],
 		["cynicmusic", "Crystal Cave (song18)"],

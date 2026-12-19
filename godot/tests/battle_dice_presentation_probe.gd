@@ -70,17 +70,20 @@ func run() -> void:
 	while game.battle_draw_presentation.active:
 		await process_frame
 	assert(game.battle_state.dice == opened.dice and game.battle_state.dice_random_state == opened.dice_random_state)
-	assert(layer.skip_button.get_global_rect().get_center().is_equal_approx(game.size * 0.5 + Vector2(0, 86)))
-	for pressed in [true, false]:
-		var click := InputEventMouseButton.new()
-		click.button_index = MOUSE_BUTTON_LEFT
-		click.position = layer.skip_button.get_global_rect().get_center()
-		click.pressed = pressed
-		root.push_input(click, true)
+	assert(layer.find_children("*", "Button", true, false).is_empty())
+	for i in 3:
+		layer._process(Speed.seconds(0.71))
 	assert(layer.pending.is_empty() and not layer.visible and game.battle_state.dice == opened.dice)
-	assert(audio.rolls == ["dice_roll_1"])
+	assert(audio.rolls == ["dice_roll_1", "dice_roll_2", "dice_roll_3"])
+	audio.rolls.clear()
 
-	game.battle_state.dice = [10]
+	var expected := game.battle_state.duplicate(true)
+	expected.dice = []
+	Rules.DiceRules.gain_dice(expected, 3)
+	var faces: Array = expected.dice
+	# Keep an older die tied for first place to check duplicate landing slots.
+	game.battle_state.dice = [faces.max()]
+	var final_dice := [faces.max()] + faces
 	game.battle_state.strength = 2
 	game.battle_state.hand = cards.duplicate(true)
 	game.battle_state.energy = 10
@@ -89,7 +92,7 @@ func run() -> void:
 	await process_frame
 	game.battle_play_queue.submit(game, 123, 0, {})
 	assert(layer.visible and layer.pending.size() == 3 and game.battle_play_queue.busy)
-	assert(game._battle_state_for_card_play().dice == [10, 8, 10, 15])
+	assert(game._battle_state_for_card_play().dice == final_dice)
 	layer.set_process(false)
 	assert((layer.die.position + layer.die.pivot_offset).is_equal_approx(game.size * 0.5))
 	while game.battle_play_queue.busy:
@@ -99,36 +102,42 @@ func run() -> void:
 	assert(game._battle_drop_available())
 	var flow := game.find_child("BattlePlayerIndicators", true, false)
 	assert(flow.get_child(0).size.y > 36)
-	assert(flow.get_child(2).modulate.a == 1.0 and layer.pending[1].target == flow.get_child(3))
+	assert(flow.get_child(1).modulate.a == 1.0 and layer.pending[faces.find(faces.max())].target == flow.get_child(2))
 	for i in range(1, 5):
 		var badge := flow.get_child(i)
 		var icon: Control = badge.get_child(0)
 		var label: Control = badge.get_child(1)
 		assert(icon.get_global_rect().get_center().is_equal_approx(label.get_global_rect().get_center()))
-	for face in [8, 10, 15]:
+	for face in faces:
+		for item in layer.pending:
+			assert(item.target.modulate.a == 0.0 and item.target.mouse_filter == Control.MOUSE_FILTER_IGNORE)
 		var destination: Control = layer.pending[0].target
 		layer._process(0.37)
 		assert(layer.number.text == str(face) and is_zero_approx(layer.die.rotation))
 		layer._process(0.329)
 		var center := layer.die.get_global_transform() * layer.die.pivot_offset
 		assert(center.distance_to(destination.get_global_rect().get_center()) < 1.0)
+		assert(destination.modulate.a == 0.0)
 		layer._process(0.002)
-		assert(destination.modulate.a == 1.0)
-	assert(not layer.visible and game.battle_state.dice == [10, 8, 10, 15])
-	assert(audio.rolls == ["dice_roll_1", "dice_roll_2", "dice_roll_3", "dice_roll_1"])
+		assert(destination.modulate.a == 1.0 and destination.mouse_filter == Control.MOUSE_FILTER_PASS)
+	assert(not layer.visible and game.battle_state.dice == final_dice)
+	assert(audio.rolls == ["dice_roll_1", "dice_roll_2", "dice_roll_3"])
 	for preset in Speed.IDS:
 		Speed.select(preset)
 		audio.rolls.clear()
-		layer.enqueue([10])
-		layer.enqueue([10])
+		layer.enqueue([faces.max()])
+		layer.enqueue([faces.max()])
 		game._show_battle()
 		assert(audio.rolls.size() == 1)
 		assert(layer.pending[0].target != layer.pending[1].target)
 		layer._process(Speed.seconds(0.71))
 		assert(layer.pending.size() == 1)
+		var remaining: Control = layer.pending[0].target
+		assert(remaining.modulate.a == 0.0)
 		layer.skip()
+		assert(remaining.modulate.a == 1.0 and remaining.mouse_filter == Control.MOUSE_FILTER_PASS)
 		assert(audio.rolls.size() == 2)
 	game.queue_free()
 	await process_frame
-	print("PASS: dice opening, skip, immediate feedback, alignment, duplicates, sequential flight and speed")
+	print("PASS: dice opening without button, alignment, duplicates, sequential flight, cleanup and speed")
 	quit()

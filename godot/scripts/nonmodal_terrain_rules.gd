@@ -2,14 +2,13 @@ extends RefCounted
 class_name PortNonmodalTerrainRules
 
 ## Non-modal crafting and extraction sites.
-##   - cardTransmuter (1x2): transmute 1 card, with a 50% chance to destroy the terrain.
+##   - cardTransmuter (1x2): transmute 1 card and consume the terrain on success.
 ##   - demolitionSite (3x2): use the region's open-portal window to extract cards from one deck.
 
 const Transmuter = preload("res://scripts/card_transmuter.gd")
 const DeckStorageService = preload("res://scripts/deck_storage_service.gd")
 const MapRules = preload("res://scripts/map_rules.gd")
 const RegionExit = preload("res://scripts/region_exit_rules.gd")
-const TRANSMUTER_BREAK_CHANCE := 0.5
 
 const NONMODAL_KINDS := ["cardTransmuter", "demolitionSite"]
 
@@ -258,14 +257,12 @@ static func execute_terrain(run_state: Dictionary, terrain_pos: Vector2i, rng: R
 			if price > 0:
 				run_state["gold"] = maxi(0, int(run_state.get("gold", 0)) - price)
 			_increment_service_uses(run_state, terrain_pos)
-			var result := {"ok": true, "kind": kind, "affected_positions": [terrain_pos, s0], "after_card": after_card}
-			if rng.randf() < TRANSMUTER_BREAK_CHANCE:
-				var map_data: Dictionary = run_state["map"]
-				map_data["room_types"][terrain_pos] = "empty"
-				var service_slots: Dictionary = map_data.get("service_slot_tiles", {})
-				service_slots.erase(s0)
-				result["destruction"] = {"position": s0, "terrain_pos": terrain_pos, "terrain_kind": kind}
-			return result
+			var map_data: Dictionary = run_state["map"]
+			map_data["room_types"][terrain_pos] = "empty"
+			var service_slots: Dictionary = map_data.get("service_slot_tiles", {})
+			service_slots.erase(s0)
+			return {"ok": true, "kind": kind, "affected_positions": [terrain_pos, s0], "after_card": after_card,
+				"destruction": {"position": s0, "terrain_pos": terrain_pos, "terrain_kind": kind}}
 
 		"demolitionSite":
 			var drops: Array = run_state.get("floor_deck_drops", [])

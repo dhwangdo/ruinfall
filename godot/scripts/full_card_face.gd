@@ -10,17 +10,22 @@ const RoundedTexture = preload("res://scripts/rounded_texture.gd")
 
 const PAPER := Color("#f5f1e6")
 const RARE_PAPER := Color("#fcf3e6")
+const RARE_FRAME := Color("#99702d")
+const RARE_BOOKMARK := Color("#dfb65f")
+const RARE_FRAME_WIDTH := 3
 const INK := Color("#2a2926")
 const RARE_INK := Color("#47285e")
 const RARE_BAND := Color("#362040")
 const RARE_COST_INK := Color("#40254c")
-const GILT := Color("#e8c68c")
 const BOOKMARK_ART := """
-	<path fill="#98723d" d="M6 2H38V47L22 41L6 47Z"/>
-	<path fill="#e7c78b" d="M7 2H37V45.4L22 39.2L7 45.4Z"/>
+	<path fill="#{edge}" d="M6 2H38V47L22 41L6 47Z"/>
+	<path fill="#{fill}" d="M7 2H37V45.4L22 39.2L7 45.4Z"/>
+	<path fill="none" stroke="#{edge}" stroke-width=".85" d="M9 2V42L22 36.4L35 42V2"/>
 """
-const BOOKMARK_INNER_LINE := """
-	<path fill="none" stroke="#ab7941" stroke-width=".85" d="M9 2V42L22 36.4L35 42V2"/>
+# Native 20x28 canvas keeps both sides of the small bookmark exactly 2px wide.
+const COMPACT_BOOKMARK_ART := """
+	<path fill="#{edge}" d="M1 1H19V27L10 24L1 27Z"/>
+	<path fill="#{fill}" d="M3 1H17V24.22L10 21.89L3 24.22Z"/>
 """
 const RADIANCE = preload("res://assets/cards/token/radiance.svg")
 const RADIANCE_INK := Color("#145952", 0.19)
@@ -80,9 +85,11 @@ static func bookmark_texture(compact := false) -> ImageTexture:
 	var texture := _compact_bookmark if compact else _bookmark
 	if texture:
 		return texture
-	# The inset stroke would shrink below half a pixel on an 82px card.
-	var art := BOOKMARK_ART if compact else BOOKMARK_ART + BOOKMARK_INNER_LINE
-	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="42" height="50">%s</svg>' % art
+	var art := (COMPACT_BOOKMARK_ART if compact else BOOKMARK_ART).format({
+		"edge": RARE_FRAME.to_html(false), "fill": RARE_BOOKMARK.to_html(false)
+	})
+	var dimensions := Vector2i(20, 28) if compact else Vector2i(42, 50)
+	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d">%s</svg>' % [dimensions.x, dimensions.y, art]
 	var image := Image.new()
 	image.load_svg_from_string(svg, 4.0)
 	image.fix_alpha_edges()
@@ -96,6 +103,8 @@ static func bookmark_texture(compact := false) -> ImageTexture:
 
 
 static func frame_width(card: Dictionary) -> int:
+	if is_bookmarked(card):
+		return RARE_FRAME_WIDTH
 	return RoleMark.FRAME_WIDTH if RoleMark.uses_tile(card) else int(INSET)
 
 
@@ -104,12 +113,12 @@ func _draw() -> void:
 	draw_set_transform(-Vector2.ONE * INSET)
 	var width := size.x + 2 * INSET
 	var tile := role >= 0 or family_ink != Color.TRANSPARENT
-	var inset := RoleMark.FRAME_WIDTH if tile else int(INSET)
+	var inset := RARE_FRAME_WIDTH if bookmark else (RoleMark.FRAME_WIDTH if tile else int(INSET))
 	var radius := RADIUS - inset
 	var inner := Rect2(Vector2.ONE * INSET, size).grow(INSET - inset)
 	RoundedTexture.draw_on(self, sky if sky else paper_grain(), inner, radius)
 	if bookmark:
-		_draw_bookmark(width, radius)
+		_draw_bookmark(inner, radius)
 	elif tile:
 		var cap := StyleBoxFlat.new()
 		cap.bg_color = RoleMark.COST_COLORS[role] if role >= 0 else family_ink
@@ -127,20 +136,13 @@ func _draw() -> void:
 			RoundedTexture.draw_on(self, illustration, area, radius, RADIANCE_INK if illustration == RADIANCE else EventArt.INK)
 
 
-func _draw_bookmark(width: float, radius: int) -> void:
+func _draw_bookmark(inner: Rect2, radius: int) -> void:
 	var band := StyleBoxFlat.new()
 	band.bg_color = RARE_BAND
 	band.corner_radius_top_left = radius
 	band.corner_radius_top_right = radius
-	draw_style_box(band, Rect2(INSET, INSET, size.x, 38))
-	var trim := StyleBoxFlat.new()
-	trim.draw_center = false
-	trim.set_corner_radius_all(radius)
-	trim.set_border_width_all(1)
-	trim.border_color = GILT
-	draw_style_box(trim, Rect2(Vector2.ONE * INSET, size))
-	draw_line(Vector2(3, 40), Vector2(width - 3, 40), GILT, 2.0, true)
-	draw_line(Vector2(4, 42.5), Vector2(width - 4, 42.5), Color("#b38a4b"), 1.0, true)
+	draw_style_box(band, Rect2(inner.position, Vector2(inner.size.x, 40 - inner.position.y)))
+	draw_line(Vector2(inner.position.x, 40), Vector2(inner.end.x, 40), RARE_FRAME, 2.0, true)
 	draw_texture_rect(bookmark_texture(), Rect2(0, 0, 42, 50), false)
 
 

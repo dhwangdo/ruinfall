@@ -312,7 +312,7 @@ func _show_player_popup(game, text: String, kind: String) -> void:
 
 
 func show_enemy_hit(game, hit: Dictionary, update_hp := false) -> void:
-	if hit.get("attack", false):
+	if hit.has("attack_family") or hit.get("attack", false):
 		game.game_audio.play_attack(hit.get("attack_family", "slash"), int(hit["damage"]))
 	elif int(hit["damage"]) > 0:
 		game.game_audio.effect("enemy_hit")

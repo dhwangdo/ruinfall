@@ -130,14 +130,10 @@ func _check_transmuter(hp: int, player: Vector2i) -> void:
 	state.position = player
 	state.player_hp = hp
 	var card := {"id": 1, "name": "잽", "rarity": "basic", "type": "attack", "cost": 1, "value": 6}
-	# Re-drop a valid card until the 50% break roll triggers.
-	for trial in 64:
-		state.floor_cards = [{"x": ORIGIN.x, "y": ORIGIN.y, "card": card}]
-		game._on_map_tile_pressed(TILE)
-		assert(state.floor_cards.size() == 1 and state.floor_cards[0].service_latched)
-		if Rules.is_walkable(state.map, TILE):
-			break
-		assert(state.player_hp == hp and game.active_map_view._destruction_strikes.is_empty())
+	state.floor_cards = [{"x": ORIGIN.x, "y": ORIGIN.y, "card": card}]
+	game._on_map_tile_pressed(TILE)
+	assert(state.floor_cards.size() == 1 and state.floor_cards[0].card.name != card.name)
+	assert(Rules.is_walkable(state.map, TILE))
 	var strikes: Dictionary = game.active_map_view._destruction_strikes
 	assert(strikes.has(ORIGIN) and strikes[ORIGIN].terrain_pos == TILE and not strikes.has(TILE))
 	assert(state.player_hp == (maxi(0, hp - 5) if player == ORIGIN else hp))

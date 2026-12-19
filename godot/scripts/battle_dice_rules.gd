@@ -153,7 +153,7 @@ static func has_required_dice(state: Dictionary, card: Dictionary) -> bool:
 	var effect := str(card.get("effect", ""))
 	if REQUIRED_CARD_FACES.has(effect):
 		return find_lowest_qualifying_index(state, REQUIRED_CARD_FACES[effect]) >= 0
-	if effect == "dice_armor":
+	if effect in ["dice_armor", "dice_golden_die"]:
 		return not state.get("dice", []).is_empty()
 	return true
 

@@ -39,7 +39,6 @@ The current river rat and will-o'-the-wisp tiles are documented separately below
 | orc.png | releases/Nov-2015/mon/orc.png |
 | deep_dwarf_artificer.png | releases/Nov-2015/UNUSED/monsters/deep_dwarf_artificer.png |
 | hill_giant.png | releases/Nov-2015/mon/hill_giant.png |
-| crystal_guardian.png | releases/Nov-2015/mon/nonliving/crystal_guardian.png |
 | azure_jelly.png | releases/Nov-2015/mon/amorphous/azure_jelly.png |
 | orc_knight.png | releases/Nov-2015/mon/orc_knight.png |
 | deep_elf_knight.png | releases/Nov-2015/mon/deep_elf_knight.png |

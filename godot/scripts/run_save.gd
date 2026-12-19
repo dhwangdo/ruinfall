@@ -288,7 +288,7 @@ static func _remove_retired_cards(saved: Dictionary) -> void:
 			return true
 		if card.get("effect") in ["iron_rampage", "sulfur_quill", "aries", "dice_serendipity", "diy",
 				"dice_discard_lowest", "plate_armor", "dice_fusion", "composure", "nebula",
-				"dice_polarize", "law_research", "dice_critical", "supernova", "star_fortress", "dash", "dice_counter_roll"]:
+				"dice_polarize", "law_research", "dice_critical", "supernova", "star_fortress", "dash", "dice_counter_roll", "dice_lucky_seven"]:
 			return false
 		return not (str(card.get("rarity", "")) == "basic" and RETIRED_BASIC_NAMES.has(str(card.get("name", ""))))
 	for key in ["deck", "inventory_cards"]:
@@ -315,7 +315,7 @@ const PREVIOUS_CARD_NAMES := {
 	"진화의 나선": "진화론", "유리 방패": "허물 벗기", "방패진": "진형 유지",
 	"공방일체": "진압", "재의 갑옷": "장송곡",
 	"배수진": "빈틈 메우기", "투척 도끼": "던지기",
-	"십이각 방패": "황동 주사위", "굴려 막기": "주사위 방패", "혼신의 방어": "결사 방어",
+	"행운의 방패": "십이각 방패", "굴려 막기": "주사위 방패", "혼신의 방어": "결사 방어",
 	"운수대통": "천운", "분해 광선": "붕괴 광선", "분광 렌즈": "굴절 광선",
 	"광란": "광란의 일격", "쌍성계": "별빛", "점성술": "별똥별",
 }
@@ -323,7 +323,7 @@ const PREVIOUS_CARD_NAMES := {
 
 static func _update_saved_cards(saved: Dictionary) -> void:
 	var descriptions := {}
-	var renamed_cards := {}
+	var renamed_cards := {"dice_brass_die|황동 주사위": "행운의 방패"}
 	var rebalanced_basics := {}
 	var rebalanced_specials := {}
 	for blueprint in CardCatalog.BASIC_CARDS:
@@ -338,7 +338,7 @@ static func _update_saved_cards(saved: Dictionary) -> void:
 				var previous_name: String = PREVIOUS_CARD_NAMES[blueprint.name]
 				renamed_cards["%s|%s" % [blueprint.effect, previous_name]] = blueprint.name
 			if blueprint["name"] in ["무리한 방어", "과감한 회피", "철의 노래", "재주넘기", "얼음 방패",
-					"약점 보완", "십이각 방패", "안전책", "위압", "유리 방패",
+					"약점 보완", "행운의 방패", "안전책", "위압", "유리 방패",
 					"별빛 베기", "균열 내기", "혼신의 방어", "굴려 막기"]:
 				rebalanced_specials[key] = blueprint
 	for blueprint in CardCatalog.PERMANENT_CARDS + [CardCatalog.GATE_KEY]:
@@ -392,6 +392,7 @@ static func _update_saved_cards(saved: Dictionary) -> void:
 					if not card.get("exhaust", false):
 						continue
 				"solar_fragment":
+					card.erase("all_targets")
 					card.merge(CardCatalog.SOLAR_FRAGMENT, true)
 				"star_flood", "meteor":
 					if card.get("rarity") == "permanent":
