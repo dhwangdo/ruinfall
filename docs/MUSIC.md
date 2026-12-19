@@ -16,7 +16,11 @@
 
 참격·타격·마법은 한 타마다 실제로 줄어든 적 체력에 따라 게인을 조절한다. 피해 0은 −11dB, 6은 −6dB, 42 이상은 −4dB다. 연타나 광역 공격은 피해량을 합산하지 않는다. 110ms 안에 여러 타가 겹치면 새 타격의 진폭을 해당 구간 타수의 제곱근으로 나눈다. 설정의 효과음 음량은 별도로 적용한다.
 
-게이트가 열릴 때 `gate_unlock.ogg`가 한 번 재생된다. Rudmer_Rotteveel의 [Small Padlock Opening](https://freesound.org/people/Rudmer_Rotteveel/sounds/536414/) ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)) 고음질 Ogg 미리듣기에서 잠금이 풀리는 소리를 잘라 두 번 배치했다. 첫 소리는 낮고 작게, 0.155초 뒤 두 번째 소리는 원래 음높이로 재생되도록 0.35초 길이의 모노 Ogg Vorbis로 저장했다.
+게이트 개방 GT1(`gate_unlock.ogg`, 0.785초)은 [80 RPG SFX](https://opengameart.org/content/80-cc0-rpg-sfx)의 lock_03과 [Metal and Wood](https://opengameart.org/content/100-cc0-metal-and-wood-sfx)의 metal_open_01을 편집했다. 잠금 해제음이 시작되고 139ms 뒤에 낮게 조정한 금속 빗장 소리를 겹쳤다. 두 음원은 CC0이다.
+
+지도에서 줍기 U1(`pickup.ogg`, 0.271초)은 [Kenney의 Casino Audio](https://kenney.nl/assets/casino-audio)의 card-slide-7을 빠르게 재생하고 저음을 줄였다. 내려놓기 L3(`drop.ogg`, 0.184초)는 같은 묶음의 P1을 낮게 조정한 소리다. 두 원본은 CC0이다.
+
+관문행 포탈 이동과 신뢰의 도약은 같은 `leap.ogg`로 착지한다. 충전은 기존 `portal_charge.ogg`를 쓰며 다음 지역으로 넘어갈 때는 착지음이 없다.
 
 여신상에 1~32번째로 부딪히면 벽 충돌음에 `statue_chip.ogg`를 겹친다. 최종 파괴음 앞부분 0.108초에서 저음을 줄이고 끝을 부드럽게 감쇠한 뒤 앞에 0.013초의 무음을 넣었다. 충돌할 때마다 여섯 가지 음높이를 순환하고, 파편음의 게인은 첫 충돌의 −20dB에서 32번째의 −15dB까지 올라간다. 33번째에는 파편음을 생략하고 돌이 갈라지는 충격음과 파편 소리, 짧은 종소리를 합성한 1.1초짜리 `statue_break.ogg`를 한 번 재생한다. 모두 효과음 음량 설정을 따른다.
 
@@ -39,6 +43,12 @@
 | 마법 저항으로 완전 차단 | `magic_resist.ogg` | [Magic Shield.wav](https://freesound.org/people/spookymodem/sounds/249818/) · spookymodem | 0.353초 |
 
 주사위 효과음은 나무 탁자에서 20면체를 굴린 세 구간의 타격 간격을 줄여 기본 회전 시간에 맞췄다. 주사위 하나가 굴러가기 시작할 때마다 세 소리를 순서대로 번갈아 재생한다.
+
+카드 놓기와 덱 넣기·빼기는 [Kenney의 Casino Audio](https://kenney.nl/assets/casino-audio) 중 card-place-1을 편집한 P1(`place.ogg`, 0.179초, CC0)을 공유한다. 전투 시작과 CLEAR 후에는 파일에 깔리는 카드마다 P1을 평소보다 4dB 낮게 재생한다. 카드가 닿을 때 타격음이 나도록 최대 59ms 먼저 시작한다. 배분 애니메이션을 생략할 때는 연속음도 생략한다.
+
+내 턴과 적 턴이 시작될 때 모두 `turn_player.ogg`를 같은 음량과 음높이로 재생한다. 현재 쓰지 않는 기존 적 턴 시작음 N27(`turn_enemy.ogg`, 1.289초)은 [Versilian Community Sample Library](https://github.com/sgossner/VCSL)의 CC0 큰북과 팀파니에 합성 저음과 잔향을 더했다. N21의 두 타를 각각 1반음 낮추고 100ms 간격으로 배치했다.
+
+턴 종료 또는 카드 사용 비용으로 손패를 버릴 때는 별도 소리를 내지 않는다. `discard.ogg`는 검수표에서 비교용으로만 재생한다.
 
 파일 복귀음은 직접 합성했다. 카드가 날아갈 때 `pile_sweep.ogg`(0.17초), 첫 카드가 닿을 때 `pile_snap.ogg`(0.14초)를 한 번씩 재생한다. 동작 줄이기에서는 착지음만 재생한다.
 

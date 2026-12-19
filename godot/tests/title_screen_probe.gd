@@ -164,7 +164,7 @@ func run() -> void:
 	assert(game.game_audio._sounds.is_empty())
 	assert(game.run_state.map_seed == seed_value)
 	var last_deck: Dictionary = game.run_state.owned_decks[0].duplicate(true)
-	last_deck.merge({"id": "last", "name": "잿빛 별", "editions": ["bigPocket", "ace"]}, true)
+	last_deck.merge({"id": "last", "name": "잿빛 별", "editions": ["riggedDice", "openingRoll"]}, true)
 	game.run_state.owned_decks.append(last_deck)
 	var large: Dictionary = game.run_state.owned_decks[0]
 	large.capacity = 48

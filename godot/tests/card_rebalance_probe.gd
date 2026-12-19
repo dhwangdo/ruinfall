@@ -60,7 +60,7 @@ func _check_retired_card_data() -> void:
 
 func _check_special_defense() -> void:
 	var base_values := {"무리한 방어": 9, "과감한 회피": 13, "철의 노래": 5, "재주넘기": 7,
-		"얼음 방패": 7, "약점 보완": 6, "십이각 방패": 7, "안전책": 5, "위압": 7,
+		"얼음 방패": 7, "약점 보완": 6, "십이각 방패": 7, "안전책": 5, "위압": 5, "유리 방패": 10, "혼신의 방어": 15, "굴려 막기": 8,
 		"백스텝": 5, "항마 방패": 10, "철벽": 24}
 	for blueprint in Catalog.SPECIAL_CARDS:
 		var name := str(blueprint.name)
@@ -96,7 +96,7 @@ func _check_card_names() -> void:
 		copy.id = expected.size()
 		expected.append(blueprint)
 		copy.name = legacy[blueprint.name]
-		if copy.has("cost") and copy.effect != "law_research":
+		if copy.has("cost"):
 			copy.cost = 0
 		copy.description = ""
 		saved.deck.append(copy)
@@ -109,7 +109,7 @@ func _check_card_names() -> void:
 		for copy in cards:
 			var current: Dictionary = expected[copy.id]
 			assert(copy.name == current.name and copy.name != legacy[current.name])
-			assert(copy.get("cost", 0) == (1 if copy.effect == "law_research" else 0))
+			assert(copy.get("cost", 0) == 0)
 			assert(copy.description == current.description)
 	var permanent := {"effect": "legal_interpretation", "name": "금서 해방", "rarity": "permanent"}
 	var guard := {"effect": "defend", "name": "철벽", "rarity": "special"}
@@ -121,7 +121,41 @@ func _check_card_names() -> void:
 	assert(permanent.name == "금서 해방" and guard.name == "철벽")
 
 
+func _check_star_cards_and_overload() -> void:
+	for row in [["battle_plan", 1, 1], ["starlight", 2, 0], ["super_strategist", 4, 0]]:
+		var before := state()
+		before.piles = [[card("strike"), card("strike")]]
+		var after := play(before, row[0])
+		assert(after.energy == 98 and after.stars == row[1] and after.pending_draws == row[2])
+	var opening := state()
+	opening.piles = [[card("strike")]]
+	var slash := play(opening, "ruler_compass")
+	assert(slash.enemies[0].hp == 989 and slash.stars == 1 and slash.pending_draws == 0)
+	assert(not Formatter.format(card("ruler_compass")).contains("뽑"))
+	var result := play(state(), "overload")
+	assert(result.energy == 102 and result.player_confusion == 2 and result.player_paralysis == 0)
+	assert(result.exhausted.is_empty() and result.discard.size() == 1)
+
+	var retired := ["dice_discard_lowest", "plate_armor", "dice_fusion", "composure", "nebula",
+		"dice_polarize", "law_research", "dice_critical", "supernova", "star_fortress", "dash", "dice_counter_roll"]
+	for blueprint in Catalog.SPECIAL_CARDS + Catalog.RARE_CARDS:
+		assert(blueprint.effect not in retired)
+	var saved := {"deck": retired.map(func(effect): return {"effect": effect})}
+	saved.deck.append_array([
+		{"name": "대전략가", "effect": "super_strategist", "value": 3, "draw": 2, "cost": 0},
+		{"name": "과부하", "effect": "overload", "self_debuffs": {"paralysis": 1}, "exhaust": true},
+		{"name": "행운의 동전", "effect": "dice_lucky_coin", "draw": 1},
+	])
+	RunSave._remove_retired_cards(saved)
+	RunSave._update_saved_cards(saved)
+	assert(saved.deck.size() == 3 and saved.deck[0].name == "초신성" and saved.deck[0].cost == 0)
+	assert(saved.deck[0].value == 4 and not saved.deck[0].has("draw"))
+	assert(saved.deck[1].self_debuffs == {"confusion": 2} and not saved.deck[1].has("exhaust"))
+	assert(not saved.deck[2].has("draw"))
+
+
 func _initialize() -> void:
+	_check_star_cards_and_overload()
 	_check_card_names()
 	_check_retired_card_data()
 	_check_special_defense()
@@ -130,16 +164,20 @@ func _initialize() -> void:
 	var old_serendipity := {"effect": "dice_serendipity", "rarity": "rare"}
 	var old_legend := {"effect": "leo", "rarity": "legendary", "edition_bound": true}
 	var old_deck := {"cards": [old_aries, old_serendipity, old_legend, card("strike")],
-		"editions": ["legendAries", "legendLeo", "sunkenLegend", "metallurgy", "giant", "recycle"]}
+		"editions": ["legendAries", "legendLeo", "sunkenLegend", "metallurgy", "giant",
+			"ace", "bigPocket", "arcana", "recycle", "riggedDice", "polarization"]}
 	var old_save := {"deck": [old_quill, old_aries, old_serendipity], "floor_cards": [{"card": old_quill}, {"card": old_serendipity}],
 		"owned_decks": [old_deck], "inventory_cards": [old_aries, old_serendipity]}
 	RunSave._remove_retired_cards(old_save)
 	assert(old_save.deck.is_empty() and old_save.floor_cards.is_empty() and old_save.inventory_cards.is_empty())
 	assert(old_deck.cards.size() == 2 and old_deck.cards[0] == old_legend and old_deck.cards[1].effect == "strike")
-	assert(old_deck.editions == ["recycle"])
+	assert(old_deck.editions == ["recycle", "riggedDice", "polarization"])
 	var before := state()
+	var demolish := play(state(), "demolish")
+	assert(demolish.enemies[0].hp == 980 and demolish.enemies[0].weak == 3 and demolish.enemies[0].vulnerable == 3)
+	assert(demolish.enemies[1].weak == 0 and demolish.enemies[1].vulnerable == 0)
 	var after := play(before, "scale_armor")
-	assert(after.energy == 97 and after.player_block == 7)
+	assert(after.energy == 97 and after.player_block == 5)
 	assert(after.enemies[0].weak == 2 and after.enemies[1].weak == 0)
 	assert(Formatter.format(card("scale_armor")).contains("약화를 2 부여합니다."))
 
@@ -169,7 +207,7 @@ func _initialize() -> void:
 	before.agility = 20
 	before.forge_count = 2
 	after = play(before, "odin_spear")
-	assert(after.energy == 95 and after.player_block == 0)
+	assert(after.energy == 96 and after.player_block == 0)
 	for target in after.enemies:
 		assert(target.hp == 1000 and target.weak == 3 and target.vulnerable == 3)
 

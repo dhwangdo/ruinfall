@@ -103,7 +103,7 @@ static func _preview_defense_text(card: Dictionary, source: String, state: Dicti
 	var multiplier := float(state.get("defense_multiplier", 1.0))
 	var agility := int(state.get("agility", 0)) + BattleRules.hand_stat_bonus_delta(state)
 	var defense := maxi(0, int(floor(float(base_value + agility) * multiplier)))
-	if effect in ["last_card_guard", "hold_formation", "star_fortress", "dice_armor"]:
+	if effect in ["last_card_guard", "hold_formation", "dice_armor"]:
 		if not BattleRules.has_play_resources(state, card):
 			return source
 		return source + " (방어 %d)" % defense

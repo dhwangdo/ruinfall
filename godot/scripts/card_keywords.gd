@@ -27,7 +27,7 @@ const DESCRIPTIONS := {
 	"혼란": StatusRules.DESCRIPTIONS.confusion,
 	"무적": "피해를 받지 않습니다.",
 	"광채": "피해를 4 줍니다. 이번 턴 동안 광채의 피해량이 4 증가합니다. 토큰.",
-	"주사위": "일부 카드는 주사위 눈(1~20)에 따라 효과가 달라집니다. 기본 6개까지 보유할 수 있고, 넘치는 주사위는 사라집니다.",
+	"주사위": "일부 카드는 주사위 눈(1~20)에 따라 효과가 달라집니다. 6개를 초과하면 새 주사위를 포함해 눈이 가장 낮은 주사위부터 버립니다.",
 }
 const PREVIEWS := {"광채": "radiance"}
 # Each explicit marker supplies the span's label and optional tooltip title.

@@ -38,10 +38,14 @@ var _last_battle_track := ""
 
 const HARMFUL_SKILLS := ["sand_toss", "dice_catastrophe", "odin_spear", "solar_fragment", "play_script"]
 const CARD_SEMITONES := {"card_skill": -0.8, "card_harm": -2.3}
+const SAMPLE_ALIASES := {
+	"card_harm": "card_skill", "insert": "place", "remove": "place", "pile_deal": "place",
+	"portal": "leap", "turn_enemy": "turn_player",
+}
 const ATTACK_SOUNDS := {"slash": "card_attack", "impact": "card_impact", "magic": "card_magic"}
 const EFFECT_GAIN_DB := {
 	"card_defense": -8.0, "card_skill": -6.0, "card_harm": -6.5,
-	"player_hit": -5.0, "enemy_hit": -10.0,
+	"player_hit": -5.0, "enemy_hit": -10.0, "pile_deal": -11.0,
 }
 const ATTACK_PITCHES := [1.0, 0.95, 1.03, 0.98]
 const STATUE_CHIP_PITCHES := [1.09, 1.05, 1.07, 0.99, 0.96, 1.01]
@@ -227,7 +231,7 @@ func effect(sound: String) -> void:
 func _play_effect(sound: String, default_gain_db := -7.0, pitch := 1.0) -> int:
 	if _effects == null:
 		return -1
-	var sample_key := "card_skill" if sound == "card_harm" else sound
+	var sample_key: String = SAMPLE_ALIASES.get(sound, sound)
 	if not _sounds.has(sample_key):
 		_sounds[sample_key] = load("res://assets/audio/%s.ogg" % sample_key)
 	var gain_db: float = EFFECT_GAIN_DB.get(sound, default_gain_db)

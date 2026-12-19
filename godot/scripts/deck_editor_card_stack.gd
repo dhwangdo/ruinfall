@@ -16,8 +16,13 @@ func _draw() -> void:
 	if frame == null:
 		return
 	var inset := frame.border_width_left
+	# Separate stacked cost tiles from matching frames without changing the front card.
+	var cap_color := band_color
+	if band_color == frame.border_color:
+		cap_color = band_color.lerp(frame.bg_color, 0.38)
 	for layer in range(layers, 0, -1):
 		var left := -7.0 * layer
 		draw_style_box(frame, Rect2(Vector2(left, 0), size))
 		# Extend under the next rounded corner so the paper doesn't peek through.
-		Face.draw_cap(self, Rect2(left + inset, inset, 7, 24 - inset), band_color, frame.corner_radius_top_left - inset, 0)
+		Face.draw_cap(self, Rect2(left + inset, inset, 7, 24 - inset),
+			cap_color, frame.corner_radius_top_left - inset, 0)

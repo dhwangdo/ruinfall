@@ -3,9 +3,9 @@ class_name PortDeckEditions
 
 const IDS: Array[String] = [
 	"firstSolitaire", "quickHammer", "sharpLight", "cycle",
-	"ace", "openingRoll", "ambush", "starBarrier",
-	"gambit", "bigPocket", "reverse", "eclipse", "firstSolitaire2", "quickHammer2", "sharpLight2",
-	"fantastic", "freeEdit", "royal", "arcana", "recycle", "rebirth", "gambit3", "cycle3",
+	"openingRoll", "ambush", "starBarrier",
+	"gambit", "riggedDice", "reverse", "eclipse", "firstSolitaire2", "quickHammer2", "sharpLight2",
+	"fantastic", "freeEdit", "royal", "polarization", "recycle", "rebirth", "gambit3", "cycle3",
 ]
 const UPGRADES := {
 	"firstSolitaire": "firstSolitaire2", "quickHammer": "quickHammer2", "sharpLight": "sharpLight2",
@@ -16,10 +16,10 @@ const SCORES := {
 	"reverse": 2, "eclipse": 2, "firstSolitaire2": 2, "quickHammer2": 2, "sharpLight2": 2,
 	"rebirth": 3, "gambit3": 3, "cycle3": 3,
 	"firstSolitaire": 1, "quickHammer": 1, "sharpLight": 1, "cycle": 1,
-	"ace": 1, "openingRoll": 1,
-	"gambit": 2, "bigPocket": 2,
+	"openingRoll": 1,
+	"gambit": 2, "riggedDice": 2,
 	"fantastic": 3, "recycle": 3,
-	"freeEdit": 3, "royal": 3, "arcana": 3,
+	"freeEdit": 3, "royal": 3, "polarization": 3,
 	"giftFromFuture": 0,
 }
 const NAMES := {
@@ -30,7 +30,7 @@ const NAMES := {
 	"sharpLight": "날카로운 빛", "cycle": "순환", "gambit": "갬빗",
 	"fantastic": "압축",
 	"freeEdit": "자유 편집", "royal": "로열",
-	"ace": "에이스", "openingRoll": "오프닝 롤", "bigPocket": "큰 주머니", "arcana": "아르카나",
+	"openingRoll": "오프닝 롤", "riggedDice": "사기 주사위", "polarization": "양극화",
 	"giftFromFuture": "미래에서 온 선물", "recycle": "리사이클",
 }
 const DESCRIPTIONS := {
@@ -52,15 +52,14 @@ const DESCRIPTIONS := {
 	"fantastic": "파일에 카드를 4장씩 놓습니다. 덱 용량 -20%.",
 	"freeEdit": "안전 구역 밖에서도 이 덱을 자유롭게 편집할 수 있습니다.",
 	"royal": "모든 슬롯이 희귀 슬롯으로 바뀝니다.",
-	"ace": "주사위 눈 1을 20으로 취급합니다.",
 	"openingRoll": "전투 시작 시 주사위 3개를 얻고 눈이 가장 낮은 1개를 버립니다.",
-	"bigPocket": "전투 시작 시 주사위 3개를 얻습니다. 주사위 용량이 4개 늘어납니다.",
-	"arcana": "전투 시작 시 주사위 5개를 굴려 얻습니다. 주사위가 넘치면 눈이 가장 낮은 주사위 1개를 버립니다.",
+	"riggedDice": "주사위를 굴릴 때 1개 더 굴려 가장 높은 눈 하나를 얻습니다.",
+	"polarization": "주사위를 굴릴 때 5~15의 눈이 나오지 않습니다.",
 	"giftFromFuture": "정말 괜찮은 걸까요?",
 	"recycle": "전투마다 처음 사용한 영구 소멸 카드는 이번 전투에서만 소멸합니다.",
 }
 const TIER_COLORS := {1: "#00c8ff", 2: "#e040fb", 3: "#ffc400"}
-const PERSISTENT_BATTLE_IDS := ["firstSolitaire", "sharpLight", "cycle", "ace", "bigPocket", "arcana", "recycle",
+const PERSISTENT_BATTLE_IDS := ["firstSolitaire", "sharpLight", "cycle", "riggedDice", "polarization", "recycle",
 	"starBarrier", "reverse", "eclipse", "firstSolitaire2", "sharpLight2", "rebirth", "cycle3"]
 const COLORS := {
 	"ambush": TIER_COLORS[1], "starBarrier": TIER_COLORS[1],
@@ -71,7 +70,7 @@ const COLORS := {
 	"sharpLight": TIER_COLORS[1], "cycle": TIER_COLORS[1], "gambit": TIER_COLORS[2],
 	"fantastic": TIER_COLORS[3],
 	"freeEdit": TIER_COLORS[3], "royal": TIER_COLORS[3], "recycle": TIER_COLORS[3],
-	"ace": TIER_COLORS[1], "openingRoll": TIER_COLORS[1], "bigPocket": TIER_COLORS[2], "arcana": TIER_COLORS[3],
+	"openingRoll": TIER_COLORS[1], "riggedDice": TIER_COLORS[2], "polarization": TIER_COLORS[3],
 	"giftFromFuture": "#4d6fd6",
 }
 

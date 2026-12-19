@@ -20,7 +20,6 @@ static func draw_map_preview(canvas: CanvasItem, card: Dictionary, rect: Rect2, 
 	if not rect.has_area():
 		return
 	var frame_color := rarity_frame_color(card)
-	# Several paper colors share the same gray border.
 	var paper := paper_color_for(card)
 	var key := Vector2i(frame_color.to_rgba32(), paper.to_rgba32())
 	if not _map_frame_styles.has(key):
@@ -113,7 +112,10 @@ static func is_native_token(card: Dictionary) -> bool:
 
 
 static func rarity_frame_color(card: Dictionary) -> Color:
-	if RoleMark.uses_tile(card):
+	var ink := RoleMark.family_ink(card)
+	if ink != Color.TRANSPARENT:
+		return ink
+	if RoleMark.shows_on(card):
 		return RoleMark.FRAME_COLOR
 	if card.get("rarity") == "legendary":
 		return LegendaryArt.FRAME
@@ -132,11 +134,11 @@ static func paper_color_for(card: Dictionary) -> Color:
 	if EventArt.applies_to(card):
 		return EventArt.PAPER
 	if is_native_token(card):
-		return Color("#f2f4e9")
+		return Color("#e0f2e8")
 	match card.get("rarity"):
 		"legendary": return LegendaryArt.PAPER
 		"rare": return FullFace.RARE_PAPER
-		"permanent": return Color("#faf1e8")
+		"permanent": return Color("#f9e6e5")
 		"status": return Color("#e8d9cc")
 		_: return FullFace.PAPER
 

@@ -122,6 +122,7 @@ func run() -> void:
 		await process_frame
 	assert(results[0] == results[1] and results[1] == results[2])
 	await _check_opening_enemy_effects()
+	_check_deal_order()
 	await _check_refill_draw()
 	Speed.select("invalid")
 	assert(Speed.preset == "normal")
@@ -145,7 +146,24 @@ func _check_opening_enemy_effects() -> void:
 	assert(confiscations.size() == 1 and confiscations[0].card.id == 777)
 	assert(game.battle_state.enemies[0].confiscated_cards[0].id == 777)
 	assert(game.battle_state.piles[0].size() == 1 and Rules.sealed_file_indexes(game.battle_state) == [0])
-	game.battle_draw_presentation.begin_confiscations(game, confiscations, 0.89)
+	game.battle_draw_presentation.begin_opening(game, confiscations, 0.89)
+	if DisplayServer.accessibility_should_reduce_animation() != 1:
+		var opening_file = game.battle_pile_widgets[0]
+		assert(opening_file.file_drag_previews[0].modulate.a == 0.0)
+		await process_frame
+		await process_frame
+		var back := opening_file.get_node("RevealBack") as Control
+		var start := back.position
+		assert(start.x < 0.0 and start.y < 0.0)
+		assert(opening_file.drag_preview_widget.modulate.a == 0.0)
+		for frame in 60:
+			await process_frame
+			if not is_instance_valid(back):
+				break
+			assert(opening_file.drag_preview_widget.modulate.a == 0.0)
+			if back.scale.x < 1.0:
+				assert(back.position.is_zero_approx())
+		assert(not is_instance_valid(back) and opening_file.drag_preview_widget.modulate.a == 1.0)
 	assert(game.battle_draw_presentation.active and not game._battle_drop_available())
 	var saw_flight := false
 	for _frame in range(180):
@@ -175,6 +193,27 @@ func _check_opening_enemy_effects() -> void:
 	await process_frame
 
 
+func _check_deal_order() -> void:
+	var game := Game.new()
+	var draw = game.battle_draw_presentation
+	var piles := [[{"id": 1}, {"id": 4}], [{"id": 2}], [], [{"id": 3}, {"id": 5}]]
+	game.battle_state = {"piles": piles}
+	for pile in piles:
+		var button = preload("res://scripts/battle_drop_button.gd").new()
+		game.add_child(button)
+		game.battle_pile_widgets.append(button)
+		for card in pile:
+			var widget := Control.new()
+			widget.set_meta("id", card.id)
+			button.add_child(widget)
+			button.file_drag_previews[button.file_drag_previews.size()] = widget
+	var ids := func(widget): return widget.get_meta("id")
+	assert(draw._deal_order(game).map(ids) == [1, 4, 2, 3, 5])
+	assert(draw._deal_order(game, [piles[0][1], piles[3][0], piles[0][0]]).map(ids) == [1, 4, 3])
+	assert(draw._deal_order(game, piles[3] + piles[1] + piles[0]).map(ids) == [1, 4, 2, 3, 5])
+	game.free()
+
+
 func _check_refill_draw() -> void:
 	var game := Game.new()
 	var audio := AudioLog.new()
@@ -190,10 +229,38 @@ func _check_refill_draw() -> void:
 		{"name": "target", "hp": 100, "actions": [{"damage": 0}]}, 50)
 	game.battle_state.hand = []
 	game.battle_state.piles = [[first], [], []]
-	game.battle_state.discard = [refill]
-	game._show_battle()
+	var second_refill := refill.duplicate(true)
+	second_refill.id = 812
+	if DisplayServer.accessibility_should_reduce_animation() != 1:
+		game.battle_state.piles = [[first], [refill], []]
+		game.battle_draw_presentation.begin_opening(game, [], game.PILE_CARD_SCALE)
+		var overlap := false
+		for frame in 120:
+			await process_frame
+			if not game.battle_draw_presentation.active:
+				break
+			var left := game.battle_pile_widgets[0].get_node_or_null("RevealBack") as Control
+			var right := game.battle_pile_widgets[1].get_node_or_null("RevealBack") as Control
+			if left and right and not left.position.is_zero_approx() and right.modulate.a > 0.0:
+				assert(left.modulate.a == 1.0)
+				overlap = true
+		assert(overlap and not game.battle_draw_presentation.active)
+		assert(audio.played.count("pile_deal") == 2)
+		audio.played.clear()
+		game.battle_state.piles = [[first], [], []]
+	game.battle_state.discard = [refill, second_refill]
+	await game.battle_draw_presentation.begin_opening(game, [], game.PILE_CARD_SCALE)
+	assert(not game.battle_draw_presentation.active and game._battle_drop_available())
+	assert(audio.played.count("pile_deal") == (0 if DisplayServer.accessibility_should_reduce_animation() == 1 else 1))
+	var opening = game.battle_pile_widgets[0]
+	assert(is_zero_approx(opening.drag_preview_widget.position.x))
+	if DisplayServer.accessibility_should_reduce_animation() != 1:
+		await _check_refill_top(game, first)
+	audio.played.clear()
 	game._end_turn()
 	var saw_pause := false
+	var saw_refill := false
+	var saw_overlap := false
 	var saw_turn := false
 	for frame in 600:
 		await process_frame
@@ -217,14 +284,32 @@ func _check_refill_draw() -> void:
 			assert(flight.get_child(0).get_global_rect().get_center().y > game.size.y * 0.55)
 			assert(game.battle_state.hand.is_empty())
 			saw_pause = true
+		if game.battle_state.has("refill_draw_files") and game.battle_draw_presentation.active:
+			var button = game.battle_pile_widgets[0]
+			var recycled: Control = button.file_drag_previews[0]
+			var second: Control = button.file_drag_previews[1]
+			if recycled.position.x < 0.0 and recycled.modulate.a == 0.0:
+				assert(recycled.global_position.is_equal_approx(second.global_position))
+			if not recycled.position.is_zero_approx() and recycled.modulate.a > 0.0:
+				assert(absf(recycled.rotation_degrees) <= 1.01)
+				assert(button.file_drag_previews[2].modulate.a == 0.0)
+				if second.modulate.a == 0.0:
+					saw_refill = true
+				else:
+					saw_overlap = true
+			if second.modulate.a > 0.0:
+				assert(saw_refill and recycled.modulate.a == 1.0)
 		if not game.battle_turn_resolving and not game.battle_draw_presentation.active:
 			break
 	assert(saw_turn and saw_pause)
+	assert(audio.played.count("pile_deal") == (0 if DisplayServer.accessibility_should_reduce_animation() == 1 else 2))
 	assert(audio.played.count("pile_snap") == 1)
 	assert(audio.played.find("pile_clear") < audio.played.find("pile_snap"))
 	if DisplayServer.accessibility_should_reduce_animation() == 1:
+		assert(not saw_refill)
 		assert(not audio.played.has("pile_sweep"))
 	else:
+		assert(saw_refill and saw_overlap)
 		assert(audio.played.count("pile_sweep") == 1)
 		assert(audio.played.find("pile_clear") < audio.played.find("pile_sweep"))
 		assert(audio.played.find("pile_sweep") < audio.played.find("pile_snap"))
@@ -236,8 +321,15 @@ func _check_refill_draw() -> void:
 	var draw_focus := game.get_node("BattleChoiceFocus") as Control
 	assert(draw_focus.get_node("BattleChoiceDimmer").visible)
 	assert(draw_focus.mouse_filter == Control.MOUSE_FILTER_IGNORE)
-	game._on_battle_card_dropped(Rules.SolitaireRules.file_payload(game.battle_state, 0, 1), "file", 1)
+	game._on_battle_card_dropped(Rules.SolitaireRules.file_payload(game.battle_state, 0, 2), "file", 1)
 	assert(game.battle_state.piles[1].back().id == first.id)
+	var source = game.battle_pile_widgets[0]
+	if DisplayServer.accessibility_should_reduce_animation() != 1:
+		assert(source.has_node("RevealBack") and source.drag_preview_widget.modulate.a == 0.0)
+		await create_timer(0.25).timeout
+		assert(not source.has_node("RevealBack") and source.drag_preview_widget.modulate.a == 1.0)
+		assert(is_zero_approx(source.drag_preview_widget.position.x))
+		assert(is_equal_approx(source.drag_preview_widget.scale.x, game.PILE_CARD_SCALE))
 	_assert_no_draw_lights(game)
 	game._end_turn()
 	await _check_draw_flight(game, first.id)
@@ -246,6 +338,32 @@ func _check_refill_draw() -> void:
 	game.queue_free()
 	await process_frame
 	print("PASS: CLEAR preparation and card flights without draw lights")
+
+
+func _check_refill_top(game: Game, card: Dictionary) -> void:
+	var draw = game.battle_draw_presentation
+	var button = game.battle_pile_widgets[0]
+	var face: Control = button.drag_preview_widget
+	draw.active = true
+	draw._deal_files(game, [card])
+	var saw_flight := false
+	var saw_flip := false
+	for frame in 120:
+		await process_frame
+		var back := button.get_node_or_null("RevealBack") as Control
+		if back != null:
+			assert(face.modulate.a == 0.0)
+			if back.position.x < 0.0 and back.modulate.a > 0.0:
+				assert(is_equal_approx(back.scale.x, 1.0))
+				saw_flight = true
+			if back.scale.x < 1.0:
+				assert(back.position.is_zero_approx())
+				saw_flip = true
+		elif face.modulate.a == 1.0 and is_zero_approx(face.position.x):
+			break
+	assert(saw_flight and saw_flip and face.modulate.a == 1.0)
+	assert(is_equal_approx(face.scale.x, game.PILE_CARD_SCALE))
+	draw.active = false
 
 
 func _assert_no_draw_lights(game: Game) -> void:

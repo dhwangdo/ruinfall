@@ -43,6 +43,10 @@ func _run() -> void:
 		assert(description.get_content_height() <= description.size.y)
 		if cards[i].effect == "gate_key":
 			assert(description.get_line_count() == 4, "Key should fit three lines plus permanent exhaust")
+		if cards[i].effect in ["gate_key", "play_script"]:
+			assert(description.get_paragraph_count() == 2, "Only the exhaust marker starts a new paragraph")
+		if cards[i].effect == "kaleidoscope":
+			assert(description.get_paragraph_count() == cards[i].facets.size(), "Each facet is a separate effect")
 	if "--capture" in OS.get_cmdline_user_args():
 		await RenderingServer.frame_post_draw
 		var path := ProjectSettings.globalize_path("res://../work/event_cards_preview.png")
@@ -78,7 +82,7 @@ func _add_event_card(game: Main, board: Control, card: Dictionary) -> Control:
 	assert(full.get_theme_stylebox("panel").bg_color == Art.PAPER)
 	assert(body.family_ink == Art.BAND)
 	assert(body.get_child(0).get_theme_stylebox("panel").bg_color == Color.TRANSPARENT)
-	assert(full.get_theme_stylebox("panel").border_color == Compact.RoleMark.FRAME_COLOR)
+	assert(full.get_theme_stylebox("panel").border_color == Art.BAND)
 	var title := full.find_child("CardTitle", true, false) as Label
 	assert(title.get_theme_color("font_color") == Compact.FullFace.INK)
 	var drag := full.duplicate()
@@ -92,6 +96,7 @@ func _add_event_card(game: Main, board: Control, card: Dictionary) -> Control:
 		var face := small.get_node("CompactCardWrapper/CompactCardVisual") as Compact.Face
 		assert(face != null and face.band_color == Art.BAND)
 		assert(small.get_theme_stylebox("panel").bg_color == Art.PAPER)
+		assert(small.get_theme_stylebox("panel").border_color == Art.BAND)
 		assert(face.title == card.name)
 		assert(Compact.Face.cost_text(face.card) == (str(card.cost) if card.has("cost") else "–"))
 		if i == 1:

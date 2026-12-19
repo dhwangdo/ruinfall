@@ -2,21 +2,51 @@ extends RefCounted
 class_name PortCardDescriptionText
 
 const EMPHASIS_700_FONT := "res://assets/fonts/PretendardVariable700.tres"
+const FORGE_MARKUP_PREFIX := "[b]재련[/b]: [lb]"
 const KEYWORD_COLORS := {"방어": "#17639c", "마법 저항": "#7341a5", "★": "#89601e"}
 const DARK_KEYWORD_COLORS := {"방어": "#91deff", "마법 저항": "#dbbaff", "★": "#ffda84"}
 const Keywords = preload("res://scripts/card_keywords.gd")
 const CardUse = preload("res://scripts/card_use.gd")
 static var _numbers: RegEx
 static var _word_boundary: RegEx
+# A line separator keeps the author's break without starting a RichTextLabel paragraph.
+static var _continuation_break := RegEx.create_from_string("(?<=[가-힣,])\\n(?=[^\\n])")
 # Keep short Korean phrases together, including keywords already wrapped in bold tags.
 static var _phrase_boundary := RegEx.create_from_string(
-	"(?<=무작위) (?=\\[b\\]룰)|(?<=룰|룰\\[/b\\]) (?=카드)|(?<=한) (?=장)|(?<=\\d\\[/b\\]) (?=부여|감소|증가|제거)")
+	"(?<=무작위) (?=\\[b\\]룰)|(?<=룰|룰\\[/b\\]) (?=카드)|(?<=한) (?=장)"
+	+ "|(?<=\\d\\[/b\\]|\\d\\[/b\\][개장번]) (?=부여|감소|증가|제거|얻습니다|줍니다|잃습니다|뽑습니다|버립니다|받습니다|더 )")
+
+
+static func has_forge_requirement(source: String) -> bool:
+	return source.contains("{forge}재련: [") or source.contains("{forge}재련 x")
 
 
 # Join Hangul within each word and numbers to their counters, only for display.
-static func for_card(source: String, dark_background := false) -> String:
+static func for_card(source: String, dark_background := false, effect_list := false) -> String:
+	if not effect_list:
+		source = _continuation_break.sub(source, "\u2028", true)
 	var markup := to_bbcode(source, "", DARK_KEYWORD_COLORS if dark_background else KEYWORD_COLORS)
-	return keep_words(_phrase_boundary.sub(markup, "\u00a0", true))
+	# Allow a break before a long forge requirement, never within its brackets.
+	# Join after parsing so multiword keywords such as "사용 불가" stay bold.
+	if has_forge_requirement(source):
+		var lines := markup.split("\n")
+		for i in lines.size():
+			if lines[i].begins_with("[b]재련[/b] x") and lines[i].ends_with("[rb]"):
+				# Keep the remaining count and its requirement on one line.
+				lines[i] = lines[i].replace(" ", "\u00a0")
+			elif lines[i].begins_with(FORGE_MARKUP_PREFIX) and lines[i].ends_with("[rb]"):
+				var condition := lines[i].trim_prefix(FORGE_MARKUP_PREFIX)
+				condition = condition.replace(" 또는 ", "\u202f또는\u202f")
+				lines[i] = FORGE_MARKUP_PREFIX + condition.replace(" ", "\u00a0")
+		markup = "\n".join(lines)
+	markup = _phrase_boundary.sub(markup, "\u00a0", true)
+	for phrase: String in ["한 번 더 공격합니다.", "모든 적을 공격합니다.",
+			"다음 턴[lb]과 다다음 턴[rb]", "다음 턴과 다다음 턴", "처치할 때마다 피해가", "영구히 ",
+			"이번 행동을", "모두 소모해", "마법 저항", "추가 턴", "다음 턴", "맨 위의", "(방어 ",
+			"더 얻습니다.", "더 줍니다.", "더 발동합니다."]:
+		markup = markup.replace(phrase, phrase.replace(" ", "\u00a0"))
+	markup = markup.replace("턴[lb]과", "턴\u2060[lb]과")
+	return keep_words(markup)
 
 
 static func keep_words(text: String) -> String:

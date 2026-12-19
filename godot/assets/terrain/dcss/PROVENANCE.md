@@ -14,13 +14,12 @@ ru.png (card transmuter): releases/Nov-2015/dngn/altars/ru.png
 zig_portal.png (portal, safe portal and time room return portal): releases/Nov-2015/dngn/gateways/zig_portal.png
 Both are unmodified CC0 PNGs from the same pinned repository revision above.
 
-blue_fountain.png (retained unused fountain artwork; partial healing retired): releases/Nov-2015/dngn/blue_fountain.png
+blue_fountain.png (gateway well on the left island, `bossWell`): releases/Nov-2015/dngn/blue_fountain.png
 sparkling_fountain2.png (100% healing): releases/Nov-2015/dngn/sparkling_fountain2.png
 elyvilon.png (25-choice room entrance / choiceRoomEntrance): releases/Nov-2015/dngn/altars/elyvilon.png
 cheibriados.png (time room gate): releases/Nov-2015/dngn/altars/cheibriados.png
 hepliaklqana.png (wayfinder): crawl-ref/source/rltiles/dngn/altars/hep0.png
 runed_door.png (gate): crawl-ref/source/rltiles/dngn/doors/runed_door.png
-runed_clear_door.png (retained alternate gate artwork): crawl-ref/source/rltiles/dngn/doors/runed_clear_door.png
 All are unmodified CC0 PNGs from the official DCSS tiles repository.
 
 `../gate_opening.png` is a 20-frame adaptation of `runed_door.png` for the opening and open gate. The runes dim and the two leaves swing inward, leaving the original arch over the floor.

@@ -94,7 +94,7 @@ func _initialize() -> void:
 	for edition in ["quickHammer", "gambit", "sunkenLegend", "metallurgy", "giant", "fantastic", "freeEdit", "royal"]:
 		assert(not Editions.PERSISTENT_BATTLE_IDS.has(edition))
 	assert(not Editions.PERSISTENT_BATTLE_IDS.has("prism"))
-	for edition in ["firstSolitaire", "sharpLight", "cycle", "bigPocket", "arcana"]:
+	for edition in ["firstSolitaire", "sharpLight", "cycle", "riggedDice", "polarization"]:
 		assert(Editions.PERSISTENT_BATTLE_IDS.has(edition))
 	var block := Badge.create(Badge.status("방어 6", "", true))
 	assert(block.get_child(-1).get_theme_color("font_color") == RoleMark.DEFENSE)

@@ -42,7 +42,7 @@ func _check_opening_preparation() -> void:
 	assert(drawn.stars == 0 and drawn.temporary_solitaire_actions == 1
 		and Rules.draw_opening_hand(drawn).hand.size() == 3)
 
-	var comet := card("dash")
+	var comet := card("dice_golden_die")
 	comet["stickers"] = ["comet"]
 	comet["forge_any"] = true
 	deck.append(comet)
@@ -102,13 +102,24 @@ func _check_refill_preparation() -> void:
 		before.discard.append(card("strike"))
 	var four := Rules.end_turn(before, view)
 	assert(four.hand.is_empty() and four.refill_draw_files == [0, 1, 2, 3])
+	assert(four.piles.map(func(pile): return pile.size()) == [5, 5, 5, 3])
 	assert(four.piles[1].back().id == first.id and four.piles[2].back().id == second.id)
 	for pile in four.piles:
 		assert(pile.back().revealed and pile.filter(func(item): return item.revealed).size() == 1)
 	var drawn := Rules.draw_refilled_hand(four)
 	assert(drawn.hand.size() == 4 and drawn.hand[1].id == first.id and drawn.hand[2].id == second.id)
-	assert(drawn.piles.map(func(pile): return pile.size()) == [4, 5, 5, 0])
+	assert(drawn.piles.map(func(pile): return pile.size()) == [4, 4, 4, 2])
 	assert(drawn.piles[1].back().revealed and drawn.piles[2].back().revealed)
+	before.piles = [[first], [], [], [second]]
+	before.discard.resize(13)
+	var uneven := Rules.end_turn(before)
+	assert(uneven.piles.map(func(pile): return pile.size()) == [5, 5, 4, 1])
+	before.cards_per_file = 4
+	before.piles = [[first], [second]]
+	before.discard.resize(7)
+	var compressed := Rules.end_turn(before)
+	assert(compressed.piles.map(func(pile): return pile.size()) == [4, 4, 1])
+	assert(compressed.piles[0].back().id == first.id and compressed.piles[1].back().id == second.id)
 
 
 func _check_edition_tiers() -> void:
@@ -141,7 +152,7 @@ func _check_edition_tiers() -> void:
 
 func _check_star_editions() -> void:
 	var s := state(["reverse", "starBarrier"])
-	var moved := card("dash")
+	var moved := card("dice_golden_die")
 	moved.forge_any = true
 	s.hand = [moved, card("defend")]
 	s.piles = [[card("strike")], []]
@@ -199,7 +210,7 @@ func _check_rebirth() -> void:
 func _check_eclipse() -> void:
 	var deck := PlainCards.deck()
 	var enemy := {"hp": 100, "actions": [{}]}
-	var s := Rules.start_battle(deck, 70, enemy, 70, ["eclipse", "gambit3", "bigPocket"], 20, null, 17, true)
+	var s := Rules.start_battle(deck, 70, enemy, 70, ["eclipse", "gambit3", "openingRoll"], 20, null, 17, true)
 	assert(s.energy == 6 and s.hand.is_empty() and s.pending_draws == 0)
 	var view := {}
 	s = Rules.draw_opening_hand(s, view)
@@ -216,7 +227,7 @@ func _check_eclipse() -> void:
 	assert(Rules.draw_from_file(s, extra_file).hand.size() == 10)
 	s.pending_foresight_draws = 2
 	s = Rules.end_turn(s)
-	assert(s.pending_draws == 4 and s.energy == 3 and s.dice.size() == 3)
+	assert(s.pending_draws == 4 and s.energy == 3 and s.dice.size() == 2)
 	for i in 4:
 		s = Rules.draw_from_file(s, s.piles.find_custom(func(p): return not p.is_empty()))
 	assert(s.pending_draws == 2 and s.hand.size() == 4 and not s.has("eclipse_opening"))
@@ -287,7 +298,7 @@ func _initialize() -> void:
 	after = state(["sunkenLegend", "legendLeo", "metallurgy"], deck)
 	assert(after.deck_editions.is_empty() and after.piles.map(func(pile): return pile.size()) == [4, 4, 4, 4])
 	# Automatic forging needs no matching substrate in the deck and chooses distinct cards.
-	var forge_deck := [card("metalization"), card("beastification"), card("dash")]
+	var forge_deck := [card("metalization"), card("beastification"), card("dice_golden_die")]
 	after = state(["quickHammer"], forge_deck)
 	var forged := 0
 	for value in after.hand:
@@ -315,7 +326,7 @@ func _initialize() -> void:
 	assert(forged_again.piles[0][0].forge_costs_completed == [1, 2])
 	assert(forged_again.exhausted.size() == 1 and forged_again.exhausted[0].id == substrate.id)
 	before = state(["metallurgy"])
-	var forge_card := card("dash")
+	var forge_card := card("dice_golden_die")
 	forge_card.forge_any = true
 	before.hand = [forge_card]
 	before.piles = [[card("strike")]]
@@ -418,7 +429,7 @@ func _initialize() -> void:
 	after = Rules.play_card(before, radiance.id)
 	assert(after.enemies[0].hp == 9993)
 	# Creation effects, optical research, and delayed creation ignore Prism.
-	for effect in ["light_cluster", "large_prism", "nebula"]:
+	for effect in ["light_cluster", "large_prism"]:
 		before = state(["prism"])
 		before.energy = 99
 		moving = card(effect)

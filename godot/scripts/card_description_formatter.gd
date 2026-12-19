@@ -115,10 +115,7 @@ static func _star_gain_description(card: Dictionary, fallback: String) -> String
 	var draw_count := maxi(0, int(card.get("draw", 0)))
 	match effect:
 		"ruler_compass":
-			var ruler_text := "{damage}피해를 %d 줍니다.\n{star}★을 얻습니다." % int(card.get("value", 0))
-			if draw_count > 0:
-				ruler_text += "\n카드를 %d장 뽑습니다." % draw_count
-			return ruler_text
+			return "{damage}피해를 %d 줍니다.\n{star}★을 얻습니다." % int(card.get("value", 0))
 		"battle_plan":
 			var parts := PackedStringArray()
 			if amount > 0:
@@ -126,8 +123,6 @@ static func _star_gain_description(card: Dictionary, fallback: String) -> String
 			if draw_count > 0:
 				parts.append("카드를 %d장 뽑습니다." % draw_count)
 			return "\n".join(parts)
-		"nebula":
-			return "{radiance}광채 1장을 얻습니다.\n{star}★{star}★을 얻습니다."
 		"starlight":
 			return "%s을 얻습니다." % "{star}★".repeat(amount)
 		"star_guard", "star_ark":

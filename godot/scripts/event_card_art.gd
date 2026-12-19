@@ -1,7 +1,7 @@
 extends RefCounted
 
 const BAND := Color("#254567")
-const PAPER := Color("#f2f2ed")
+const PAPER := Color("#e3ecf5")
 const INK := Color("#204569", 0.175)
 
 # Visual classification only. Existing saves and deck rules keep their original rarity.

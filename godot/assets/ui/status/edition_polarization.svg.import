@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://djvakyahtrxn7"
-path="res://.godot/imported/rule_law_research.svg-272fc9c70b0708dacce735811cdbab21.ctex"
+uid="uid://csoptr2w70pck"
+path="res://.godot/imported/edition_polarization.svg-a9d0da626ab045587b3d398fddaacd6e.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/ui/status/rule_law_research.svg"
-dest_files=["res://.godot/imported/rule_law_research.svg-272fc9c70b0708dacce735811cdbab21.ctex"]
+source_file="res://assets/ui/status/edition_polarization.svg"
+dest_files=["res://.godot/imported/edition_polarization.svg-a9d0da626ab045587b3d398fddaacd6e.ctex"]
 
 [params]
 

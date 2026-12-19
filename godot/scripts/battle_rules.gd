@@ -351,10 +351,6 @@ static func _finish_opening_draw(state: Dictionary, draw_view: Variant) -> void:
 	if editions.has("openingRoll"):
 		DiceRules.gain_dice(state, 3, draw_view)
 		DiceRules.discard_lowest(state)
-	if editions.has("bigPocket"):
-		DiceRules.gain_dice(state, 3, draw_view)
-	if editions.has("arcana"):
-		DiceRules.gain_dice(state, 5, draw_view)
 	_turn_blessings(state, true, draw_view)
 	_prepare_enemy_discard_targets(state)
 	_add_enemy_intent_tokens_to_files(state)
@@ -490,8 +486,7 @@ static func _restore_enemy_target(state: Dictionary, preferred_index: int) -> vo
 
 static func has_play_resources(state: Dictionary, card: Dictionary) -> bool:
 	return DiceRules.has_required_dice(state, card) \
-		and (card.get("effect") != "smuggle" or not state.get("smuggle_pool", []).is_empty()) \
-		and (card.get("effect") != "supernova" or int(state.get("stars", 0)) >= 3)
+		and (card.get("effect") != "smuggle" or not state.get("smuggle_pool", []).is_empty())
 
 
 static func eridanus_remaining(state: Dictionary) -> int:
@@ -546,7 +541,7 @@ static func play_card(state: Dictionary, card_id: int, play_view: Variant = null
 	if StatusRules.card_limit_reached(next):
 		return _with_message(next, "마비: 이번 턴에는 카드를 3장까지만 사용할 수 있습니다.")
 	if not has_play_resources(next, card):
-		return _with_message(next, "초신성: ★★★가 필요합니다.") if card.get("effect") == "supernova" else next
+		return next
 	if not can_pay_card_cost(next, card):
 		return _with_message(next, "에너지가 부족합니다.")
 	var from_file := _hand_card_index(next.hand, card_id) < 0
@@ -2123,9 +2118,6 @@ static func base_card_block(state: Dictionary, card: Dictionary) -> int:
 					others += 1
 			var count := others if card.effect == "hold_formation" else int(others == 0)
 			return base + count * int(card["bonus_block"])
-		"star_fortress":
-			var stars := int(state.get("stars", 0)) + int(state.get("temporary_solitaire_actions", 0))
-			return base + stars * int(card["bonus_block"])
 		"dice_armor":
 			var index := DiceRules.find_highest_index(state)
 			return DiceRules.effective_value(state, state["dice"][index]) if index >= 0 else 0
@@ -2201,7 +2193,7 @@ static func _apply_card_play_effect(next: Dictionary, card: Dictionary, card_id:
 			next["stars"] = int(next["stars"]) + 1
 			next["message"] += " · ★ 1 획득"
 		"battle_plan", "starlight", "super_strategist", "god_heart":
-			var star_gain := int(card.get("value", 3 if effect == "super_strategist" else 2))
+			var star_gain := int(card.get("value", 0))
 			next["stars"] = int(next.get("stars", 0)) + star_gain
 			next["message"] += " · ★ %d 획득" % star_gain
 		"beastification":
@@ -2222,9 +2214,9 @@ static func _apply_card_play_effect(next: Dictionary, card: Dictionary, card_id:
 			next["message"] += " · 모든 적에게 약화 %d 부여" % weakness
 		"shatter":
 			if int(next.get("enemy_hp", 0)) > 0:
-				next["enemy_vulnerable"] = int(next.get("enemy_vulnerable", 0)) + 1
+				next["enemy_vulnerable"] = int(next.get("enemy_vulnerable", 0)) + 2
 				_save_enemy_aliases(next)
-				next["message"] += " · 취약 1 부여"
+				next["message"] += " · 취약 2 부여"
 		"knee_strike", "scale_armor":
 			if int(next.get("enemy_hp", 0)) > 0:
 				next["enemy_weak"] = int(next.get("enemy_weak", 0)) + 2
@@ -2241,10 +2233,10 @@ static func _apply_card_play_effect(next: Dictionary, card: Dictionary, card_id:
 			next["message"] += " · 모든 적에게 약화·취약 %d 부여" % stacks
 		"demolish":
 			if int(next.get("enemy_hp", 0)) > 0:
-				next["enemy_vulnerable"] = int(next.get("enemy_vulnerable", 0)) + 2
-				next["enemy_weak"] = int(next.get("enemy_weak", 0)) + 2
+				next["enemy_vulnerable"] = int(next.get("enemy_vulnerable", 0)) + 3
+				next["enemy_weak"] = int(next.get("enemy_weak", 0)) + 3
 				_save_enemy_aliases(next)
-				next["message"] += " · 취약·약화 2 부여"
+				next["message"] += " · 취약·약화 3 부여"
 		"adrenaline":
 			next["player_hp"] = maxi(0, int(next.get("player_hp", 0)) - Bless.loss(next, 3, false))
 			next["energy"] = int(next.get("energy", 0)) + int(card.get("value", 2))
@@ -2278,16 +2270,9 @@ static func _apply_card_play_effect(next: Dictionary, card: Dictionary, card_id:
 				if int(enemy.get("hp", 0)) > 0:
 					enemy["vulnerable"] = int(enemy.get("vulnerable", 0)) + transferred
 			_load_enemy_aliases(next)
-		"steel_storm", "sturdy_stance", "force_field", "recycling", "osiris_sun", "librarians_privilege", "law_research", "economics_research", "optics_research", "phoenix", "eridanus", "requiem", "citadel", "dice_wheel", "dice_rig_fate":
+		"steel_storm", "sturdy_stance", "force_field", "recycling", "osiris_sun", "librarians_privilege", "economics_research", "optics_research", "phoenix", "eridanus", "requiem", "citadel", "dice_wheel", "dice_rig_fate":
 			Bless.install(next, card)
 			next["message"] += " · 룰 활성화"
-		"dash":
-			var dash_draw_count := int(card.get("value", 0))
-			if bool(card.get("forged", card.get("upgraded", false))):
-				dash_draw_count = int(card.get("upgraded_value", dash_draw_count))
-			var dash_drawn := _draw_random_cards(next, dash_draw_count)
-			if not next.get("blessings", []).has("knowledge"):
-				next["message"] += " · 카드를 무작위로 %d장 뽑음" % dash_drawn
 		"evolution_theory":
 			var evolution_gain := int(card.get("value", 1))
 			Bless.install(next, card)
@@ -2323,10 +2308,6 @@ static func _apply_card_play_effect(next: Dictionary, card: Dictionary, card_id:
 			next["enemies"] = relic_enemies
 			_load_enemy_aliases(next, int(next.get("target_enemy_index", 0)))
 			next["message"] += " · 도깨비 힘 %d 감소" % relic_value
-		"plate_armor":
-			var energy_gain := int(card.get("upgraded_value", card.get("value", 1))) if bool(card.get("forged", card.get("upgraded", false))) else int(card.get("value", 1))
-			next["energy"] = int(next.get("energy", 0)) + energy_gain
-			next["message"] += " · 에너지 %d 획득" % energy_gain
 		"foresight":
 			next["pending_foresight_draws"] = int(next.get("pending_foresight_draws", 0)) + int(card.get("draw", 2))
 			next["message"] += " · 다음 턴 시작 시 드로우 예약"
@@ -2342,26 +2323,17 @@ static func _apply_card_play_effect(next: Dictionary, card: Dictionary, card_id:
 			next["hand"].append(_create_battle_radiance(next))
 			sync_hand_stats(next)
 			next["message"] += " · 광채 1장 생성"
-		"large_prism", "nebula":
-			var radiance_count := 3 if effect == "large_prism" else 1
+		"large_prism":
+			var radiance_count := 3
 			for _radiance_index in range(radiance_count):
 				next["hand"].append(_create_battle_radiance(next))
 				sync_hand_stats(next)
 			next["message"] += " · 광채 %d장 생성" % radiance_count
-			if effect == "nebula":
-				next["stars"] = int(next.get("stars", 0)) + 2
-				next["message"] += " · ★ 2 획득"
 		"warm_up":
 			var temporary_gain := int(card.get("value", 4))
 			next["strength"] = int(next.get("strength", 0)) + 1 + temporary_gain
 			next["pending_strength_loss"] = int(next.get("pending_strength_loss", 0)) + temporary_gain
 			next["message"] += " · 힘 %d 획득 · 턴 종료 시 힘 %d 감소" % [1 + temporary_gain, temporary_gain]
-		"supernova":
-			if int(next.get("stars", 0)) >= 3:
-				next["stars"] = int(next.get("stars", 0)) - 3
-				_apply_afterglow(next, 3)
-				next["energy"] = int(next.get("energy", 0)) + 3
-				next["message"] += " · ★ 3 소모 · 에너지 3 획득"
 		"wish":
 			var wish_random := RandomNumberGenerator.new()
 			wish_random.seed = int(next.get("battle_seed", 0))
@@ -2403,7 +2375,8 @@ static func _apply_card_play_effect(next: Dictionary, card: Dictionary, card_id:
 			var coin := DiceRules.gain_die(next, -1, play_view)
 			if coin.gained and coin.effective >= 11:
 				next["energy"] += 1
-				next["message"] += " · 에너지 +1"
+				next["pending_draws"] += 1
+				next["message"] += " · 에너지 +1 · 1장 드로우"
 		"dice_shield":
 			DiceRules.gain_die(next, -1, play_view)
 		"dice_throw":
@@ -2426,16 +2399,7 @@ static func _apply_card_play_effect(next: Dictionary, card: Dictionary, card_id:
 			next["message"] += " · 8, 10, 15 주사위 획득"
 		"dice_cascade":
 			DiceRules.gain_dice(next, 3, play_view)
-			var dropped := DiceRules.discard_lowest(next)
-			if bool(dropped.get("discarded", false)):
-				next["message"] += " · 주사위 3개 획득 · 최저 주사위(%d) 버림" % int(dropped.get("effective", 0))
-			else:
-				next["message"] += " · 주사위 3개 획득"
-		"dice_counter_roll":
-			var counter_res := DiceRules.consume_qualifying(next, 5)
-			if bool(counter_res.get("consumed", false)):
-				DiceRules.gain_dice(next, 1, play_view)
-				next["message"] += " · 주사위(%d) 소모 · 주사위 1개 획득" % int(counter_res.get("effective", 0))
+			next["message"] += " · 주사위 3개 획득"
 		"dice_lucky_punch":
 			if int(next.get("enemy_hp", 0)) > 0:
 				var punch_res := DiceRules.consume_qualifying(next, 12)
@@ -2478,28 +2442,6 @@ static func _apply_card_play_effect(next: Dictionary, card: Dictionary, card_id:
 						enemy["vulnerable"] = int(enemy.get("vulnerable", 0)) + 3
 				_load_enemy_aliases(next)
 				next["message"] += " · 주사위(%d) 소모 · 모든 적 약화·취약 3 부여" % int(cat_res.get("effective", 0))
-		"dice_critical":
-			var crit_res := DiceRules.consume_card_die(next, effect)
-			if bool(crit_res.get("consumed", false)):
-				next["double_next_attack_damage"] = true
-				next["message"] += " · 주사위(%d) 소모 · 다음 공격 피해 2배" % int(crit_res.get("effective", 0))
-		"dice_discard_lowest":
-			var discarded_all := DiceRules.consume_all(next)
-			if not discarded_all.is_empty():
-				next["stars"] = int(next.get("stars", 0)) + discarded_all.size()
-				next["message"] += " · 주사위 %d개 버림 · ★ %d 획득" % [discarded_all.size(), discarded_all.size()]
-		"dice_fusion":
-			var fuse_res := DiceRules.fuse_if_at_most_20(next)
-			if bool(fuse_res.get("fused", false)):
-				DiceRules.record_roll(play_view, int(fuse_res["value"]))
-				next["message"] += " · 주사위 %d개 융합 -> %d" % [int(fuse_res.get("count", 0)), int(fuse_res.get("value", 0))]
-		"dice_polarize":
-			var pol_res := DiceRules.polarize(next)
-			if bool(pol_res.get("applied", false)):
-				next["message"] += " · 양극화 (%d→%d / %d→%d)" % [
-					int(pol_res.get("low_before", 0)), int(pol_res.get("low_after", 0)),
-					int(pol_res.get("high_before", 0)), int(pol_res.get("high_after", 0)),
-				]
 		"dice_golden_die":
 			var gold_forged := bool(card.get("forged", card.get("upgraded", false)))
 			var boost_amount := int(card.get("upgraded_value", 4)) if gold_forged else int(card.get("value", 2))
@@ -2518,9 +2460,8 @@ static func _apply_card_play_effect(next: Dictionary, card: Dictionary, card_id:
 			if not rerolled.is_empty():
 				next["message"] += " · 주사위 %d개 재굴림" % rerolled.size()
 		"dice_flip_fate":
-			var flip_res := DiceRules.flip_lowest(next)
-			if bool(flip_res.get("applied", false)):
-				next["message"] += " · 최저 주사위 뒤집기 %d→%d" % [int(flip_res.get("before", 0)), int(flip_res.get("after", 0))]
+			DiceRules.flip_all(next)
+			next["message"] += " · 주사위 모두 뒤집기"
 		"dice_gold_and_silver":
 			DiceRules.gain_die(next, 1, play_view)
 			DiceRules.gain_die(next, 20, play_view)
@@ -3111,31 +3052,25 @@ static func _reshuffle_discard_into_files(state: Dictionary, random: RandomNumbe
 		return
 	_shuffle(eligible, random)
 	state["discard"] = []
-	var cards_per_file := int(state.get("cards_per_file", CARDS_PER_FILE))
+	var cards_per_file := maxi(1, int(state.get("cards_per_file", CARDS_PER_FILE)))
 	var pile_count := maxi(1, state.get("piles", []).size())
-	if eligible.size() - (pile_count - 1) * cards_per_file > SolitaireRules.MAX_FILE_HEIGHT:
-		pile_count = ceili(float(eligible.size() - SolitaireRules.MAX_FILE_HEIGHT) / cards_per_file) + 1
 	var new_files: Array = []
-	for _pile_index in range(pile_count):
-		new_files.append([])
-	for card_index in range(eligible.size()):
-		var pile_index := mini(int(card_index / cards_per_file), pile_count - 1)
-		var card: Dictionary = eligible[card_index]
-		card["revealed"] = false
-		new_files[pile_index].append(card)
-	# Only reveal the final top once the interrupted draw has returned.
-	for index in returning:
-		var pile: Array = new_files[index]
-		# Eclipse can reach CLEAR with several undrawn cards in the same file.
-		pile.append_array(state.piles[index])
-		var overflow := pile.size() + 1 - SolitaireRules.MAX_FILE_HEIGHT
-		if overflow > 0:
-			new_files.append(pile.slice(0, overflow))
-			pile = pile.slice(overflow)
-			new_files[index] = pile
-		pile.append(returning[index])
-	for pile in new_files:
+	var cursor := 0
+	while new_files.size() < pile_count or cursor < eligible.size():
+		var index := new_files.size()
+		# Reserve the returning top and any cards left beneath it during Eclipse.
+		var reserved: int = 1 + state.piles[index].size() if returning.has(index) else 0
+		var pile: Array = []
+		while pile.size() + reserved < cards_per_file and cursor < eligible.size():
+			var card: Dictionary = eligible[cursor]
+			card["revealed"] = false
+			pile.append(card)
+			cursor += 1
+		if returning.has(index):
+			pile.append_array(state.piles[index])
+			pile.append(returning[index])
 		_reveal_file_top(pile)
+		new_files.append(pile)
 	state["piles"] = new_files
 
 
@@ -3710,10 +3645,6 @@ static func effective_card_cost(state: Dictionary, card: Dictionary) -> int:
 		cost -= int(state.get("forge_count", 0))
 	elif effect == "landslide":
 		cost = maxi(0, cost - int(state.get("discard_count", 0)))
-	if bool(card.get("rule", false)):
-		for rule_card in state.get("active_rule_cards", []):
-			if str(rule_card.get("effect", "")) == "law_research":
-				cost -= int(rule_card.get("value", 1))
 	return cost
 
 

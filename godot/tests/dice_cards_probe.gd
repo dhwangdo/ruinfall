@@ -47,11 +47,14 @@ func play_effect(s: Dictionary, effect: String, forged: bool = false) -> Diction
 func _initialize() -> void:
 	_check_required_dice()
 	_check_opening_editions()
-	# 1. Verify all 4 editions exist with exact scores and descriptions
-	assert(Editions.SCORES["ace"] == 1 and Editions.NAMES["ace"] == "에이스")
+	_check_polarization()
 	assert(Editions.SCORES["openingRoll"] == 1 and Editions.NAMES["openingRoll"] == "오프닝 롤")
-	assert(Editions.SCORES["bigPocket"] == 2 and Editions.NAMES["bigPocket"] == "큰 주머니")
-	assert(Editions.SCORES["arcana"] == 3 and Editions.NAMES["arcana"] == "아르카나")
+	assert(Editions.SCORES["riggedDice"] == 2 and Editions.NAMES["riggedDice"] == "사기 주사위")
+	assert(Editions.SCORES["polarization"] == 3 and Editions.NAMES["polarization"] == "양극화")
+	var retired := make_state(["ace", "bigPocket", "arcana"])
+	assert(retired.deck_editions.is_empty() and retired.dice.is_empty())
+	assert(DiceRules.effective_value(retired, 1) == 1 and DiceRules.capacity(retired) == 6)
+	assert(Keywords.DESCRIPTIONS["주사위"].contains("새 주사위를 포함해"))
 
 	# 2. Opening Roll rolls three dice, then discards the lowest.
 	var s := make_state(["openingRoll"])
@@ -63,39 +66,15 @@ func _initialize() -> void:
 	s = Rules.end_turn(s)
 	assert(s["dice"] == initial_dice, "Dice must persist across turns")
 
-	# 3. Capacity 6 default; the seventh die is discarded without Arcana.
+	# Overflow considers both the incoming die and the six already held.
 	s = make_state()
-	assert(DiceRules.capacity(s) == 6)
-	s["dice"] = [5, 8, 10, 12, 15, 17]
-	var overflow := DiceRules.gain_die(s, 20)
-	assert(not bool(overflow["gained"]) and s["dice"].size() == 6 and not s["dice"].has(20))
-
-	# 4. Big Pocket raises the capacity to 10.
-	s = make_state(["bigPocket"])
-	assert(DiceRules.capacity(s) == 10 and s.dice.size() == 3)
-	s["dice"] = [2, 4, 6, 8, 10, 12, 13, 15, 17]
-	var gained := DiceRules.gain_die(s, 14)
-	assert(bool(gained["gained"]) and s["dice"].size() == 10)
-	assert(not DiceRules.gain_die(s, 20).gained)
-
-	# 5. Arcana drops lowest die when full
-	s = make_state(["arcana"])
-	assert(s.dice.size() == 5)
-	s["dice"] = [3, 8, 10, 12, 15, 17]
-	var arc_res := DiceRules.gain_die(s, 14)
-	assert(bool(arc_res["gained"]) and int(arc_res["discarded_lowest"]) == 3)
-	assert(s["dice"].size() == 6 and not s["dice"].has(3) and s["dice"].has(14))
-
-	# 6. Ace treats 1 as 20
-	s = make_state(["ace"])
-	s["dice"] = [1, 10]
-	assert(DiceRules.effective_value(s, 1) == 20)
-	assert(DiceRules.find_lowest_index(s) == 1)
-	assert(DiceRules.find_highest_index(s) == 0)
-	# Polarize [3, 15] with Ace -> 3 becomes 1 (effective 20!), 15 becomes 18
-	s["dice"] = [3, 15]
-	s = play_effect(s, "dice_polarize")
-	assert(s["dice"] == [1, 18] and DiceRules.effective_value(s, s["dice"][0]) == 20)
+	s.dice = [5, 8, 10, 12, 15, 17]
+	assert(DiceRules.gain_die(s, 20).discarded_lowest == 5)
+	assert(DiceRules.gain_die(s, 1).discarded_lowest == 1)
+	assert(s.dice == [8, 10, 12, 15, 17, 20])
+	s.blessings = ["laplace"]
+	assert(DiceRules.gain_die(s, 3).discarded_lowest == 8)
+	assert(s.dice == [10, 12, 15, 17, 20, 20])
 
 	# 7. Lowest qualifying consumption preserves higher dice
 	s = make_state()
@@ -138,7 +117,7 @@ func _initialize() -> void:
 	s.piles = [[keepsake]]
 	s.enemies[0].discard_pile_index = 0
 	Rules._discard_targeted_file_top(s, 0, 1, discard_view)
-	assert(s.dice.size() == 6 and discard_view.dice_rolls.size() == 2)
+	assert(s.dice.size() == 6 and discard_view.dice_rolls.size() == 3)
 
 	s = make_state()
 	var initial_stars := int(s.stars)
@@ -146,7 +125,7 @@ func _initialize() -> void:
 	assert(s.stars == initial_stars + 1 and s.dice.size() == 1 and s.energy == 99)
 
 	s = play_effect(make_state(), "dice_shield")
-	assert(s.player_block == 9 and s.dice.size() == 1 and s.energy == 98)
+	assert(s.player_block == 8 and s.dice.size() == 1 and s.energy == 98)
 	s = make_state()
 	s.strength = 1
 	s = play_effect(s, "dice_twin_fangs")
@@ -157,7 +136,8 @@ func _initialize() -> void:
 		s = make_state([], [], coin_seed)
 		s.piles = [[make_card("strike")]]
 		s = play_effect(s, "dice_lucky_coin")
-		assert(s.dice.size() == 1 and s.pending_draws == 1 and s.exhausted.size() == 1)
+		assert(s.dice.size() == 1 and s.exhausted.size() == 1)
+		assert(s.pending_draws == (1 if s.dice[0] >= 11 else 0))
 		assert(s.energy == (100 if s.dice[0] >= 11 else 99))
 		coin_faces[s.dice[0]] = true
 		if coin_faces.has(10) and coin_faces.has(11):
@@ -182,10 +162,12 @@ func _initialize() -> void:
 	s = play_effect(s, "dice_luck_test")
 	assert(s["dice"].size() == 2 and int(s["pending_draws"]) == 1)
 
-	# 삼중투척: gain 3 THEN discard lowest -> net 2 dice from empty
-	s = make_state()
-	s = play_effect(s, "dice_cascade")
-	assert(s["dice"].size() == 2, "Cascade from empty must gain 3 then discard lowest -> 2")
+	# 삼중투척 has no additional discard, even at the cap.
+	s = play_effect(make_state(), "dice_cascade")
+	assert(s.dice.size() == 3)
+	assert(not make_card("dice_cascade").description.contains("버립"))
+	s.dice = [20, 20, 20, 20, 20, 20]
+	assert(play_effect(s, "dice_cascade").dice == s.dice)
 
 	s = make_state()
 	s = play_effect(s, "dice_bold_strike")
@@ -198,30 +180,24 @@ func _initialize() -> void:
 	s = Rules.play_card(s, int(toss["id"]))
 	assert(s["dice"].size() == 2 and s["hand"].is_empty())
 
-	# 9. 되치기, 안전책, 행운의 칼날, 손금 보기, 분광 렌즈, 운수대통, 분해 광선, 파국
-	s = make_state()
-	s["dice"] = [6]
-	s["energy"] = 0
-	s = play_effect(s, "dice_counter_roll")
-	assert(s["enemies"][0]["hp"] == 494 and s["dice"].size() == 1 and s["energy"] == 0)
-
+	# 9. 안전책, 행운의 칼날, 손금 보기, 분광 렌즈, 운수대통, 분해 광선, 파국
 	s = make_state()
 	s["agility"] = 2
 	s["dice"] = [5]
 	var safety_net := make_card("dice_safety_net")
 	var text := Formatter.format(safety_net)
-	assert(text.contains("방어를 5 얻습니다.") and text.contains("방어를 5 더 얻습니다."))
+	assert(text.contains("방어를 5 얻습니다.") and text.contains("방어를 7 더 얻습니다."))
 	var preview := Formatter.format(safety_net, s, true)
-	assert(preview.contains("방어를 7 얻습니다.") and preview.contains("방어를 5 더 얻습니다."))
+	assert(preview.contains("방어를 7 얻습니다.") and preview.contains("방어를 7 더 얻습니다."))
 	s = play_effect(s, "dice_safety_net")
-	assert(s["player_block"] == 12 and s["dice"].is_empty())
+	assert(s["player_block"] == 14 and s["dice"].is_empty())
 	s["dice"] = [4]
 	s = play_effect(s, "dice_safety_net")
-	assert(s["player_block"] == 19 and s["dice"] == [4])
+	assert(s["player_block"] == 21 and s["dice"] == [4])
 	s = make_state()
 	s["dice"] = [5]
 	s = play_effect(s, "dice_safety_net")
-	assert(s["player_block"] == 10 and s["dice"].is_empty())
+	assert(s["player_block"] == 12 and s["dice"].is_empty())
 
 	s = make_state()
 	s["dice"] = [12]
@@ -276,34 +252,10 @@ func _initialize() -> void:
 		assert(e["weak"] == 3 and e["vulnerable"] == 3)
 	assert(s["dice"].is_empty())
 
-	# 10. 크리티컬 (17+, 2x next attack damage, persists across turns)
+	# 황금 주사위, 재굴림, 운명 뒤집기, 수레바퀴, 사기 주사위
 	s = make_state()
 	s["dice"] = [17]
-	s = play_effect(s, "dice_critical")
-	assert(bool(s["double_next_attack_damage"]) and s["dice"].is_empty())
-	s = Rules.draw_refilled_hand(Rules.end_turn(s))
-	assert(bool(s["double_next_attack_damage"]), "Critical persists until next attack")
-	s["energy"] = 99
-	s = play_effect(s, "dice_throw") # Base 12 × 2.
-	assert(s["enemies"][0]["hp"] == 476 and not bool(s["double_next_attack_damage"]))
-
-	# 11. 버림수, 융합, 양극화, 황금 주사위, 재굴림, 운명 뒤집기, 수레바퀴, 사기 주사위
-	s = make_state()
-	s["stars"] = 1
-	s["dice"] = [4, 15, 7]
-	s = play_effect(s, "dice_discard_lowest")
-	assert(s["dice"].is_empty() and s["stars"] == 4)
-
-	s = make_state()
-	s["dice"] = [3, 5, 7]
-	s = play_effect(s, "dice_fusion")
-	assert(s["dice"] == [15])
-	s["dice"] = [12, 10]
-	s = play_effect(s, "dice_fusion")
-	assert(s["dice"] == [12, 10], "Sum > 20 must not fuse")
-
-	s = make_state()
-	s["dice"] = [17]
+	s.energy = 0
 	s = play_effect(s, "dice_golden_die", false)
 	assert(s["dice"] == [19])
 	s = play_effect(s, "dice_golden_die", true)
@@ -325,7 +277,7 @@ func _initialize() -> void:
 	s = make_state()
 	s["dice"] = [2, 15]
 	s = play_effect(s, "dice_flip_fate")
-	assert(s["dice"] == [19, 15] and s["exhausted"].is_empty())
+	assert(s["dice"] == [19, 6] and s["exhausted"].is_empty())
 
 	s = make_state()
 	s = play_effect(s, "dice_wheel")
@@ -340,12 +292,12 @@ func _initialize() -> void:
 	s = Rules.end_turn(s)
 	assert(s["dice"] == [20], "Wheel caps a boosted die at 20")
 
-	for editions in [[], ["ace"]]:
+	for editions in [[], ["riggedDice"]]:
 		s = make_state(editions)
 		for copies in range(4):
 			var reference := DiceRules._next_rng(s)
 			var highest := 0
-			for _roll in range(copies + 1):
+			for _roll in range(copies + 1 + editions.size()):
 				highest = maxi(highest, DiceRules.effective_value(s, reference.randi_range(1, 20)))
 			var gain := DiceRules.gain_die(s)
 			assert(gain.effective == highest and s.dice.size() == copies + 1)
@@ -356,7 +308,7 @@ func _initialize() -> void:
 	s = make_state()
 	s["dice"] = [5, 6, 7, 8, 9] # Five dice leave only one slot free.
 	s = play_effect(s, "dice_gold_and_silver")
-	assert(s["dice"] == [5, 6, 7, 8, 9, 1] and s["exhausted"].size() == 1)
+	assert(s["dice"] == [5, 6, 7, 8, 9, 20] and s["exhausted"].size() == 1)
 	s = make_state()
 	s = play_effect(s, "dice_gold_and_silver")
 	assert(s["dice"] == [1, 20])
@@ -397,30 +349,46 @@ func _initialize() -> void:
 
 func _check_opening_editions() -> void:
 	var enemy := {"hp": 100, "actions": [{"damage": 0}]}
-	var editions := ["arcana", "bigPocket", "openingRoll"]
+	var editions := ["polarization", "riggedDice", "openingRoll"]
 	var pending := Rules.start_battle([], 70, enemy, 70, editions, 10, null, 12345, true)
 	assert(pending.dice.is_empty())
 	var trace := {}
 	var opened := Rules.draw_opening_hand(pending, trace)
-	assert(trace.dice_rolls.size() == 11 and opened.dice.size() == 10)
+	assert(trace.dice_rolls.size() == 3 and opened.dice.size() == 2)
 	var expected: Array = trace.dice_rolls.duplicate()
-	expected.erase(expected.slice(0, 3).min())
-	assert(opened.dice == expected)
-	assert(Rules.draw_opening_hand(opened, trace).dice == expected and trace.dice_rolls.size() == 11)
-	assert(Rules.end_turn(opened).dice == expected)
-	var immediate := Rules.start_battle([], 70, enemy, 70, ["bigPocket", "arcana"], 10, null, 12345)
-	assert(immediate.dice == trace.dice_rolls.slice(0, 8))
-	var capped := Rules.start_battle([], 70, enemy, 70, ["openingRoll", "arcana"], 10, null, 12345)
-	expected.resize(7)
 	expected.erase(expected.min())
-	assert(capped.dice == expected and capped.dice.size() == 6)
+	assert(opened.dice == expected)
+	assert(Rules.draw_opening_hand(opened, trace).dice == expected and trace.dice_rolls.size() == 3)
+	assert(Rules.end_turn(opened).dice == expected)
+	assert(make_state(editions).dice == expected)
+	assert(make_state(["riggedDice", "polarization"]).dice.is_empty())
+
+
+func _check_polarization() -> void:
+	var allowed := [1, 2, 3, 4, 16, 17, 18, 19, 20]
+	var s := make_state(["polarization"])
+	var seen := {}
+	for i in 256:
+		var face := DiceRules.roll_die_value(s)
+		assert(face in allowed)
+		seen[face] = true
+	assert(seen.size() == allowed.size())
+	s.blessings = ["extreme"]
+	s.deck_editions.append("riggedDice")
+	var rng_before: int = s.dice_random_state
+	for fixed in [5, 7, 10, 15]:
+		DiceRules.gain_die(s, fixed)
+	assert(s.dice == [5, 7, 10, 15] and s.dice_random_state == rng_before)
+	for i in 32:
+		for face in DiceRules.reroll_all(s):
+			assert(face in allowed)
 
 
 func _check_required_dice() -> void:
 	for test in [
 		["dice_palm_reading", [9]], ["dice_collapse_ray", [14]], ["dice_godsend", [15]],
-		["dice_critical", [16]], ["dice_catastrophe", [17]],
-		["dice_echo", [19]], ["dice_fusion", [20]], ["dice_fusion", [12, 9]], ["dice_polarize", [20]],
+		["dice_catastrophe", [17]],
+		["dice_echo", [19]],
 	]:
 		var before := make_state()
 		var card := make_card(test[0])
@@ -432,11 +400,6 @@ func _check_required_dice() -> void:
 		assert(Rules.play_card(before, card.id, view) == before, test[0])
 		assert(view.hits.is_empty())
 
-	var ace := make_state(["ace"])
-	ace.dice = [1, 2]
-	var fusion := make_card("dice_fusion")
-	ace.hand = [fusion]
-	assert(Rules.play_card(ace, fusion.id) == ace, "Fusion uses the effective dice total")
-	ace.dice = [1]
-	var echo := play_effect(ace, "dice_echo")
-	assert(echo.next_card_echo_triggers == 3 and echo.dice.is_empty())
+	var flipped := make_state()
+	flipped.dice = [1, 2, 20]
+	assert(play_effect(flipped, "dice_flip_fate").dice == [20, 19, 1])

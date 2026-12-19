@@ -55,11 +55,18 @@ func begin_hand_draw(game, draw_view: Dictionary, final_state: Dictionary) -> vo
 	begin_prepared(game, draw_view, final_state, not game.battle_state.has("refill_draw_files"))
 
 
-func begin_confiscations(game, confiscations: Array, card_scale: float) -> void:
+func begin_opening(game, confiscations: Array, card_scale: float) -> void:
 	active = true
 	pending_final_state = game.battle_state
 	game._show_battle(true)
 	var ticket := generation
+	if not _reduced_motion():
+		await _deal_files(game)
+		if not _is_current(game, ticket):
+			return
+	if confiscations.is_empty():
+		game._show_battle()
+		return
 	await game.get_tree().process_frame
 	await game.get_tree().process_frame
 	if not _is_current(game, ticket):
@@ -193,12 +200,16 @@ func _present_clear(game, draw_view: Dictionary, prepared: Dictionary, origins: 
 		var top: Control = button.file_drag_previews.get(prepared.piles[index].size() - 1)
 		if is_instance_valid(top):
 			top.modulate.a = 0.0
+	var reduced := _reduced_motion()
+	if not reduced:
+		await _deal_files(game, draw_view.cleared.discard)
+		if not _is_current(game, ticket):
+			return
 	await game.get_tree().process_frame
 	await game.get_tree().process_frame
 	if not _is_current(game, ticket):
 		return
 	var destinations := capture_origins(game)
-	var reduced := _reduced_motion()
 	var delay := 0.0
 	var impact := 0.04 if reduced else 0.22
 	if not reduced and not ghosts.is_empty():
@@ -224,6 +235,111 @@ func _present_clear(game, draw_view: Dictionary, prepared: Dictionary, origins: 
 		await game.get_tree().create_timer(BattleSpeed.seconds(0.06)).timeout
 	if _is_current(game, ticket):
 		game._show_battle()
+
+
+func _deal_order(game, discard: Variant = null) -> Array[Control]:
+	# Deal every opening card, but only recycled cards during CLEAR.
+	var recycled := {}
+	if discard != null:
+		for card in discard:
+			recycled[card.id] = true
+	var cards: Array[Control] = []
+	var piles: Array = game.battle_state.piles
+	# Fill each file from bottom to top before moving right.
+	for index in game.battle_pile_widgets.size():
+		var pile: Array = piles[index]
+		var button = game.battle_pile_widgets[index]
+		for depth in pile.size():
+			if discard != null and not recycled.has(pile[depth].id):
+				continue
+			var widget: Control = button.file_drag_previews.get(depth)
+			if is_instance_valid(widget):
+				cards.append(widget)
+	return cards
+
+
+func _play_deal_sound(game, ticket: int) -> void:
+	if _is_current(game, ticket):
+		game.game_audio.effect("pile_deal")
+
+
+func _deal_files(game, discard: Variant = null) -> void:
+	var cards := _deal_order(game, discard)
+	if cards.is_empty():
+		return
+	var ticket := generation
+	var alphas: Array[float] = []
+	for card in cards:
+		alphas.append(card.modulate.a)
+		card.modulate.a = 0.0
+	# Wait for the row to fit the viewport before sharing one origin across files.
+	await game.get_tree().process_frame
+	await game.get_tree().process_frame
+	if not _is_current(game, ticket):
+		return
+	var row: Control = game.battle_pile_widgets[0]
+	var origin := row.get_global_transform() * Vector2(-72, -90)
+	var duration := BattleSpeed.seconds(0.135)
+	var deal := row.create_tween()
+	var stagger := BattleSpeed.seconds(0.08)
+	for i in cards.size():
+		# Both deals overlap flights and wait for every landing and flip.
+		var tween := row.create_tween()
+		deal.parallel().tween_subtween(tween).set_delay(i * stagger)
+		var card := cards[i]
+		var face: Control
+		if card == card.get_parent().get("drag_preview_widget"):
+			face = card
+			card = _reveal_back(game, face)
+			card.modulate.a = 0.0
+		var target := card.position
+		card.global_position = origin
+		card.rotation_degrees = -1.0
+		tween.tween_property(card, "modulate:a", alphas[i], duration * 0.28)
+		tween.parallel().tween_property(card, "rotation_degrees", 0.0, duration * 0.78)
+		tween.parallel().tween_property(card, "position", target + Vector2(1, 1),
+			duration * 0.78).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		# P1's tap peaks 59 ms into the sample, regardless of animation speed.
+		tween.parallel().tween_callback(_play_deal_sound.bind(game, ticket)).set_delay(maxf(0.0, duration - 0.059))
+		tween.tween_property(card, "position", target, duration * 0.22)
+		if face != null:
+			_append_flip(tween, card, face, alphas[i])
+	await deal.finished
+
+
+func flip_top(game, button) -> void:
+	if _reduced_motion():
+		return
+	var face: Control = button.drag_preview_widget
+	if not is_instance_valid(face):
+		return
+	var back := _reveal_back(game, face)
+	var alpha := face.modulate.a
+	face.modulate.a = 0.0
+	_append_flip(face.create_tween(), back, face, alpha)
+
+
+func _reveal_back(game, face: Control) -> Control:
+	var button := face.get_parent()
+	var back: Control = game._battle_card_back()
+	back.name = "RevealBack"
+	button.add_child(back)
+	button.move_child(back, face.get_index() + 1)
+	back.size = Vector2(game.PILE_CARD_WIDTH, game.PILE_CARD_HEIGHT)
+	back.position = face.position
+	back.pivot_offset = back.size * 0.5
+	return back
+
+
+func _append_flip(tween: Tween, back: Control, face: Control, alpha: float) -> void:
+	var width := face.scale.x
+	var left := face.position.x
+	var half := BattleSpeed.seconds(0.095)
+	tween.tween_property(back, "scale:x", 0.01, half).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	tween.tween_callback(back.queue_free)
+	tween.tween_callback(func(): face.modulate.a = alpha)
+	tween.tween_property(face, "scale:x", width, half).from(width * 0.01).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tween.parallel().tween_property(face, "position:x", left, half).from(left + back.size.x * 0.495).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 
 
 func _return_card(time: float, ghost: Control, start: Rect2, target: Rect2) -> void:
@@ -394,8 +510,6 @@ func play_departures(game, items: Array, final_state: Dictionary, mode: String,
 	lock_hand_input(game.active_battle_hand_area, game.battle_play_queue.accepting(game))
 	var layer := CardDepartures.new()
 	layer.name = "BattleCardDepartures"
-	if mode == "discard" and not items.is_empty():
-		game.game_audio.effect("discard")
 	layer.z_index = 110
 	active_flights = layer
 	game.add_child(layer)

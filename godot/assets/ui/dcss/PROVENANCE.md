@@ -12,9 +12,7 @@ All paths below are relative to releases/Nov-2015/ at that revision:
 | --- | --- |
 | misc_deck.png | item/misc/misc_deck.png |
 | misc_deck_rare.png | item/misc/misc_deck_rare.png |
-| misc_deck_legendary.png | item/misc/misc_deck_legendary.png |
-| nemelex1.png | dngn/altars/nemelex1.png |
 
 `misc_deck_rare.png` is used for the map floor-deck marker, deck selector, deck headings, and edition icons. `deck_palette.gdshader` renders its black cover and orange trim from the original PNG.
 
-`misc_deck.png` is the Android launcher icon in [`export_presets.cfg`](../../../export_presets.cfg). `misc_deck_legendary.png` and `nemelex1.png` remain candidates.
+`misc_deck.png` is the Android launcher icon in [`export_presets.cfg`](../../../export_presets.cfg).

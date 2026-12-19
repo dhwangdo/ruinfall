@@ -79,11 +79,11 @@ func _initialize() -> void:
 			hit_enemy_2 = true
 	assert(hit_enemy_1 and hit_enemy_2, "Retargeting must choose randomly among living enemies")
 
-	# 4. 레오 + 균열 내기: cast 1 applies vuln 1, cast 2 benefits from vuln 1 (6 + 9 = 15 dmg, vuln 2)
+	# 4. 레오 + 균열 내기: the second hit benefits from the first (6 + 9 = 15 damage, 4 vulnerable)
 	s = _state([100])
 	s = _play_leo(s)
 	s = _play(s, _card("shatter"))
-	assert(s["enemies"][0]["hp"] == 85 and s["enemies"][0]["vulnerable"] == 2)
+	assert(s["enemies"][0]["hp"] == 85 and s["enemies"][0]["vulnerable"] == 4)
 
 	# 5. 레오 + 기초 연격 repeats the complete two-hit card effect.
 	s = _state([100])
@@ -114,13 +114,13 @@ func _initialize() -> void:
 	s = _play(s, _card("dice_gamble_strike"))
 	assert(s["enemies"][0]["hp"] == 70 and s["dice"].is_empty())
 
-	# 9. 메아리 + 초신성: does not go negative when stars < 3 on subsequent runs
+	# 9. Echo repeats the star gain, paying the energy cost only once.
 	s = _state([100])
-	s["energy"] = 0
-	s["stars"] = 3
+	s["energy"] = 1
+	s["stars"] = 0
 	s["next_card_echo_triggers"] = 3
-	s = _play(s, _card("supernova"))
-	assert(s["stars"] == 0 and s["energy"] == 3, "Supernova must not drive stars negative: stars=%d energy=%d" % [s["stars"], s["energy"]])
+	s = _play(s, _card("super_strategist"))
+	assert(s.stars == 12 and s.energy == 0)
 
 	# 10. 메아리 + 과감한 결단: discard 1 once, gain +2 energy x 3 = +6
 	s = _state([100])

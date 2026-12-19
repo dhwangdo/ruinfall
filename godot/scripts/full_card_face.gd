@@ -113,8 +113,13 @@ func _draw() -> void:
 	elif tile:
 		var cap := StyleBoxFlat.new()
 		cap.bg_color = RoleMark.COST_COLORS[role] if role >= 0 else family_ink
-		cap.corner_radius_top_left = radius
-		draw_style_box(cap, Rect2(inset, inset, COST_EDGE - inset, 41 - inset))
+		# Overlap matching ink to cover the antialiased seam. Keep gold highlights clear.
+		var panel := get_parent() as Control
+		var frame := panel.get_theme_stylebox("panel") as StyleBoxFlat if panel and role < 0 else null
+		var overlap := 1 if frame and frame.border_color == family_ink else 0
+		cap.corner_radius_top_left = radius + overlap
+		var start := inset - overlap
+		draw_style_box(cap, Rect2(start, start, COST_EDGE - start, 41 - start))
 		var line: Color = RoleMark.COLORS[role] if role >= 0 else family_ink
 		draw_line(Vector2(COST_EDGE, 40), Vector2(width - inset, 40), line, 2.0, true)
 		if illustration:

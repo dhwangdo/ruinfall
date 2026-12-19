@@ -121,10 +121,11 @@ static func _card_group_less(left: Dictionary, right: Dictionary) -> bool:
 	var right_rank := _display_rank(right_card)
 	if left_rank != right_rank:
 		return left_rank < right_rank
-	var left_role := CardUse.role(left_card)
-	var right_role := CardUse.role(right_card)
-	if left_role != right_role:
-		return left_role < right_role
+	if left_rank != RARITY_ORDER.rare:
+		var left_role := CardUse.role(left_card)
+		var right_role := CardUse.role(right_card)
+		if left_role != right_role:
+			return left_role < right_role
 	var left_cost := int(left.sort_cost) if left.has("sort_cost") else _card_cost(left_card)
 	var right_cost := int(right.sort_cost) if right.has("sort_cost") else _card_cost(right_card)
 	if left_cost != right_cost:

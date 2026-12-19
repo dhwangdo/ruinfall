@@ -129,22 +129,22 @@ func run() -> void:
 	key(game, true)
 	assert(game._battle_hand_card(discard_id).is_empty(), "number key must discard immediately")
 	key(game, false)
-	var core: Dictionary
+	var golden_die: Dictionary
 	for card in catalog.SPECIAL_CARDS:
-		if card["effect"] == "plate_armor":
-			core = card
-	assert(game._card_description(core, false).contains("재련: [3코스트]"), "core condition missing")
+		if card["effect"] == "dice_golden_die":
+			golden_die = card
+	assert(game._card_description(golden_die, false).contains("재련: [3코스트]"), "golden die condition missing")
 	var orb = load("res://scripts/battle_energy_orb.gd").new()
 	orb.configure(-2, 3)
 	assert(orb.energy == -2)
 	orb.free()
 	game.deck_editor_effect_started_usec = Time.get_ticks_usec()
 	game.deck_editor_origins_by_card_id = {501: "starter", 502: null}
-	var normal_view: Control = game._deck_editor_card_widget(core)
+	var normal_view: Control = game._deck_editor_card_widget(golden_die)
 	game.add_child(normal_view)
 	game._apply_pending_deck_add_effect(normal_view, [501])
 	assert(normal_view.get_node_or_null("PendingRemovalEffect") == null, "original card must not blink")
-	var added_view: Control = game._deck_editor_card_widget(core)
+	var added_view: Control = game._deck_editor_card_widget(golden_die)
 	game.add_child(added_view)
 	game._apply_pending_deck_add_effect(added_view, [501, 502])
 	var addition_effect = added_view.get_node_or_null("PendingRemovalEffect")
@@ -157,5 +157,5 @@ func run() -> void:
 		await process_frame
 	print("PASS: key/click hold and return, solitaire priority, no hover while held, lower cancel band, expanded play band, immediate number discard, pending-add pulse without trash badge, slime, forge condition, negative energy")
 	game.queue_free()
-	await process_frame
+	await create_timer(0.25).timeout
 	quit()

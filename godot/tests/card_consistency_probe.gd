@@ -7,9 +7,9 @@ const Formatter = preload("res://scripts/card_description_formatter.gd")
 const Text = preload("res://scripts/card_description_text.gd")
 const Preview = preload("res://scripts/card_mechanic_preview.gd")
 const CONDITIONS := {
-	"질주": "0코스트", "야수화": "소멸 카드",
+	"야수화": "소멸 카드",
 	"금속화": "사용 불가 카드", "철의 노래": "사용 불가 카드",
-	"낡은 노심": "3코스트", "청동 철퇴": "2 또는 3코스트",
+	"청동 철퇴": "2 또는 3코스트",
 	"치환 합금": "비용이 있는 카드", "회전 베기": "1코스트",
 	"황금 주사위": "3코스트", "흑요석 단검": "공격 카드",
 }
@@ -63,6 +63,17 @@ func _initialize() -> void:
 			if card.name == "흑요석 단검":
 				assert(after.contains("재련 x98: [공격 카드]") and applied.consumes_target)
 	assert(forge_count == CONDITIONS.size())
+	for name in ["안전책", "승부수", "행운의 칼날", "분광 렌즈"]:
+		assert(Rules.has_play_resources({"dice": []}, cards[name]), name)
+		assert(Formatter.format(cards[name]).contains("주사위가 있다면 소모하고"), name)
+	for name in ["분해 광선", "손금 보기", "운수대통", "파국", "메아리"]:
+		assert(not Rules.has_play_resources({"dice": []}, cards[name]), name)
+		assert(Formatter.format(cards[name]).contains("주사위를 소모해"), name)
+	for name in ["빈틈 찌르기", "기요틴"]:
+		var damage: int = cards[name].value
+		var conditional := Formatter.format(cards[name], {"strength": 2}, true)
+		assert(conditional.begins_with("피해를 %d 줍니다." % (damage + 2)), name)
+		assert(conditional.ends_with("대신 피해를 %d 줍니다." % (damage * 2 + 2)), name)
 	var hit: Dictionary = cards["청동 철퇴"].duplicate(true)
 	var preview := Formatter.format(hit, {"strength": 2}, true)
 	assert(preview.begins_with("피해를 %d 줍니다.\n[한 번 더 공격합니다.]\n" % (hit.value + 2)))
@@ -70,15 +81,15 @@ func _initialize() -> void:
 	hit.forged = true
 	assert(Formatter.format(hit, {"strength": 2}, true) == "피해를 %d씩 2번 줍니다.\n재련됨." % (hit.value + 2))
 	assert(Formatter.format(cards["기초 연격"]) == "피해를 4씩 2번 줍니다.")
-	for name in ["분쇄", "삼중투척", "전화위복"]:
+	for name in ["진압", "삼중투척", "전화위복"]:
 		assert(cards.has(name))
 	var dagger: Dictionary = cards["흑요석 단검"].duplicate(true)
 	dagger.forge_costs_completed = range(Use.MAX_OBSIDIAN_FORGES)
 	assert(not Rules._resolve_forge_placement({}, dagger, cards["휩쓸기"]).applied)
 	assert(not Formatter.format(dagger).contains("재련 x"))
-	var discounted: Dictionary = cards["청동 철퇴"].duplicate(true)
+	var discounted: Dictionary = cards["위압"].duplicate(true)
 	discounted.battle_cost_discount = 1
-	assert(Rules._resolve_forge_placement({}, cards["질주"], discounted).applied)
+	assert(Rules._resolve_forge_placement({}, cards["회전 베기"], discounted).applied)
 	assert(Text.for_card("{toughness}강인함").contains("강\u2060인\u2060함"))
 	assert(Text.keep_words("카드를 2장 뽑습니다.").contains("2\u2060장"))
 	demo.free()

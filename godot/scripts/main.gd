@@ -2611,10 +2611,10 @@ func _start_battle_now(enemy_position: Vector2i) -> void:
 		battle_state["status"] = "lost"
 		battle_state["player_hp"] = 0
 		battle_state["message"] = "사용할 덱이 없어 쓰러졌습니다."
-	if confiscations.is_empty() or battle_state.get("status") != "playing":
+	if battle_state.get("status") != "playing":
 		_show_battle()
 	else:
-		battle_draw_presentation.begin_confiscations(self, confiscations, PILE_CARD_SCALE)
+		battle_draw_presentation.begin_opening(self, confiscations, PILE_CARD_SCALE)
 
 
 func _find_battle_retreat_tile() -> Vector2i:
@@ -3620,6 +3620,7 @@ func _pile_target_style(outline: Color) -> StyleBoxFlat:
 
 
 func _on_battle_card_dropped(payload: Dictionary, target_kind: String, target_index: int) -> void:
+	var flip_file := -1
 	if not _battle_drop_available() or str(payload.get("kind", "")) != "battle-card":
 		return
 	var source := str(payload.get("source", ""))
@@ -3636,6 +3637,14 @@ func _on_battle_card_dropped(payload: Dictionary, target_kind: String, target_in
 			return
 		var moving_card := _battle_hand_card(card_id)
 		var next_state := BattleRules.move_cards_to_file(battle_state, payload, target_index)
+		if source == "file":
+			var index := int(payload.get("source_index", -1))
+			if index >= 0 and index < battle_pile_widgets.size():
+				var depth: int = next_state.piles[index].size() - 1
+				var button = battle_pile_widgets[index]
+				if depth >= 0 and depth + 1 < battle_state.piles[index].size() \
+						and button.file_drag_previews.get(depth) is CardBack:
+					flip_file = index
 		RunSave.consume_permanent_cards(run_state, next_state.get("permanent_consumed", {}), battle_state.get("permanent_consumed", {}))
 		var placed := _is_plain_placement(battle_state, next_state)
 		var held_origin: Dictionary = payload.get("held_origin", {})
@@ -3676,6 +3685,8 @@ func _on_battle_card_dropped(payload: Dictionary, target_kind: String, target_in
 	selected_source = {}
 	selected_battle_hand_card_id = -1
 	_show_battle()
+	if flip_file >= 0 and flip_file < battle_pile_widgets.size():
+		battle_draw_presentation.flip_top(self, battle_pile_widgets[flip_file])
 
 
 func _discard_target_count_for_file(pile_index: int) -> int:
@@ -3924,8 +3935,6 @@ func _discard_for_pending_play(card_id: int) -> void:
 	var resolved := BattleRules.discard_hand_card_for_pending_play(battle_state, card_id, play_view)
 	_present_dice(play_view, resolved)
 	RunSave.consume_permanent_cards(run_state, resolved.get("permanent_consumed", {}), battle_state.get("permanent_consumed", {}))
-	if BattleRules._hand_card_index(battle_state.hand, card_id) >= 0 and BattleRules._hand_card_index(resolved.hand, card_id) < 0:
-		game_audio.effect("discard")
 	var next_state := battle_card_presentation.prepare_action(self, battle_state, resolved, play_view)
 	selected_source = {}
 	selected_battle_hand_card_id = -1

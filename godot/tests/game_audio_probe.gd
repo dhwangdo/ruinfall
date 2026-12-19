@@ -47,9 +47,9 @@ func run() -> void:
 	await create_timer(0.7).timeout
 	capture.clear_buffer()
 	audio.effect("gate_unlock")
-	assert(absf(audio._sounds.gate_unlock.get_length() - 0.35) < 0.01)
+	assert(absf(audio._sounds.gate_unlock.get_length() - 0.785) < 0.01)
 	assert(await _has_audio(capture), "No output from gate unlock")
-	await create_timer(0.4).timeout
+	await create_timer(0.85).timeout
 	# Hits 1 and 31 use the same pitch, so only the gain changes.
 	var first_chip := await _chip_peak(audio, capture, 1)
 	var late_chip := await _chip_peak(audio, capture, 31)
@@ -64,7 +64,17 @@ func run() -> void:
 		audio.effect(sound)
 	for sound in audio._sounds.values():
 		assert(sound is AudioStreamOggVorbis and not sound.loop and sound.get_length() > 0.0)
-	assert(audio._sounds.size() == 49)
+	audio.effect("pile_deal")
+	assert(audio._sounds.size() == 45)
+	assert(GameAudio.SAMPLE_ALIASES["turn_enemy"] == "turn_player")
+	assert(audio._sounds.has("turn_player") and not audio._sounds.has("turn_enemy"))
+	assert(GameAudio.SAMPLE_ALIASES["portal"] == "leap" and not audio._sounds.has("portal"))
+	assert(audio._sounds.has("leap") and audio._sounds.has("portal_charge"))
+	assert(absf(audio._sounds.pickup.get_length() - 0.271) < 0.005)
+	assert(absf(audio._sounds.drop.get_length() - 0.184) < 0.005)
+	assert(absf(audio._sounds.place.get_length() - 0.179) < 0.005)
+	for cue in ["insert", "remove", "pile_deal"]:
+		assert(GameAudio.SAMPLE_ALIASES[cue] == "place" and not audio._sounds.has(cue))
 	_check_crossfade(audio)
 	await process_frame
 	assert(host.get_children(true).size() == 2)
@@ -126,7 +136,7 @@ func run() -> void:
 	audio._effects = null
 	host.free()
 	await create_timer(0.2).timeout
-	print("PASS: 11 looping tracks, battle alternation, sanctuary transitions, 49 effects, increasing statue chips, capped hit gain, gate unlock, portal charge cancellation and independent volume")
+	print("PASS: 11 looping tracks, battle alternation, sanctuary transitions, 45 samples, shared turn cue and card placement, increasing statue chips, capped hit gain, gate unlock, pickup, drop, shared portal landing, portal charge cancellation and independent volume")
 	quit()
 
 

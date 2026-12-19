@@ -18,7 +18,6 @@ const ICONS := {
 	"twin_sovereigns": preload("res://assets/ui/status/twin_sovereigns.svg"),
 	"shield_bash": preload("res://assets/ui/status/shield_bash.svg"),
 	"last_throes": preload("res://assets/ui/status/last_throes.svg"),
-	"rule_law_research": preload("res://assets/ui/status/rule_law_research.svg"),
 	"rule_recycling": preload("res://assets/ui/status/rule_recycling.svg"),
 	"rule_optics_research": preload("res://assets/ui/status/rule_optics_research.svg"),
 	"rule_osiris_sun": preload("res://assets/ui/status/rule_osiris_sun.svg"),
@@ -97,10 +96,9 @@ const ICONS := {
 	"edition_fantastic": preload("res://assets/ui/status/edition_fantastic.svg"),
 	"edition_freeEdit": preload("res://assets/ui/status/rule.svg"),
 	"edition_royal": preload("res://assets/ui/status/edition_legendCassiopeia.svg"),
-	"edition_ace": preload("res://assets/ui/status/edition_ace.svg"),
 	"edition_openingRoll": preload("res://assets/ui/status/dice.svg"),
-	"edition_bigPocket": preload("res://assets/ui/status/edition_bigPocket.svg"),
-	"edition_arcana": preload("res://assets/ui/status/edition_arcana.svg"),
+	"edition_riggedDice": preload("res://assets/ui/status/edition_riggedDice.svg"),
+	"edition_polarization": preload("res://assets/ui/status/edition_polarization.svg"),
 }
 
 

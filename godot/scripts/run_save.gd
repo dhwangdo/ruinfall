@@ -286,7 +286,9 @@ static func _remove_retired_cards(saved: Dictionary) -> void:
 	var keep_card := func(card: Variant) -> bool:
 		if not card is Dictionary:
 			return true
-		if card.get("effect") in ["iron_rampage", "sulfur_quill", "aries", "dice_serendipity", "diy"]:
+		if card.get("effect") in ["iron_rampage", "sulfur_quill", "aries", "dice_serendipity", "diy",
+				"dice_discard_lowest", "plate_armor", "dice_fusion", "composure", "nebula",
+				"dice_polarize", "law_research", "dice_critical", "supernova", "star_fortress", "dash", "dice_counter_roll"]:
 			return false
 		return not (str(card.get("rarity", "")) == "basic" and RETIRED_BASIC_NAMES.has(str(card.get("name", ""))))
 	for key in ["deck", "inventory_cards"]:
@@ -295,7 +297,7 @@ static func _remove_retired_cards(saved: Dictionary) -> void:
 		deck["cards"] = deck.get("cards", []).filter(keep_card)
 		if deck.has("editions"):
 			deck.editions = deck.editions.filter(func(id):
-				return id not in ["metallurgy", "sunkenLegend", "giant", "prism"] and not str(id).begins_with("legend"))
+				return id not in ["metallurgy", "sunkenLegend", "giant", "prism", "ace", "bigPocket", "arcana"] and not str(id).begins_with("legend"))
 	for key in ["floor_cards", "overworld_floor_cards", "time_room_floor_cards"]:
 		if saved.has(key):
 			saved[key] = saved[key].filter(func(drop): return not drop is Dictionary or keep_card.call(drop.get("card")))
@@ -305,7 +307,7 @@ static func _remove_retired_cards(saved: Dictionary) -> void:
 const PREVIOUS_CARD_NAMES := {
 	"해방감": "이계의 힘", "도박꾼의 유품": "유품", "지연 광선": "광행시간",
 	"외상": "경제학 연구", "받아넘기기": "반전", "균열 내기": "파쇄",
-	"액막이": "가호", "항마 방패": "수호", "규제 완화": "법학 연구",
+	"액막이": "가호", "항마 방패": "수호", "진압": "분쇄", "초신성": "대전략가",
 	"법전 뒤지기": "법리 해석", "마무리 일격": "일점 돌파", "별빛 베기": "돌파구",
 	"갈아입기": "갈무리", "쳐내기": "정리 타격", "뽑아내기": "싹쓸이",
 	"사기 주사위": "운명 조작", "주사위 강타": "대담한 일격",
@@ -323,7 +325,7 @@ static func _update_saved_cards(saved: Dictionary) -> void:
 	var descriptions := {}
 	var renamed_cards := {}
 	var rebalanced_basics := {}
-	var rebalanced_special_defenses := {}
+	var rebalanced_specials := {}
 	for blueprint in CardCatalog.BASIC_CARDS:
 		rebalanced_basics[blueprint["name"]] = blueprint
 	for pool in [CardCatalog.BASIC_CARDS, CardCatalog.SPECIAL_CARDS,
@@ -336,8 +338,9 @@ static func _update_saved_cards(saved: Dictionary) -> void:
 				var previous_name: String = PREVIOUS_CARD_NAMES[blueprint.name]
 				renamed_cards["%s|%s" % [blueprint.effect, previous_name]] = blueprint.name
 			if blueprint["name"] in ["무리한 방어", "과감한 회피", "철의 노래", "재주넘기", "얼음 방패",
-					"약점 보완", "십이각 방패", "안전책", "위압"]:
-				rebalanced_special_defenses[key] = blueprint
+					"약점 보완", "십이각 방패", "안전책", "위압", "유리 방패",
+					"별빛 베기", "균열 내기", "혼신의 방어", "굴려 막기"]:
+				rebalanced_specials[key] = blueprint
 	for blueprint in CardCatalog.PERMANENT_CARDS + [CardCatalog.GATE_KEY]:
 		descriptions["permanent|%s" % blueprint["effect"]] = blueprint["description"] + "\n{permanent}영구 소멸."
 	for cards in _saved_card_arrays(saved, true):
@@ -405,8 +408,6 @@ static func _update_saved_cards(saved: Dictionary) -> void:
 					card.erase("upgraded_draw")
 					card.erase("forged")
 					card.erase("upgraded")
-				"dash":
-					card.merge(CardCatalog.DASH, true)
 				"blank_contract":
 					card["name"] = CardCatalog.BLANK_CHECK_NAME
 					card["draw"] = CardCatalog.BLANK_CHECK["draw"]
@@ -423,16 +424,25 @@ static func _update_saved_cards(saved: Dictionary) -> void:
 					card["value"] = 3
 				"librarians_privilege":
 					card["value"] = 2
-				"law_research":
-					card["rarity"] = "special"
-					card["cost"] = 1
+				"dice_lucky_coin", "ruler_compass":
+					card.erase("draw")
+				"super_strategist":
+					if card.has("draw"):
+						card.erase("draw")
+						card["value"] = 4
+				"overload":
+					if card.get("self_debuffs", {}).has("paralysis"):
+						card.erase("exhaust")
+						card["self_debuffs"] = {"confusion": 2}
 			var key := _saved_description_key(card)
 			if renamed_cards.has(key):
 				card["name"] = renamed_cards[key]
 				key = _saved_description_key(card)
-			if rebalanced_special_defenses.has(key):
-				var blueprint: Dictionary = rebalanced_special_defenses[key]
+			if rebalanced_specials.has(key):
+				var blueprint: Dictionary = rebalanced_specials[key]
 				card["value"] = blueprint["value"]
+				if blueprint.has("remove_player_debuffs"):
+					card["remove_player_debuffs"] = blueprint.remove_player_debuffs.duplicate()
 				if blueprint.has("bonus_block"):
 					card["bonus_block"] = blueprint["bonus_block"]
 			if card.get("effect") == "kaleidoscope" and card.has("facets"):

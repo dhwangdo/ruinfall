@@ -34,7 +34,7 @@ func _play(state: Dictionary, base: int) -> Dictionary:
 
 
 func _initialize() -> void:
-	var result := _play(_battle("유리 방패", 0), 9)
+	var result := _play(_battle("유리 방패", 0), 10)
 	assert(result.exhausted.size() == 1 and result.discard.is_empty())
 	var state := _battle("배수진", 0)
 	_play(state, 9)
@@ -47,7 +47,7 @@ func _initialize() -> void:
 	_play(state, 16)
 	result = _play(_battle("반사광", 1), 5)
 	assert(result.hand.size() == 1 and result.hand[0].effect == "radiance")
-	result = _play(_battle("혼신의 방어", 1), 13)
+	result = _play(_battle("혼신의 방어", 1), 15)
 	result = Rules.draw_refilled_hand(Rules.end_turn(result))
 	assert(result.energy == result.max_energy - 1)
 	result = Rules.draw_refilled_hand(Rules.end_turn(result))
@@ -57,13 +57,8 @@ func _initialize() -> void:
 	assert(result.energy == state.energy and result.hand.size() == 1 and result.player_block == 0)
 	state.dice = [1, 17, 4]
 	assert(_play(state, 17).dice == state.dice)
-	state.deck_editions = ["ace"]
+	state.dice = [1, 20, 4]
 	assert(_play(state, 20).dice == state.dice)
-	state = _battle("별의 요새", 2)
-	state.stars = 1
-	state.temporary_solitaire_actions = 2
-	result = _play(state, 22)
-	assert(result.stars == 1 and result.temporary_solitaire_actions == 2)
 	state = _battle("갈아입기", 1)
 	result = Rules.play_card(state, 1)
 	assert(result.hand.size() == 1 and result.energy == state.energy and result.player_block == 0)
@@ -137,4 +132,4 @@ func _check_new_cards() -> void:
 	result.stars = 3
 	result.hand.append(_card("초신성", 34))
 	result = Rules.play_card(result, 34)
-	assert(result.stars == 0 and result.player_block == 12)
+	assert(result.stars == 7 and result.player_block == 0)

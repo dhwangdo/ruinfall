@@ -28,7 +28,7 @@ func _run() -> void:
 	game.battle_state.merge({"player_weak": 2, "player_vulnerable": 3, "player_corrosion": 1,
 		"player_paralysis": 1, "player_confusion": 2, "strength": 4, "agility": 5,
 		"magic_resistance": 2, "player_block": 12, "pending_strength_loss": 1,
-		"deck_editions": ["gambit", "freeEdit", "cycle", "prism", "arcana"],
+		"deck_editions": ["gambit", "freeEdit", "cycle", "prism", "polarization"],
 		"pending_foresight_draws": 4, "pending_iron_song": [{"turns": 2, "amount": 5}],
 		"pending_radiance": [{"turns": 2, "count": 3}]}, true)
 	for card in Catalog.RARE_CARDS:

@@ -118,7 +118,7 @@ func _check_hand_text(game: Game) -> void:
 	game.add_child(fan)
 	var cards: Array[Control] = []
 	var pool: Array = Catalog.RARE_CARDS + Catalog.SPECIAL_CARDS + Catalog.BASIC_CARDS
-	for title in ["올인", "백스텝", "법전 뒤지기", "분쇄", "베기", "수비", "방패진", "예지", "치환 합금"]:
+	for title in ["올인", "백스텝", "법전 뒤지기", "진압", "베기", "수비", "방패진", "예지", "치환 합금"]:
 		var blueprint: Dictionary = pool.filter(func(c): return c.name == title).front()
 		cards.append(game._card_widget(blueprint.duplicate(true), false, false, false))
 	fan.size = Vector2(980, 265)
@@ -155,6 +155,7 @@ func _check_titles(game: Game) -> void:
 	for blueprint in Catalog.PERMANENT_CARDS:
 		pool.append(Catalog._make_permanent_card(blueprint, 1))
 	pool.append(Catalog.create_radiance_card(2))
+	pool.append(Catalog.HUNTING_JOURNAL)
 	for card in pool:
 		var widget := game._card_widget(card.duplicate(true), false, false, false)
 		game.add_child(widget)
@@ -170,6 +171,7 @@ func _check_titles(game: Game) -> void:
 		var body := widget.find_child("BattleCardDescription", true, false) as RichTextLabel
 		assert(body.get_content_width() <= body.size.x + 1.0 and body.get_content_height() <= body.size.y + 1.0, title.text)
 		var parsed := body.get_parsed_text()
+		_check_description_lines(body, pool[index])
 		for i in range(1, parsed.length() - 1):
 			if parsed[i] == "\u2060":
 				assert(body.get_character_line(i - 1) == body.get_character_line(i + 1), title.text)
@@ -198,7 +200,7 @@ func _check_titles(game: Game) -> void:
 			var copy := face.duplicate()
 			assert(copy.illustration == face.illustration)
 			copy.free()
-		if title.text == "분쇄":
+		if title.text == "진압":
 			assert(widget.get_child(0).bookmark)
 			assert(title.get_theme_color("font_color") == Color("#fff9eb"))
 			assert(cost.text == "3" and cost.get_theme_color("font_color") == Color("#40254c"))
@@ -216,3 +218,33 @@ func _check_titles(game: Game) -> void:
 		assert(absf(body.get_global_rect().get_center().x - widget.get_global_rect().get_center().x) < 1.0, title.text)
 		widget.queue_free()
 	await process_frame
+
+
+func _check_description_lines(body: RichTextLabel, card: Dictionary) -> void:
+	var phrases: Array[String] = []
+	match card.name:
+		"비르고":
+			assert(body.get_paragraph_count() == 2)
+			phrases = ["이번 턴 동안", "마법 저항을", "2 얻습니다."]
+		"분해 광선":
+			assert(body.get_paragraph_count() == 1)
+			phrases = ["15+ 주사위를 소모해"]
+		"승부수":
+			assert(body.get_paragraph_count() == 2)
+			return
+		"사냥 일지": phrases = ["처치할 때마다 피해가", "영구히 5 증가합니다."]
+		"청동 철퇴": phrases = ["[한 번 더 공격합니다.]", "재련: [2 또는 3코스트]"]
+		"회전 베기": phrases = ["[모든 적을 공격합니다.]"]
+		"철의 노래": phrases = ["다음 턴[과 다다음 턴]", "시작 시 반복합니다.", "재련: [사용 불가 카드]"]
+		"치환 합금": phrases = ["[비용이 있는 카드]"]
+		"흑요석 단검": phrases = ["재련 x99: [공격 카드]"]
+		_: return
+	assert(body.get_theme_font_size("normal_font_size") >= 13, card.name)
+	var parsed := body.get_parsed_text()
+	var lines: Array[String] = []
+	for i in body.get_line_count():
+		var span := body.get_line_range(i)
+		var line := parsed.substr(span.x, span.y - span.x).strip_edges()
+		lines.append(line.replace("\u2060", "").replace("\u00a0", " ").replace("\u202f", " "))
+	for phrase in phrases:
+		assert(phrase in lines, "%s: %s" % [card.name, lines])

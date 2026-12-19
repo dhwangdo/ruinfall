@@ -25,13 +25,12 @@ func _initialize() -> void:
 
 
 func run() -> void:
-	var full := {"dice": [5, 6, 7, 8, 9, 10], "deck_editions": ["ace"]}
+	var full := {"dice": [5, 6, 7, 8, 9, 10]}
 	var trace := {}
 	Rules.DiceRules.gain_die(full, 1, trace)
-	assert(trace.is_empty())
-	full.deck_editions.append("arcana")
-	Rules.DiceRules.gain_die(full, 1, trace)
-	assert(trace.dice_rolls == [20] and full.dice == [6, 7, 8, 9, 10, 1])
+	assert(trace.dice_rolls == [1] and full.dice == [5, 6, 7, 8, 9, 10])
+	Rules.DiceRules.gain_die(full, 20, trace)
+	assert(trace.dice_rolls == [1, 20] and full.dice == [6, 7, 8, 9, 10, 20])
 	root.size = Vector2i(1280, 820)
 	var game := Game.new()
 	var audio := AudioLog.new()

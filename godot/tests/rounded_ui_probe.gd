@@ -81,6 +81,12 @@ func _check_pixels(game: Main) -> void:
 	row.size = Vector2(360, 110)
 	row.draw.connect(DropArea.draw_row_overlay.bind(row, Color.WHITE, Color.GOLD))
 	board.add_child(row)
+	var stacks := [Catalog.create_god_heart(1), Catalog.create_radiance_card(2),
+		Catalog._make_permanent_card(Catalog.SOLAR_FRAGMENT, 3)]
+	for i in stacks.size():
+		var stack := Compact.create(stacks[i], 3, Callable(), Callable(), false)
+		stack.position = Vector2(530 + i * 120, 590)
+		board.add_child(stack)
 	await process_frame
 	await process_frame
 	await RenderingServer.frame_post_draw
@@ -98,6 +104,14 @@ func _check_pixels(game: Main) -> void:
 	_check_color(pixels, hp.position + Vector2(100, 0), Color("#512522"))
 	_check_color(pixels, hp.position + Vector2(100, 10), Color("#ffc382"))
 	_check_color(pixels, row.position + Vector2(90, 1), Color.GOLD)
+	for i in stacks.size():
+		var ink := Compact.rarity_frame_color(stacks[i])
+		var cap := ink.lerp(Compact.paper_color_for(stacks[i]), 0.38)
+		var front := Vector2(530 + i * 120, 602)
+		_check_color(pixels, front + Vector2(5, 0), ink)
+		for offset in [7, 14]:
+			_check_color(pixels, front + Vector2(1 - offset, 0), ink)
+			_check_color(pixels, front + Vector2(5 - offset, 0), cap)
 	viewport.queue_free()
 
 

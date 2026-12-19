@@ -82,18 +82,9 @@ func run() -> void:
 	var enemy := {"hp": 35, "max_hp": 35, "actions": [{"damage": 3}]}
 	var state := Rules.start_battle([charm], 70, enemy, 70)
 	assert(state.strength == 1 and state.agility == 1)
-	for forged in [false, true]:
-		var core := card("plate_armor", 42)
-		core.forged = forged
-		state = Rules.start_battle([], 70, enemy, 70)
-		state.hand = [core]
-		state.energy = 0
-		var result := Rules.play_card(state, core.id)
-		assert(result.energy == (3 if forged else 1) and result.exhausted.size() == 1)
-		assert(result.discard.is_empty() and result.hand.is_empty())
-	var nova := card("supernova", 51)
+	var nova := card("super_strategist", 51)
 	game.battle_state = Rules.start_battle([], 70, enemy, 70)
-	game.battle_state.hand = [nova, card("dice_critical", 52), card("iron_song", 53)]
+	game.battle_state.hand = [nova, card("dice_godsend", 52), card("iron_song", 53)]
 	game.battle_state.energy = 0
 	game.battle_state.stars = 2
 	game._show_battle()
@@ -112,14 +103,14 @@ func run() -> void:
 	game.battle_keyboard_drag._commit_or_cancel(game, Vector2(560, 380))
 	await create_timer(0.32).timeout
 	assert(audio.sounds.size() == 4 and game.battle_hand_card_widgets[51].modulate.a == 1.0)
-	game.battle_state.stars = 3
+	game.battle_state.energy = 1
 	game._play_card(51)
 	for frame in 180:
 		await process_frame
 		if not game.battle_play_queue.busy:
 			break
-	assert(game.battle_state.energy == 3 and game.battle_state.stars == 0 and game.battle_state.hand.size() == 2)
+	assert(game.battle_state.energy == 0 and game.battle_state.stars == 6 and game.battle_state.hand.size() == 2)
 	game.queue_free()
 	await process_frame
-	print("PASS: avatar roll, all-card grid, full inventory, beetle, core exhaust, rejected plays and successful retry")
+	print("PASS: avatar roll, all-card grid, full inventory, beetle, supernova, rejected plays and successful retry")
 	quit()

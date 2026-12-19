@@ -80,14 +80,11 @@ func _initialize() -> void:
 	before.hand = [strike]
 	after = Rules.play_card(before, strike.id)
 	assert(after.player_weak == 0 and after.enemies[0].hp == 988)
-	for effect in ["composure", "cover_weakness"]:
-		before = state()
-		before.player_weak = 3
-		before.player_vulnerable = 3
-		after = play(before, effect)
-		var removes: Dictionary = card(effect).get("remove_player_debuffs", {})
-		assert(after.player_weak == 3 - int(removes.get("weak", 0)))
-		assert(after.player_vulnerable == 3 - int(removes.get("vulnerable", 0)))
+	before = state()
+	before.player_weak = 3
+	before.player_vulnerable = 4
+	after = play(before, "cover_weakness")
+	assert(after.player_weak == 3 and after.player_vulnerable == 1 and after.player_block == 6)
 	for effect in ["silver_sword", "ice_shield", "safeguard"]:
 		before = state()
 		after = play(before, effect)
@@ -184,7 +181,7 @@ func _initialize() -> void:
 	# Losing confusion during the effect suppresses its deferred discard.
 	before = state()
 	before.player_confusion = 1
-	var cleanse := card("composure")
+	var cleanse := card("cover_weakness")
 	cleanse.remove_player_debuffs.confusion = 1
 	before.hand = [cleanse, card("strike")]
 	after = Rules.play_card(before, cleanse.id)

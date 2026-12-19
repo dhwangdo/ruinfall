@@ -36,7 +36,7 @@ func run() -> void:
 	var deck: Dictionary = game.run_state.owned_decks[0]
 	assert(deck.id == "starter" and deck.capacity == 20 and deck.rare_slot_capacity == 0)
 	# Floor-card materialization also advances the shared ID counter.
-	assert(deck.cards.size() == 12 and game.run_state.next_card_id >= 13)
+	assert(deck.cards.size() == 14 and game.run_state.next_card_id >= 15)
 	assert(game.run_state.deck == deck.cards and game.run_state.active_deck_id == deck.id)
 	assert(game.run_state.player_hp == 70 and game.run_state.max_hp == 70)
 	assert(game.run_state.gods_lament_charges == 0)
@@ -48,13 +48,14 @@ func run() -> void:
 			assert(card.rarity == "permanent" and card.id == card.permanent_origin_id)
 			assert(game._card_header_style(card).bg_color == Color.TRANSPARENT)
 			assert(game.CompactCardView.band_color_for(card) == Color("#892b48"))
-			assert(game._card_style(card).border_color == Color("#555555"))
+			assert(game._card_style(card).border_color == game.CompactCardView.band_color_for(card))
 			solar_count += 1
 			continue
 		assert(card.rarity == "basic")
-		assert(card.id >= 1 and card.id <= 10)
+		assert(card.id >= 1 and card.id <= 12)
 		assert(game._card_header_style(card).bg_color == Color.TRANSPARENT)
 		assert(game._card_style(card).bg_color == Color("#f5f1e6"))
+		assert(game._card_style(card).border_color == Color("#555555"))
 		if card.basic_role == "attack":
 			attacks[card.name] = true
 		else:
@@ -95,8 +96,9 @@ func _check_starter_actions(cards: Array) -> void:
 	assert(Formatter.format(state.hand[3]).contains("4씩 2번"))
 	state = Battle.play_card(state, strike.id)
 	assert(state.enemies[0].hp == 92)
+	assert(prepare.cost == 0 and Formatter.format(prepare) == "방어를 3 얻습니다.")
 	state = Battle.play_card(state, prepare.id)
-	assert(state.player_block == 4 and state.stars == 1)
+	assert(state.energy == 2 and state.player_block == 3 and state.stars == 0)
 	state = Battle.play_card(state, draw.id)
 	assert(state.pending_draws == 1 and state.enemies[0].hp == 86)
 	state = Battle.draw_from_file(state, 2)
@@ -105,16 +107,25 @@ func _check_starter_actions(cards: Array) -> void:
 
 func _check_display_order(cards: Array) -> void:
 	var sample: Array = []
-	for name in ["규제 완화", "두 장 뽑기", "회피", "수비", "기초 연격", "베기", "태양의 파편"]:
+	for name in ["별의 샘", "두 장 뽑기", "회피", "수비", "기초 연격", "베기", "태양의 파편"]:
 		sample.append((cards + Catalog.SPECIAL_CARDS).filter(func(c): return c.name == name)[0].duplicate(true))
 	var names := func(c): return c.name
 	var sorted := DeckView.sorted_cards(sample)
-	assert(sorted.map(names) == ["태양의 파편", "두 장 뽑기", "규제 완화", "기초 연격", "베기", "수비", "회피"])
+	assert(sorted.map(names) == ["태양의 파편", "두 장 뽑기", "별의 샘", "기초 연격", "베기", "회피", "수비"])
 	sample[5].battle_cost_discount = 1
 	assert(Battle.sort_hand({}, sample).map(names).slice(3, 5) == ["베기", "기초 연격"])
 	var mixed := [Catalog.RARE_CARDS[0], Catalog.LEGENDARY_CARDS[0], Catalog.RARE_CARDS[1], Catalog.LEGENDARY_CARDS[1]]
 	assert(DeckView.sorted_cards(mixed).map(func(c): return c.rarity) == ["legendary", "legendary", "rare", "rare"])
-	assert(sample[0].name == "규제 완화" and sample.back().name == "태양의 파편")
+	assert(sample[0].name == "별의 샘" and sample.back().name == "태양의 파편")
+
+	var rares := Catalog.RARE_CARDS.filter(func(c): return c.name in ["흑요석 단검", "절대영도", "견고한 태세", "소원"]).duplicate(true)
+	var rare_order := ["소원", "견고한 태세", "절대영도", "흑요석 단검"]
+	assert(DeckView.sorted_cards(rares).map(names) == rare_order)
+	assert(Storage.group_cards(rares).map(func(group): return group.card.name) == rare_order)
+	for card in rares:
+		if card.name == "흑요석 단검":
+			card.battle_cost_discount = 1
+	assert(Battle.sort_hand({}, rares).map(names) == ["소원", "흑요석 단검", "견고한 태세", "절대영도"])
 
 	# Both special and permanent event cards precede regular permanent cards.
 	for event in [Catalog.create_god_heart(501), Catalog.create_gate_key(502)]:
@@ -170,6 +181,7 @@ func _check_region_entry_and_save(game: Game) -> void:
 	saved.floor_cards.append({"x": input.x, "y": input.y, "card": stored})
 	RunSave.normalize_loaded_run(saved, fallback_name)
 	assert(not saved.map.room_types.has(station) and not saved.map.service_slot_tiles.has(input))
+	assert(stored.name == "진압")
 	assert(saved.floor_cards.back().card.id == 99995 and not stored.has("stickers"))
 	assert(saved.inventory_cards.all(func(c): return c.get("effect") != "diy"))
 	assert(saved.terrain_service_uses["3,4"] == 2 and not saved.has("sticker_service_uses"))

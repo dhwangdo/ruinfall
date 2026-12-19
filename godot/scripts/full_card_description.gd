@@ -7,6 +7,7 @@ const Face = preload("res://scripts/full_card_face.gd")
 
 @export var bookmark := false
 @export var legendary := false
+@export var effect_list := false
 static var _numbers := RegEx.create_from_string("\\[b\\](\\d+(?:\\.\\d+)?)\\[/b\\]")
 
 
@@ -14,6 +15,7 @@ func configure(card: Dictionary, source: String) -> void:
 	name = "BattleCardDescription"
 	bookmark = Face.is_bookmarked(card)
 	legendary = card.get("rarity") == "legendary"
+	effect_list = card.get("effect") == "kaleidoscope"
 	bbcode_enabled = true
 	scroll_active = false
 	autowrap_mode = TextServer.AUTOWRAP_WORD
@@ -28,6 +30,8 @@ func configure(card: Dictionary, source: String) -> void:
 	offset_top = 53 if bookmark else 46
 	offset_bottom = -11 if bookmark else -9
 	offset_left = 8 if bookmark else 7
+	if DescriptionText.has_forge_requirement(source):
+		offset_left = 5
 	offset_right = -offset_left
 	set_description(source)
 
@@ -38,7 +42,7 @@ func _ready() -> void:
 
 
 func set_description(source: String) -> void:
-	var markup := DescriptionText.for_card(source, legendary)
+	var markup := DescriptionText.for_card(source, legendary, effect_list)
 	if get_meta("card_description_bbcode", "") == markup:
 		return
 	set_meta("card_description_bbcode", markup)

@@ -37,8 +37,11 @@ static func draw_front(canvas: CanvasItem, data: Dictionary, caption: String, ba
 		_draw_bookmark(canvas, inner, radius)
 	elif common:
 		var role := CardUse.role(data) if RoleMark.shows_on(data) else -1
-		draw_cap(canvas, Rect2(inset, inset, inner.size.x, 21), Color("#ebe6d9"), radius, radius)
-		draw_cap(canvas, Rect2(inset, inset, 22, 21), RoleMark.COST_COLORS[role] if role >= 0 else band, radius, 0)
+		if role >= 0:
+			draw_cap(canvas, Rect2(inset, inset, inner.size.x, 21), Color("#ebe6d9"), radius, radius)
+		var overlap := 1 if role < 0 else 0
+		draw_cap(canvas, Rect2(inset - overlap, inset - overlap, 22 + overlap, 21 + overlap),
+			RoleMark.COST_COLORS[role] if role >= 0 else band, radius + overlap, 0)
 		canvas.draw_rect(Rect2(inset + 22, 22, inner.size.x - 22, 2), RoleMark.COLORS[role] if role >= 0 else band)
 	elif not sky:
 		draw_cap(canvas, Rect2(inset, inset, inner.size.x, 21), band, radius, radius)

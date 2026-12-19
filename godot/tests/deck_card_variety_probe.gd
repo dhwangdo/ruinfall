@@ -15,12 +15,11 @@ func _initialize() -> void:
 	_check_kind_distribution(random)
 	for sample in range(1000):
 		var starter := Catalog.create_region_one_starter_deck_a(100, random)
-		assert(starter.size() == 12)
+		assert(starter.size() == 14)
 		var basics := starter.filter(func(card): return card.rarity == "basic")
-		assert(basics.size() == 10 and starter.filter(func(card): return card.effect == "solar_fragment").size() == 2)
+		assert(basics.size() == 12 and starter.filter(func(card): return card.effect == "solar_fragment").size() == 2)
 		var names := _check_basics(basics)
-		assert(names == {"수비": 3, "기초 연격": 3, "베기": 2, "회피": 2})
-		assert(basics.all(func(card): return card.cost == 1))
+		assert(names == {"수비": 3, "기초 연격": 3, "베기": 3, "회피": 3})
 		for index in range(starter.size()):
 			assert(starter[index].id == 100 + index)
 	for capacity in [12, 20, 25, 27, 30, 40, 80]:
@@ -44,14 +43,14 @@ func _initialize() -> void:
 	a.seed = 91
 	b.seed = 91
 	assert(Catalog.create_region_one_starter_deck_a(12, a) == Catalog.create_region_one_starter_deck_a(12, b))
-	print("PASS: card pool, 12-card starter, capacity distributions, basic roles, 1.33x copy bags, editing and generated deck invariants")
+	print("PASS: card pool, 14-card starter, capacity distributions, basic roles, 1.33x copy bags, editing and generated deck invariants")
 	quit()
 
 
 func _check_catalogue() -> void:
 	assert(Catalog.field_basics().is_empty())
 	assert(Catalog.BASIC_CARDS.size() == 4)
-	assert(Catalog.BASIC_CARDS.all(func(c): return c.cost == 1 and Catalog.STARTER_COPIES.has(c.name)))
+	assert(Catalog.BASIC_CARDS.all(func(c): return Catalog.STARTER_COPIES.has(c.name)))
 	var all: Array = Catalog.BASIC_CARDS + Catalog.SPECIAL_CARDS + Catalog.RARE_CARDS + Catalog.LEGENDARY_CARDS
 	for card in all:
 		assert(card.name not in ["타격", "날 세우기"])
@@ -62,7 +61,7 @@ func _check_catalogue() -> void:
 	assert(Formatter.format(manual).contains("힘과 강인함을 3"))
 	assert(Compact.rarity_band_color("basic") == Compact.rarity_band_color("special"))
 	var radiance := Catalog.create_radiance_card(1)
-	assert(Compact.rarity_frame_color(radiance) == Compact.RoleMark.FRAME_COLOR)
+	assert(Compact.rarity_frame_color(radiance) == Compact.RoleMark.TOKEN)
 	assert(Compact.band_color_for(radiance) == Compact.RoleMark.TOKEN)
 	var rare_token := Catalog.create_random_rare_token(2, RandomNumberGenerator.new())
 	assert(not Compact.is_native_token(rare_token) and Compact.rarity_frame_color(rare_token) == Color("#a57d42"))
@@ -80,6 +79,7 @@ func _check_basics(cards: Array) -> Dictionary:
 	var attacks := {}
 	var defenses := {}
 	for card in cards:
+		assert(card.cost == (0 if card.name == "회피" else 1))
 		names[card.name] = int(names.get(card.name, 0)) + 1
 		if card.basic_role == "attack":
 			attacks[card.name] = true

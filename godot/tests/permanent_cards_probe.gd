@@ -41,7 +41,7 @@ func _check_battle() -> void:
 	assert(not DescriptionText.to_bbcode("룰 카드와 보존.").contains("[b]"))
 	assert(Keywords.tooltip_sections(liberation).all(func(section): return section.title != "소멸"))
 	var stance: Dictionary = Catalog.RARE_CARDS.filter(func(card): return card.effect == "sturdy_stance")[0]
-	assert(Formatter.format(stance).contains("방어도를 15까지 보존합니다."))
+	assert(Formatter.format(stance).contains("방어를 15까지 보존합니다."))
 	assert(Keywords.tooltip_sections(stance).all(func(section): return section.title != "보존"))
 	var bookmarked := legal.duplicate(true)
 	bookmarked.stickers = ["bookmark"]

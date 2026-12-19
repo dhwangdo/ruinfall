@@ -17,7 +17,7 @@ func _initialize() -> void:
 		families[Editions.label(id)] = true
 		assert(not Editions.description(id).is_empty())
 		assert(Editions.label(id) == Editions.label(Editions.family(id)))
-	assert(tiers == {1: 8, 2: 7, 3: 8} and families.size() == 18)
+	assert(tiers == {1: 7, 2: 7, 3: 8} and families.size() == 17)
 	var observed := {}
 	var single_card_count := 0
 	for region in range(1, 11):
@@ -79,7 +79,7 @@ func _initialize() -> void:
 		assert(total == budget)
 	assert(Model.final_capacity([4], ["gambit3", "fantastic"]) == 16)
 	for id in Editions.IDS:
-		assert(id not in ["sunkenLegend", "metallurgy", "giant"] and not id.begins_with("legend"))
+		assert(id not in ["sunkenLegend", "metallurgy", "giant", "ace", "bigPocket", "arcana"] and not id.begins_with("legend"))
 	assert(single_card_count > 0)
 	var single_choices := {}
 	for sample in range(100):

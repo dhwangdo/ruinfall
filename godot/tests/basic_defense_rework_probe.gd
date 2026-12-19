@@ -32,5 +32,8 @@ func _initialize() -> void:
 			var after := Rules.play_card(state, card.id)
 			assert(after.energy == 2 and after.hand.is_empty() and after.player_block == 6)
 			assert(Formatter.format(card) == "방어를 6 얻습니다.")
+	var dodge := {"id": 101, "rarity": "basic", "name": "회피", "effect": "star_guard", "cost": 1, "value": 4}
+	RunSave._update_saved_cards({"deck": [dodge]})
+	assert(dodge.effect == "defend" and dodge.cost == 0 and dodge.value == 3)
 	print("PASS: retired cards, starter name migration and defense")
 	quit()
