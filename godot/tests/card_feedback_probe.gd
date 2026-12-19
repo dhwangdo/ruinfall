@@ -24,7 +24,7 @@ func _initialize() -> void:
 
 
 func card(effect: String, id: int) -> Dictionary:
-	for template in Catalog.SPECIAL_CARDS + Catalog.RARE_CARDS:
+	for template in Catalog.COMMON_CARDS + Catalog.RARE_CARDS:
 		if template.effect == effect:
 			return Catalog._make_card(template, id)
 	assert(false, effect)

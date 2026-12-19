@@ -4,6 +4,12 @@ const Rules = preload("res://scripts/battle_rules.gd")
 const Presentation = preload("res://scripts/battle_turn_presentation.gd")
 const Bindings = preload("res://scripts/tooltip_bindings.gd")
 
+class AudioLog extends "res://scripts/game_audio.gd":
+	var buffs := 0
+	func effect(sound: String) -> void:
+		if sound == "card_skill":
+			buffs += 1
+
 class Game extends "res://scripts/main.gd":
 	func _ready() -> void:
 		_install_theme()
@@ -16,6 +22,8 @@ func _initialize() -> void:
 func _run() -> void:
 	root.size = Vector2i(1280, 850)
 	var game := Game.new()
+	var audio := AudioLog.new()
+	game.game_audio = audio
 	game.size = Vector2(root.size)
 	root.add_child(game)
 	game.run_state = {"deck": [], "max_hp": 70, "player_name": "확인"}
@@ -25,6 +33,9 @@ func _run() -> void:
 		]}
 	]}, 70)
 	game.battle_state.hand = []
+	game.battle_state.piles = [preload("res://tests/fixtures/plain_battle_cards.gd").deck().slice(0, 2)]
+	game.battle_state.enemies[0].action_discard_count = 1
+	game.battle_state.enemies[0].discard_pile_index = 0
 	game._show_battle()
 	for frame in 5:
 		await process_frame
@@ -34,6 +45,16 @@ func _run() -> void:
 	assert(buff.get_global_rect().end.y <= debuff.get_global_rect().position.y)
 	var icons := preload("res://scripts/battle_indicator_badge.gd").ICONS
 	assert(buff.get_child(0).texture == icons.strength and debuff.get_child(0).texture == icons.vulnerable)
+	for line in [buff, debuff]:
+		assert(line.get_child(1).size.x >= 15 and line.get_child(2).size.x >= 10)
+		assert(line.get_child(0).material == null and not line.get_child(0).use_parent_material)
+		var index := 0
+		for column in line.get_children().slice(1):
+			for glyph in column.get_children():
+				assert(glyph.material == preload("res://shaders/enemy_intent_wave.tres"))
+				assert(glyph.get_instance_shader_parameter("glyph_index") == float(index))
+				index += 1
+		assert(index > 1)
 	assert(buff.get_child(1).text == "힘" and buff.get_child(2).text == "+3")
 	assert(debuff.get_child(1).text == "취약" and debuff.get_child(2).text == "2" and debuff.get_child(3).text == "부여")
 	assert(buff.get_child(1).get_theme_color("font_color") != debuff.get_child(1).get_theme_color("font_color"))
@@ -54,15 +75,21 @@ func _run() -> void:
 	for step in steps:
 		var index: int = steps.find(step)
 		if index == 0:
-			presenter._present_enemy_step(game, ticket, step)
-			await create_timer(0.12).timeout
+			presenter._present_enemy_step(game, ticket, step, true)
+			await create_timer(Presentation.EnemyStrike.DURATION * 0.55).timeout
 			var source: Control = game.battle_enemy_widgets[0]
 			var intent = source.find_child("EnemyIntentRow", true, false).get_child(0)
+			var sword = intent.get_node("AttackIcon")
+			assert(sword.material == null and not sword.use_parent_material)
+			assert(intent.get_child(1).get_child(0).material == preload("res://shaders/enemy_intent_wave.tres"))
 			assert(intent.consumed_hits == 1 and intent.visible, "Hit count updates at impact, before the lunge finishes")
+			assert(game.battle_pile_widgets[0].file_drag_cards.size() == 1)
+			assert(game.battle_state.piles[0].size() == 2)
+			assert(not game.battle_pile_widgets[0].has_node("BattleFileDiscardWarning"))
 			assert(game.battle_draw_presentation.active_flights.ghost.find_child("EnemyIntentRow", true, false).get_child(0).consumed_hits == 1)
 			await create_timer(0.4).timeout
 		elif index == 2:
-			presenter._present_enemy_step(game, ticket, step)
+			presenter._present_enemy_step(game, ticket, step, true)
 			await process_frame
 			var flow := game.find_child("BattlePlayerIndicators", true, false)
 			var effects: Array = Bindings.collect_effects(flow)
@@ -81,12 +108,17 @@ func _run() -> void:
 			assert(presenter.enemy_popups.is_empty())
 			await create_timer(0.6).timeout
 		elif index == 3:
+			assert(audio.buffs == 0)
 			presenter._present_enemy_step(game, ticket, step)
+			assert(audio.buffs == 1, "Buff sound must start on the first frame")
 			await process_frame
 			assert(not game.battle_enemy_widgets[0].find_child("EnemyIntentDescription", true, false).visible)
-			await create_timer(0.3).timeout
+			await create_timer(Presentation.EnemyStrike.DURATION * 0.55).timeout
+			assert(is_instance_valid(game.battle_draw_presentation.active_flights), "Buff motion should still be playing mid-strike")
+			await create_timer(0.4).timeout
+			assert(audio.buffs == 1, "Buff sound must play only once")
 		else:
-			assert(await presenter._present_enemy_step(game, ticket, step))
+			assert(await presenter._present_enemy_step(game, ticket, step, true))
 		var enemy: Control = game.battle_enemy_widgets[0]
 		var row := enemy.find_child("EnemyIntentRow", true, false)
 		assert(row.get_child(0).visible == (index == 0))

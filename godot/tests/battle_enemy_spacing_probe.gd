@@ -100,7 +100,7 @@ func _run() -> void:
 		if variant[1] >= 3:
 			_check_enemy_rows(game)
 			var statuses := []
-			for text in ["취약 4", "약화 4", "방어 5", "성장 1"]:
+			for text in ["취약 4", "약화 14", "방어 55", "성장 1"]:
 				statuses.append(Badge.status(text, text, true))
 			EnemyView.refresh_statuses(game.battle_enemy_widgets[0], statuses)
 			for frame in 8:
@@ -110,8 +110,9 @@ func _run() -> void:
 			for badge in badges.get_children():
 				var icon: Control = badge.get_child(0)
 				var count: Label = badge.get_child(1)
-				assert(count.position.y >= icon.get_rect().end.y and count.get_rect().end.y <= badge.size.y)
-				assert(is_equal_approx(icon.get_rect().get_center().x, count.get_rect().get_center().x))
+				assert(count.get_rect().end.is_equal_approx(badge.size))
+				assert(count.position.x >= 0 and count.horizontal_alignment == HORIZONTAL_ALIGNMENT_RIGHT)
+				assert(count.position.y > icon.get_rect().get_center().y and count.position.y < icon.get_rect().end.y)
 			_check_enemy_rows(game)
 			statuses.append(Badge.status("힘 12", "", true))
 			EnemyView.refresh_statuses(game.battle_enemy_widgets[0], statuses)

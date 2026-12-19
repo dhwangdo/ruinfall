@@ -2,8 +2,8 @@ extends Control
 
 const BattleSpeed = preload("res://scripts/battle_animation_speed.gd")
 signal finished(cancelled: bool)
-const DURATION := 0.220
-const BUFF_DURATION := 0.090
+const ACTION_SPEED := 0.6
+const DURATION := 0.220 / ACTION_SPEED
 const BEZIER_X1 := 0.2
 const BEZIER_Y1 := 0.76
 const BEZIER_X2 := 0.3
@@ -57,14 +57,13 @@ func play() -> void:
     _make_inert(ghost)
     source.modulate.a = 0.0
     _tween = create_tween().set_speed_scale(BattleSpeed.multiplier())
-    var duration := BUFF_DURATION if motion_kind == "buff" else DURATION
     var points := [Vector3(0, 0, 1), Vector3(0.38, -40, 1), Vector3(1, 0, 1)]
     if motion_kind == "buff":
         points = [Vector3(0, 0, 1), Vector3(0.4, 0, 1.08), Vector3(1, 0, 1)]
     for i in range(points.size() - 1):
         var a: Vector3 = points[i]
         var b: Vector3 = points[i + 1]
-        _tween.tween_method(Callable(self, "_set_segment").bind(a, b), 0.0, 1.0, float(b.x - a.x) * duration).set_trans(Tween.TRANS_LINEAR)
+        _tween.tween_method(Callable(self, "_set_segment").bind(a, b), 0.0, 1.0, float(b.x - a.x) * DURATION).set_trans(Tween.TRANS_LINEAR)
     _tween.finished.connect(func(): _finish(false), CONNECT_ONE_SHOT)
 
 func cancel() -> void:

@@ -45,6 +45,8 @@ func _run() -> void:
 	game.battle_state = Rules.start_battle([], 70, enemy, 70)
 	game.battle_state.hand = [solar]
 	game._show_battle()
+	assert(audio.played == ["place"])
+	audio.played.clear()
 	for i in 4:
 		await process_frame
 	await game._execute_card_play(solar.id)
@@ -53,7 +55,7 @@ func _run() -> void:
 	assert(audio.damages == [6, 6, 6, 6])
 	audio.played.clear()
 	audio.damages.clear()
-	var mace: Dictionary = Catalog.SPECIAL_CARDS.filter(func(c): return c.name == "청동 철퇴")[0].duplicate(true)
+	var mace: Dictionary = Catalog.COMMON_CARDS.filter(func(c): return c.name == "청동 철퇴")[0].duplicate(true)
 	mace.id = 99
 	for card in [mace, Catalog.create_radiance_card(98)]:
 		var trial := Rules.start_battle([], 70, enemy, 70)
@@ -69,6 +71,8 @@ func _run() -> void:
 	start.enemies[0].physical_block = 4
 	game.battle_state = start
 	game._show_battle()
+	assert(audio.played == ["place"])
+	audio.played.clear()
 	for i in 4:
 		await process_frame
 	await game._execute_card_play(slash.id)

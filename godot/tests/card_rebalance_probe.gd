@@ -14,7 +14,7 @@ var next_id := 100
 
 
 func card(effect: String) -> Dictionary:
-	for pool in [PlainCards.CARDS, Catalog.BASIC_CARDS, Catalog.SPECIAL_CARDS, Catalog.RARE_CARDS, Catalog.LEGENDARY_CARDS]:
+	for pool in [PlainCards.CARDS, Catalog.BASIC_CARDS, Catalog.COMMON_CARDS, Catalog.RARE_CARDS, Catalog.LEGENDARY_CARDS]:
 		for blueprint in pool:
 			if blueprint.effect == effect:
 				next_id += 1
@@ -58,11 +58,11 @@ func _check_retired_card_data() -> void:
 	assert(after.enemies[0].vulnerable == 0 and after.enemies[1].vulnerable == 0)
 
 
-func _check_special_defense() -> void:
+func _check_common_defense() -> void:
 	var base_values := {"무리한 방어": 9, "과감한 회피": 13, "철의 노래": 5, "재주넘기": 7,
 		"얼음 방패": 7, "약점 보완": 6, "행운의 방패": 8, "안전책": 5, "위압": 5, "유리 방패": 10, "혼신의 방어": 15, "굴려 막기": 8,
 		"백스텝": 5, "항마 방패": 10, "철벽": 24}
-	for blueprint in Catalog.SPECIAL_CARDS:
+	for blueprint in Catalog.COMMON_CARDS:
 		var name := str(blueprint.name)
 		if not base_values.has(name):
 			continue
@@ -95,7 +95,7 @@ func _check_card_names() -> void:
 	var legacy := RunSave.PREVIOUS_CARD_NAMES
 	var saved := {"deck": [], "inventory_cards": [], "floor_cards": [], "owned_decks": [{"cards": []}]}
 	var expected := []
-	for blueprint in Catalog.SPECIAL_CARDS + Catalog.RARE_CARDS:
+	for blueprint in Catalog.COMMON_CARDS + Catalog.RARE_CARDS:
 		if not legacy.has(blueprint.name):
 			continue
 		var copy: Dictionary = blueprint.duplicate(true)
@@ -118,10 +118,14 @@ func _check_card_names() -> void:
 			assert(copy.get("cost", 0) == 0)
 			assert(copy.description == current.description)
 	var permanent := {"effect": "legal_interpretation", "name": "금서 해방", "rarity": "permanent"}
-	var guard := {"effect": "defend", "name": "철벽", "rarity": "special"}
-	var quick := {"effect": "quick_step", "name": "퀵스텝", "rarity": "special"}
+	var guard := {"effect": "defend", "name": "철벽", "rarity": "common"}
+	var quick := {"effect": "quick_step", "name": "퀵스텝", "rarity": "common"}
 	var draw_file := {"effect": "draw_entire_file", "name": "뽑아내기", "rarity": "rare"}
-	RunSave._update_saved_cards({"deck": [permanent, guard, quick, draw_file]})
+	var drop := {"altar_tier": "special", "card": {"rarity": "special", "effect": "quick_step", "name": "퀵스텝"}}
+	guard.rarity = "special"
+	RunSave._update_saved_cards({"deck": [permanent, guard, quick, draw_file], "floor_cards": [drop]})
+	assert(guard.rarity == "common" and draw_file.rarity == "rare")
+	assert(drop.altar_tier == "common" and drop.card.rarity == "common")
 	assert(quick.name == "두 장 뽑기" and quick.draw == 2)
 	assert(draw_file.name == "뽑아내기")
 	assert(permanent.name == "금서 해방" and guard.name == "철벽")
@@ -144,7 +148,7 @@ func _check_star_cards_and_overload() -> void:
 
 	var retired := ["dice_discard_lowest", "plate_armor", "dice_fusion", "composure", "nebula",
 		"dice_polarize", "law_research", "dice_critical", "supernova", "star_fortress", "dash", "dice_counter_roll", "dice_lucky_seven"]
-	for blueprint in Catalog.SPECIAL_CARDS + Catalog.RARE_CARDS:
+	for blueprint in Catalog.COMMON_CARDS + Catalog.RARE_CARDS:
 		assert(blueprint.effect not in retired)
 	var saved := {"deck": retired.map(func(effect): return {"effect": effect})}
 	saved.deck.append_array([
@@ -164,7 +168,7 @@ func _initialize() -> void:
 	_check_star_cards_and_overload()
 	_check_card_names()
 	_check_retired_card_data()
-	_check_special_defense()
+	_check_common_defense()
 	var old_quill := {"effect": "sulfur_quill", "rarity": "permanent"}
 	var old_aries := {"effect": "aries", "rarity": "legendary", "edition_bound": true}
 	var old_serendipity := {"effect": "dice_serendipity", "rarity": "rare"}
@@ -313,7 +317,7 @@ func _initialize() -> void:
 	dodge.value = 0
 	before.hand = [dodge, card("strike"), card("strike")]
 	var bold_evade: Dictionary = {}
-	for item in Catalog.SPECIAL_CARDS:
+	for item in Catalog.COMMON_CARDS:
 		if item.name == "과감한 회피":
 			bold_evade = item.duplicate(true)
 	bold_evade.id = 9000
@@ -324,7 +328,7 @@ func _initialize() -> void:
 
 	assert(Catalog.LEGENDARY_CARDS.size() == 8 and Catalog.LEGENDARY_CARDS[0].effect == "leo" \
 		and Catalog.LEGENDARY_CARDS[0].cost == 0)
-	for pool in [Catalog.SPECIAL_CARDS, Catalog.RARE_CARDS]:
+	for pool in [Catalog.COMMON_CARDS, Catalog.RARE_CARDS]:
 		for item in pool:
 			assert(item.effect not in ["star_ark", "mass_deal"])
 	for entry in Codex.get_entries():

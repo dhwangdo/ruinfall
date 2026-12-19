@@ -4,11 +4,11 @@ const Badge = preload("res://scripts/battle_indicator_badge.gd")
 const TooltipBindings = preload("res://scripts/tooltip_bindings.gd")
 const CardCatalog = preload("res://scripts/card_catalog.gd")
 const CardKeywords = preload("res://scripts/card_keywords.gd")
-const RoleMark = preload("res://scripts/card_role_mark.gd")
 const Editions = preload("res://scripts/deck_editions.gd")
 
 
 func _initialize() -> void:
+	_check_persistent_effects()
 	var examples := [
 		Badge.status("취약 2", "받는 피해 증가"),
 		Badge.status("힘 2", "공격 피해 증가"),
@@ -68,7 +68,7 @@ func _initialize() -> void:
 		badge.free()
 	assert(Badge.ICONS.rule.get_image().get_pixel(18, 7).is_equal_approx(Color("#ce9aff")))
 	var rule_icons := {}
-	for card in CardCatalog.SPECIAL_CARDS + CardCatalog.RARE_CARDS + CardCatalog.LEGENDARY_CARDS:
+	for card in CardCatalog.COMMON_CARDS + CardCatalog.RARE_CARDS + CardCatalog.LEGENDARY_CARDS:
 		if not card.get("rule", false):
 			continue
 		var badge := Badge.create({"id": "rule", "category": "rule", "tooltip_kind": "card", "card": card})
@@ -96,12 +96,58 @@ func _initialize() -> void:
 	assert(not Editions.PERSISTENT_BATTLE_IDS.has("prism"))
 	for edition in ["firstSolitaire", "sharpLight", "cycle", "riggedDice", "polarization"]:
 		assert(Editions.PERSISTENT_BATTLE_IDS.has(edition))
-	var block := Badge.create(Badge.status("방어 6", "", true))
-	assert(block.get_child(-1).get_theme_color("font_color") == RoleMark.DEFENSE)
-	block.free()
+	for enemy in [false, true]:
+		for text in ["방어 6", "약화 2", "취약 3", "힘 1", "힘 -2", "강인함 -3"]:
+			var badge := Badge.create(Badge.status(text, "", enemy))
+			var expected := Badge.NEGATIVE if text.contains("-") else Badge.POSITIVE
+			assert(badge.get_child(-1).get_theme_color("font_color") == expected, text)
+			badge.free()
+	var die := Badge.create({"id": "dice", "number": "3", "tooltip_kind": "none"})
+	assert(die.get_child(-1).get_theme_color("font_color") == Badge.POSITIVE)
+	assert(die.get_child(-1).horizontal_alignment == HORIZONTAL_ALIGNMENT_CENTER)
+	die.free()
 	if not CardKeywords.plain_text(radiance.description).contains("이번 턴 동안 광채의 피해량이 4 증가"):
 		push_error("Radiance stacking explanation missing")
 		quit(1)
 		return
 	print("Battle indicator badge probe passed")
 	quit()
+
+
+func _check_persistent_effects() -> void:
+	var doubled := {"recycling": 2, "optics_research": 2, "osiris_sun": 2, "librarians_privilege": 4,
+		"dice_wheel": 2, "dice_rig_fate": 2, "steel_storm": 2, "sturdy_stance": 30, "evolution_theory": 2,
+		"force_field": 4, "economics_research": -6, "requiem": 12, "citadel": 4, "phoenix": 2, "eridanus": 3}
+	var state := {"active_rule_cards": []}
+	for card in CardCatalog.COMMON_CARDS + CardCatalog.RARE_CARDS + CardCatalog.LEGENDARY_CARDS:
+		if card.get("rule", false):
+			state.active_rule_cards.append_array([card, card])
+	var effects := Badge.persistent_effects(state)
+	assert(effects.size() == doubled.size())
+	for entry in effects:
+		assert(entry.number == str(doubled[entry.card.effect]), entry.card.name)
+		var badge := Badge.create(entry)
+		var expected := Badge.NEGATIVE if entry.number == "-6" else Badge.POSITIVE
+		assert(badge.get_child(-1).get_theme_color("font_color") == expected)
+		assert(badge.get_child(-1).anchor_right == 1.0 and badge.get_child(-1).anchor_bottom == 1.0)
+		badge.free()
+	var values := {"firstSolitaire": "1", "firstSolitaire2": "2", "cycle": "2", "cycle3": "3",
+		"sharpLight": "3", "sharpLight2": "6", "riggedDice": "1", "polarization": "", "reverse": "1",
+		"eclipse": "4", "starBarrier": "5", "rebirth": "1", "recycle": "1"}
+	for id in Editions.PERSISTENT_BATTLE_IDS:
+		var single := Badge.persistent_effects({"deck_editions": [id]})
+		assert(single.size() == 1 and single[0].number == values[id], id)
+		if not single[0].number.is_empty():
+			var badge := Badge.create(single[0])
+			assert(badge.get_child(-1).anchor_right == 1.0 and badge.get_child(-1).anchor_bottom == 1.0)
+			badge.free()
+	state.deck_editions = ["riggedDice", "rebirth", "recycle", "cycle3"]
+	state.merge({"blessings": ["inertia"], "file_plays": 3, "rebirth_used": true,
+		"recycle_used": true, "cycle_used": true})
+	effects = Badge.persistent_effects(state)
+	assert(effects.size() == doubled.size() - 1 and effects[0].number == "3")
+	for entry in effects:
+		if entry.category == "rule":
+			assert(entry.card.effect not in ["eridanus", "dice_rig_fate"])
+			if entry.card.effect == "sturdy_stance":
+				assert(entry.number == "40")

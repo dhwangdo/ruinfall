@@ -2,6 +2,7 @@ extends RefCounted
 
 const NAME_SIZE := 18
 const BODY_SIZE := 14
+const TOOLTIP_SIZE := 16
 const CARD_BODY := preload("res://assets/fonts/MaruBuri-SemiBold.ttf")
 const CARD_BOLD := preload("res://assets/fonts/MaruBuri-Bold.ttf")
 static var _fonts: Dictionary = {}

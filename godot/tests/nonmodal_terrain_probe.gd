@@ -123,7 +123,7 @@ func _initialize() -> void:
 		assert(evaluation.ready and evaluation.price == 0 and not evaluation.transmuter_source.is_empty())
 		var result := NonmodalRules.execute_terrain(run_state, tr_pos, rng)
 		assert(result.ok and run_state.gold == 0 and run_state.floor_cards[0].card == result.after_card)
-		assert(result.after_card.rarity == "special" and result.after_card.name != clean_card.name)
+		assert(result.after_card.rarity == "common" and result.after_card.name != clean_card.name)
 		assert(not NonmodalRules.evaluate_terrain(run_state, tr_pos).ready)
 		run_state.floor_cards[0].erase("service_latched")
 		assert(result.destruction.position == tr_slot and result.destruction.terrain_pos == tr_pos)
@@ -163,7 +163,7 @@ func _initialize() -> void:
 			{"id": 10, "name": "잽", "rarity": "basic", "cost": 1, "value": 6},
 			{"id": 11, "name": "귀속 카드", "rarity": "rare", "cost": 1, "edition_bound": true},
 			{"id": 12, "name": "초월", "rarity": "rare", "cost": 2},
-			{"id": 13, "name": "강타", "rarity": "special", "cost": 1},
+			{"id": 13, "name": "강타", "rarity": "common", "cost": 1},
 		],
 	}
 	for input_slot in d_slots:

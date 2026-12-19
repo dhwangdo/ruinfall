@@ -139,6 +139,9 @@ func _run() -> void:
 	game._try_move(ENCOUNTER)
 	game._finish_map_encounter(ENCOUNTER, game.map_encounter_generation)
 	assert(game.screen_name == "battle" and game.battle_state.battle_seed == first_seed)
+	# The opening deal commits its pending state when the animation ends.
+	while game.battle_draw_presentation.active:
+		await process_frame
 	game.battle_state = game.BattleRules.draw_opening_hand(game.battle_state)
 	game.battle_state.turn = 4
 	game.battle_state.pending_discard_count = 1

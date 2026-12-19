@@ -37,7 +37,7 @@ func run() -> void:
 		var previous := content.find_child("PreviousSpeed", true, false) as Button
 		var next := content.find_child("NextSpeed", true, false) as Button
 		previous.pressed.emit()
-		assert(speed.text == "x2.0" and view.animation_speed == "very_fast")
+		assert(speed.text == "x0.75" and view.animation_speed == "three_quarters")
 		next.pressed.emit()
 		assert(speed.text == "x1.0")
 		var music := content.find_child("MusicVolume", true, false) as HSlider
@@ -51,6 +51,7 @@ func run() -> void:
 		var area := view.find_children("*", "ScrollContainer", true, false)[0].get_global_rect() as Rect2
 		var top_gap := speed.get_global_rect().position.y - area.position.y
 		assert(top_gap < 50 and area.encloses(effects.get_global_rect()))
+		assert(content.find_children("*", "HSlider", true, false).size() == 2)
 		assert(previous.size.x >= 52 and next.size.y >= 48)
 		var shake := content.find_child("ScreenShake", true, false) as SettingsPanel.EffectSwitch
 		var flash := content.find_child("HitFlash", true, false) as Button

@@ -4,10 +4,12 @@ const CardUse = preload("res://scripts/card_use.gd")
 const FullFace = preload("res://scripts/full_card_face.gd")
 const LegendaryArt = preload("res://scripts/legendary_card_art.gd")
 const RoleMark = FullFace.RoleMark
+const RARE_PRINT = preload("res://assets/cards/frames/rare_small.png")
+const BOOKMARK = preload("res://assets/cards/frames/bookmark.png")
 const FONT = preload("res://scripts/card_typefaces.gd").CARD_BOLD
 const SIZE := Vector2(82, 82)
 const RADIUS := 5
-const NAME_WIDTH := 73
+const NAME_WIDTH := 70
 static var _name_sizes: Dictionary = {}
 static var _caps: Dictionary = {}
 
@@ -21,47 +23,49 @@ func _draw() -> void:
 	draw_front(self, card, title, band_color)
 
 
+static func frame_art(data: Dictionary) -> Texture2D:
+	if FullFace.is_bookmarked(data):
+		return RARE_PRINT
+	var arc := RoleMark.arc_for(data)
+	return RoleMark.SMALL_FRAMES[arc] if arc != RoleMark.Arc.NONE else LegendaryArt.texture_for(data)
+
+
 static func draw_front(canvas: CanvasItem, data: Dictionary, caption: String, band: Color, simple := false) -> void:
 	var rare := FullFace.is_bookmarked(data)
-	var common := RoleMark.uses_tile(data)
-	var sky := LegendaryArt.texture_for(data)
+	var art := frame_art(data)
+	var sky: bool = data.get("rarity") == "legendary"
 	var inset := FullFace.frame_width(data)
 	var inner := Rect2(Vector2.ZERO, SIZE).grow(-inset)
 	var radius := RADIUS - inset
-	if sky:
-		FullFace.RoundedTexture.draw_on(canvas, sky, inner, radius)
-	elif not simple:
-		FullFace.RoundedTexture.draw_on(canvas, FullFace.paper_grain(), inner, radius)
-	if rare:
-		draw_cap(canvas, Rect2(inner.position, Vector2(inner.size.x, 19)), FullFace.RARE_BAND, radius, radius)
-		canvas.draw_rect(Rect2(inner.position.x, 22, inner.size.x, 2), FullFace.RARE_FRAME)
-		draw_bookmark(canvas)
-	elif common:
-		var role := CardUse.role(data) if RoleMark.shows_on(data) else -1
-		if role >= 0:
-			draw_cap(canvas, Rect2(inset, inset, inner.size.x, 21), Color("#ebe6d9"), radius, radius)
-		var overlap := 1 if role < 0 else 0
-		draw_cap(canvas, Rect2(inset - overlap, inset - overlap, 22 + overlap, 21 + overlap),
-			RoleMark.COST_COLORS[role] if role >= 0 else band, radius + overlap, 0)
-		canvas.draw_rect(Rect2(inset + 22, 22, inner.size.x - 22, 2), RoleMark.COLORS[role] if role >= 0 else band)
-	elif not sky:
+	if not sky and not simple:
+		var paper := inner.grow(-1) if inset == 0 else inner
+		FullFace.RoundedTexture.draw_on(canvas, FullFace.paper_grain(), paper, radius - (1 if inset == 0 else 0))
+	if art:
+		FullFace.RoundedTexture.draw_on(canvas, art, inner, radius)
+	else:
 		draw_cap(canvas, Rect2(inset, inset, inner.size.x, 21), band, radius, radius)
 	if simple:
 		return
 	var cost := cost_text(data)
 	if not cost.is_empty():
+		var arc := RoleMark.arc_for(data)
 		var ink := FullFace.RARE_COST_INK if rare else RoleMark.COST_INK
-		var center := Vector2(14, 13) if common else Vector2(13, 12)
-		_text(canvas, cost, 15 if rare else 16, LegendaryArt.COST if sky else ink,
-			Vector2(15, 12) if rare else center)
+		var center := Vector2(13, 12)
+		if arc != RoleMark.Arc.NONE:
+			ink = RoleMark.cost_ink(arc)
+			center = Vector2(11, 11)
+		var pixels := 15 if rare else 16
+		if (rare or arc != RoleMark.Arc.NONE) and cost.length() > 1:
+			pixels = 12
+		_text(canvas, cost, pixels, LegendaryArt.COST if sky else ink, center)
 	var color := FullFace.RARE_INK if rare else FullFace.INK
 	_text(canvas, caption, name_size(caption), LegendaryArt.TITLE if sky else color, Vector2(41, 41))
 
 
 static func cost_text(data: Dictionary) -> String:
-	if data.has("cost") and CardUse.is_playable(data):
+	if data.get("cost") != null and CardUse.is_playable(data):
 		return str(data.cost)
-	return "–" if FullFace.is_bookmarked(data) or RoleMark.uses_tile(data) else ""
+	return ""
 
 
 static func draw_cap(canvas: CanvasItem, rect: Rect2, color: Color, left: int, right: int) -> void:
@@ -75,9 +79,8 @@ static func draw_cap(canvas: CanvasItem, rect: Rect2, color: Color, left: int, r
 	canvas.draw_style_box(_caps[key], rect)
 
 
-static func draw_bookmark(canvas: CanvasItem, empty := false) -> void:
-	canvas.draw_texture_rect(FullFace.bookmark_texture(true), Rect2(5, 0 if empty else 1, 20, 28), false,
-		Color(1, 1, 1, 0.68) if empty else Color.WHITE)
+static func draw_empty_bookmark(canvas: CanvasItem) -> void:
+	canvas.draw_texture_rect(BOOKMARK, Rect2(2, 0, 22, 27), false, Color(1, 1, 1, 0.68))
 
 
 static func _text(canvas: CanvasItem, value: String, pixels: int, ink: Color, center: Vector2) -> void:

@@ -116,7 +116,7 @@ static func tokens(state: Dictionary) -> Array:
 	var cards := []
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([state.battle_seed, state.turn, "void"])
-	var pool := Cards.BASIC_CARDS + Cards.SPECIAL_CARDS
+	var pool := Cards.BASIC_CARDS + Cards.COMMON_CARDS
 	for i in int(state.get("empty_before_draw", 0)):
 		var card := Cards._make_card(pool[rng.randi_range(0, pool.size() - 1)], state.next_generated_card_id)
 		state.next_generated_card_id -= 1

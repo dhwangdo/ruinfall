@@ -1143,11 +1143,15 @@ static func _expire_temporary_bonuses(state: Dictionary) -> void:
 static func _preserve_turn_end_block(state: Dictionary) -> void:
 	if state.get("blessings", []).has("eternity"):
 		return
+	state["player_block"] = mini(int(state.get("player_block", 0)), block_retention_limit(state))
+
+
+static func block_retention_limit(state: Dictionary) -> int:
 	var limit := 10 if state.get("blessings", []).has("inertia") else 0
 	for rule_card in state.get("active_rule_cards", []):
 		if rule_card.get("effect", "") == "sturdy_stance":
 			limit += CardCatalog.STURDY_STANCE_BLOCK_LIMIT
-	state["player_block"] = mini(int(state.get("player_block", 0)), limit)
+	return limit
 
 
 static func _begin_extra_turn(state: Dictionary, preferred_target_index: int, turn_end_hand: Array, draw_view: Variant = null) -> Dictionary:
@@ -1257,6 +1261,8 @@ static func _resolve_enemy_attack_step(state: Dictionary, enemies: Array, enemy_
 		_record_enemy_turn_message_step(turn_view, enemy_index, enemies[enemy_index],
 			"행동 취소", "enemy", "cancel", state)
 		return true
+	if int(action.get("damage", 0)) > 0:
+		_apply_action_discard(state, enemy_index, turn_view)
 	var temporary_strength := _temporary_enemy_strength(state)
 	var raw_damage := EnemyCatalog.attack_base_damage(action, expired_block) + int(state.get("enemy_strength", 0)) + temporary_strength
 	var hits := maxi(1, int(action.get("hits", 1)))
@@ -1302,6 +1308,22 @@ static func _resolve_enemy_attack_step(state: Dictionary, enemies: Array, enemy_
 	return true
 
 
+static func _apply_action_discard(state: Dictionary, enemy_index: int, turn_view: Variant) -> void:
+	var count := int(state.enemies[enemy_index].get("action_discard_count", 0))
+	if count <= 0:
+		return
+	var view := {}
+	var discarded := _discard_targeted_file_top(state, enemy_index, count, view)
+	if discarded != "":
+		state.message += " · 파일 맨 위 %s 버림" % discarded
+	if turn_view is Dictionary and view.has("file_index"):
+		for face in view.get("dice_rolls", []):
+			DiceRules.record_roll(turn_view, face)
+		turn_view.pending_file_discard = {
+			"index": view.file_index, "pile": state.piles[view.file_index].duplicate(true),
+		}
+
+
 static func _apply_enemy_action_effects_step(state: Dictionary, enemies: Array, enemy_index: int,
 		attack_results: Dictionary, turn_view: Variant) -> void:
 	_load_enemy_aliases(state, enemy_index)
@@ -1314,6 +1336,8 @@ static func _apply_enemy_action_effects_step(state: Dictionary, enemies: Array, 
 	var total_blocked := int(attack_results.get(enemy_index, {}).get("blocked", 0))
 	var protected_by_invulnerability := int(state.get("player_invulnerability_turns", 0)) > 0
 	var effect_messages: Array[String] = []
+	if int(action.get("damage", 0)) <= 0:
+		_apply_action_discard(state, enemy_index, turn_view)
 	state["enemy_first_action_completed"] = true
 	var toxic_slime_count := maxi(0, int(action.get("toxic_slime_count", 0)))
 	if toxic_slime_count > 0:
@@ -1398,7 +1422,7 @@ static func _apply_enemy_action_effects_step(state: Dictionary, enemies: Array, 
 		_record_enemy_turn_message_step(turn_view, enemy_index, enemies[enemy_index],
 			" · ".join(player_debuff_parts), "player", "debuff", state)
 	var discard_view: Dictionary = {}
-	var discard_count := int(action.get("discard_count", 0)) + int(enemies[enemy_index].get("action_discard_count", 0))
+	var discard_count := int(action.get("discard_count", 0))
 	if discard_count > 0:
 		var discarded_name := _discard_targeted_file_top(state, enemy_index, discard_count, discard_view)
 		if discarded_name != "":
@@ -1420,8 +1444,10 @@ static func _apply_enemy_action_effects_step(state: Dictionary, enemies: Array, 
 	if hp_loss > 0:
 		own_effect_message = "체력 -%d · %s" % [hp_loss, own_effect_message]
 	if own_effect_message != "":
+		var buff_applied := strength_gain > 0 or team_gain > 0 or turn_end_strength_gain > 0 \
+			or powder_gain > 0 or boon_gain > 0 or block_gain > 0
 		_record_enemy_turn_message_step(turn_view, enemy_index, enemies[enemy_index],
-			own_effect_message, "enemy", "buff", state)
+			own_effect_message, "enemy", "buff", state, -1, buff_applied)
 	if action.get("execution", false):
 		action.hits += 1
 	if action.has("original_action"):
@@ -1452,7 +1478,7 @@ static func _enemy_step_effect_snapshot(state: Dictionary) -> Dictionary:
 	for key in state:
 		if not state[key] is Array and not state[key] is Dictionary:
 			snapshot[key] = state[key]
-	for key in ["enemies", "hand", "deck_editions", "active_rule_cards", "pending_iron_song", "pending_radiance", "dice"]:
+	for key in ["enemies", "hand", "blessings", "deck_editions", "active_rule_cards", "pending_iron_song", "pending_radiance", "dice"]:
 		if state.has(key):
 			snapshot[key] = state[key].duplicate(true) if state[key] is Array or state[key] is Dictionary else state[key]
 	_save_enemy_aliases(snapshot)
@@ -1474,12 +1500,15 @@ static func _record_enemy_turn_view_step(turn_view: Variant, enemy_index: int, e
 		"magic_resistance": int(state.get("magic_resistance", 0)),
 		"effect_state": _enemy_step_effect_snapshot(state),
 	})
+	if turn_view.has("pending_file_discard"):
+		steps.back()["file_discard"] = turn_view.pending_file_discard
+		turn_view.erase("pending_file_discard")
 	turn_view["steps"] = steps
 
 
 static func _record_enemy_turn_message_step(turn_view: Variant, enemy_index: int, enemy: Dictionary,
 		message: String, message_target: String, message_kind: String, state: Dictionary,
-		debuff_applied: int = -1) -> void:
+		debuff_applied: int = -1, buff_applied: bool = false) -> void:
 	if message == "":
 		return
 	_record_enemy_turn_view_step(turn_view, enemy_index, enemy, false, 0, state)
@@ -1491,6 +1520,8 @@ static func _record_enemy_turn_message_step(turn_view: Variant, enemy_index: int
 	step["message_target"] = message_target
 	if debuff_applied >= 0:
 		step["debuff_applied"] = debuff_applied
+	if buff_applied:
+		step["buff_applied"] = true
 	step["message_kind"] = "debuff" if message_kind == "self_debuff" else message_kind
 	step["motion"] = message_kind if message_kind in ["buff", "debuff"] else "none"
 	steps[-1] = step
@@ -2923,10 +2954,13 @@ static func _discard_card(state: Dictionary, card: Dictionary, is_discard_x: boo
 	var triggers_discard := is_discard_x or explicit_discard
 	if triggers_discard:
 		state["discard_count"] = int(state.get("discard_count", 0)) + 1
+		var strength_gain := 0
 		for rule_card in state.get("active_rule_cards", []):
 			if str(rule_card.get("effect", "")) == "recycling":
-				state["strength"] = int(state.get("strength", 0)) + int(rule_card.get("value", 1))
-				state["message"] += " · %s: 힘 1 획득" % CardCatalog.RECYCLING_NAME
+				strength_gain += int(rule_card.get("value", 1))
+		if strength_gain != 0:
+			state["strength"] = int(state.get("strength", 0)) + strength_gain
+			state["message"] += " · %s: 힘 %d 획득" % [CardCatalog.RECYCLING_NAME, strength_gain]
 	if not bool(card.get("token", false)) and not state.get("extracted_card_ids", {}).has(card.get("id")):
 		state["discard"].append(card)
 	if triggers_discard and from_hand and not state.get("cycle_used", false):
@@ -3548,7 +3582,7 @@ static func _prepare_enemy_discard_targets(state: Dictionary) -> void:
 		if not files[file_index].is_empty():
 			non_empty_file_indexes.append(file_index)
 	var fallback_candidates := non_empty_file_indexes if not non_empty_file_indexes.is_empty() else all_file_indexes
-	var rarity_rank := {"status": 0, "starter": 1, "basic": 2, "special": 3, "permanent": 4, "rare": 5, "legendary": 6}
+	var rarity_rank := {"status": 0, "starter": 1, "basic": 2, "common": 3, "permanent": 4, "rare": 5, "legendary": 6}
 	var random := RandomNumberGenerator.new()
 	random.seed = int(state.get("battle_seed", 0)) + int(state.get("turn", 1)) * 104729 + 1618033
 	var enemies: Array = state.get("enemies", [])

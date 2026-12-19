@@ -9,6 +9,7 @@ const TIME_ROOM := -3
 const GOLD := Color("#ecd6a7")
 
 var location: int
+var after_landing := false
 var heading := ""
 var place := ""
 var _lettering := FontVariation.new()
@@ -60,6 +61,8 @@ func _ready() -> void:
 	set_process(not _stars.is_empty())
 	modulate.a = 0.0
 	var fade := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	if after_landing and location == 1:
+		fade.tween_interval(0.8)
 	fade.tween_property(self, "modulate:a", 1.0, 1.2)
 	fade.tween_interval(2.0)
 	fade.tween_property(self, "modulate:a", 0.0, 1.0)

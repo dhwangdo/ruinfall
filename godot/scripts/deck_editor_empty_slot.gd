@@ -40,6 +40,6 @@ func _draw() -> void:
 	var fill := Color("#1d1620") if rare else (Color("#1a1a1a") if inventory else Color("#191612"))
 	draw_rect(Rect2(Vector2.ZERO, size), fill)
 	if rare:
-		CompactFace.draw_bookmark(self, true)
+		CompactFace.draw_empty_bookmark(self)
 	elif slot_kind == "normal":
 		Quantity.draw_count(self, size * 0.5, count, 18, Color("#bdb4a5"))

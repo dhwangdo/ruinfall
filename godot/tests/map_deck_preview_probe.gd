@@ -87,17 +87,17 @@ func run() -> void:
 
 
 func _check_compact_cards() -> void:
-	for blueprint in Catalog.BASIC_CARDS + Catalog.SPECIAL_CARDS + Catalog.RARE_CARDS + Catalog.PERMANENT_CARDS + Catalog.LEGENDARY_CARDS:
+	for blueprint in Catalog.BASIC_CARDS + Catalog.COMMON_CARDS + Catalog.RARE_CARDS + Catalog.PERMANENT_CARDS + Catalog.LEGENDARY_CARDS:
 		var title := str(blueprint.name)
 		var pixels := Compact.Face.name_size(title)
 		assert(Compact.Face._width(title, pixels) <= Compact.Face.NAME_WIDTH, title)
 		assert(pixels == 14 or Compact.Face._width(title, pixels + 1) > Compact.Face.NAME_WIDTH, title)
-	var card := {"name": "쌍둥이 송곳니", "kind": "strike", "rarity": "special", "cost": 1}
+	var card := {"name": "쌍둥이 송곳니", "kind": "strike", "rarity": "common", "cost": 1}
 	assert(Compact.Face.name_size(card.name) < 14)
 	var stack := Compact.create(card, 12, Callable(), Callable(), false)
 	root.add_child(stack)
-	assert(stack.get_theme_stylebox("panel").border_width_left == 3)
-	assert(stack.get_node("CompactCardStackBacks").band_color == Color("#a64230"))
+	assert(stack.get_theme_stylebox("panel").border_width_left == 0)
+	assert(stack.get_node("CompactCardStackBacks").print_art == Compact.RoleMark.SMALL_FRAMES[0])
 	var label := stack.get_node("CompactCardWrapper/InventoryCardCount") as Compact.Quantity
 	assert(stack.size == Vector2(82, 82) and label.text == "×12" and label.position.y > 50)
 	assert(label.get_rect().end == Vector2(77, 77))
@@ -117,7 +117,7 @@ func _check_hand_text(game: Game) -> void:
 	var fan := game.BattleHandFanScript.new()
 	game.add_child(fan)
 	var cards: Array[Control] = []
-	var pool: Array = Catalog.RARE_CARDS + Catalog.SPECIAL_CARDS + Catalog.BASIC_CARDS
+	var pool: Array = Catalog.RARE_CARDS + Catalog.COMMON_CARDS + Catalog.BASIC_CARDS
 	for title in ["올인", "백스텝", "법전 뒤지기", "진압", "베기", "수비", "방패진", "예지", "치환 합금"]:
 		var blueprint: Dictionary = pool.filter(func(c): return c.name == title).front()
 		cards.append(game._card_widget(blueprint.duplicate(true), false, false, false))
@@ -151,10 +151,12 @@ func _line_indices(body: RichTextLabel) -> Array[int]:
 
 func _check_titles(game: Game) -> void:
 	var widgets: Array[Control] = []
-	var pool: Array = Catalog.BASIC_CARDS + Catalog.SPECIAL_CARDS + Catalog.RARE_CARDS + Catalog.LEGENDARY_CARDS
+	var pool: Array = Catalog.BASIC_CARDS + Catalog.COMMON_CARDS + Catalog.RARE_CARDS + Catalog.LEGENDARY_CARDS
 	for blueprint in Catalog.PERMANENT_CARDS:
 		pool.append(Catalog._make_permanent_card(blueprint, 1))
 	pool.append(Catalog.create_radiance_card(2))
+	pool.append(Catalog.create_rock_card(3))
+	pool.append(Catalog.EGG)
 	pool.append(Catalog.HUNTING_JOURNAL)
 	for card in pool:
 		var widget := game._card_widget(card.duplicate(true), false, false, false)
@@ -178,17 +180,30 @@ func _check_titles(game: Game) -> void:
 		var cost := widget.find_child("CardCost", true, false) as Label
 		var expected_left := 43.0 if cost else 12.0
 		var face := widget.get_child(0)
-		if face is Compact.FullFace and (face.role >= 0 or face.family_ink != Color.TRANSPARENT):
-			expected_left = 45.0
-			assert(widget.get_theme_stylebox("panel").border_width_left == 3)
-			assert(cost.get_theme_color("font_color") == Color("#fff8ed"))
+		if not pool[index].has("cost"):
+			assert(cost == null and face.printed_cost.is_empty(), title.text)
+			assert(Compact.Face.cost_text(pool[index]).is_empty(), title.text)
+		elif pool[index].cost == 0:
+			assert(Compact.Face.cost_text(pool[index]) == "0", title.text)
+			assert((cost.text if cost else face.printed_cost) == "0", title.text)
 		if pool[index].rarity == "legendary":
+			assert(widget.get_theme_stylebox("panel").border_width_left == 0)
 			assert(face.sky == Compact.LegendaryArt.SKIES[pool[index].effect])
 			assert(title.horizontal_alignment == HORIZONTAL_ALIGNMENT_CENTER, title.text)
 			assert(absf(title.get_global_rect().get_center().x - widget.get_global_rect().get_center().x) < 1.0, title.text)
 			assert(title.get_theme_color("font_color") == Color("#ffda83"))
 			assert(cost.get_theme_color("font_color") == Color("#d0dafe"))
 			assert(title.get_global_rect().get_center().x - title_width / 2 > cost.get_global_rect().get_center().x + 10)
+		elif face.arc != Compact.RoleMark.Arc.NONE or face.bookmark:
+			assert(title.horizontal_alignment == HORIZONTAL_ALIGNMENT_CENTER, title.text)
+			assert(widget.get_theme_stylebox("panel").border_width_left == 0)
+			assert(title.offset_top == 3 and title.offset_bottom == 3)
+			if face.arc != Compact.RoleMark.Arc.NONE:
+				assert(title.get_global_rect().position.x - widget.global_position.x >= 42.0, title.text)
+				assert(cost == null)
+				assert(face.printed_cost == Compact.Face.cost_text(pool[index]), title.text)
+			elif cost:
+				assert(cost.get_rect().get_center().y == title.get_rect().get_center().y)
 		else:
 			assert(title.horizontal_alignment == HORIZONTAL_ALIGNMENT_LEFT, title.text)
 			assert(absf(title.global_position.x - widget.global_position.x - expected_left) < 1.0, title.text)
@@ -196,7 +211,7 @@ func _check_titles(game: Game) -> void:
 		assert(body.get_theme_font("normal_font") == game.CardTypefaces.CARD_BODY)
 		if title.text == "광채":
 			assert(face.illustration == Compact.FullFace.RADIANCE)
-			assert(face.family_ink == Compact.RoleMark.TOKEN)
+			assert(face.arc == Compact.RoleMark.Arc.TOKEN)
 			var copy := face.duplicate()
 			assert(copy.illustration == face.illustration)
 			copy.free()

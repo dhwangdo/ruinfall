@@ -39,7 +39,7 @@ func _initialize() -> void:
 	Rules._expire_temporary_bonuses(state)
 	assert(state.strength == 0)
 	assert(game._card_description(strike).contains("피해를 4 줍니다."))
-	var manual: Dictionary = Catalog.SPECIAL_CARDS.filter(func(c): return c.effect == "combat_manual")[0].duplicate(true)
+	var manual: Dictionary = Catalog.COMMON_CARDS.filter(func(c): return c.effect == "combat_manual")[0].duplicate(true)
 	state.hand = [strike, manual]
 	assert(game._card_description(strike).contains("피해를 6 줍니다."))
 	state.hand = [strike]
@@ -98,7 +98,7 @@ func _check_weakness_paths(game, strike: Dictionary) -> void:
 
 
 func _check_target_mitigation(strike: Dictionary) -> void:
-	var manual: Dictionary = Catalog.SPECIAL_CARDS.filter(func(card): return card.effect == "combat_manual")[0]
+	var manual: Dictionary = Catalog.COMMON_CARDS.filter(func(card): return card.effect == "combat_manual")[0]
 	var state := Rules.start_battle([], 70, {"enemies": [
 		{"hp": 100, "actions": [{"damage": 0}]},
 		{"hp": 100, "actions": [{"damage": 0}]}

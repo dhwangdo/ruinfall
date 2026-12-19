@@ -26,7 +26,7 @@ func _eligible(condition: String, target: Dictionary) -> bool:
 
 
 func _initialize() -> void:
-	var pool := Catalog.BASIC_CARDS + Catalog.SPECIAL_CARDS + Catalog.RARE_CARDS + Catalog.LEGENDARY_CARDS
+	var pool := Catalog.BASIC_CARDS + Catalog.COMMON_CARDS + Catalog.RARE_CARDS + Catalog.LEGENDARY_CARDS
 	for blueprint in Catalog.PERMANENT_CARDS:
 		pool.append(Catalog._make_permanent_card(blueprint, 1))
 	pool.append_array([Catalog.create_rock_card(1), Catalog.create_soil_card(2),

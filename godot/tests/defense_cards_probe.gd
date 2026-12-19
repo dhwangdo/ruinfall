@@ -6,7 +6,7 @@ const Formatter = preload("res://scripts/card_description_formatter.gd")
 
 
 func _card(title: String, id := 1) -> Dictionary:
-	for template in Catalog.SPECIAL_CARDS + Catalog.RARE_CARDS:
+	for template in Catalog.COMMON_CARDS + Catalog.RARE_CARDS:
 		if template.name == title:
 			return Catalog._make_card(template, id)
 	assert(false, title)

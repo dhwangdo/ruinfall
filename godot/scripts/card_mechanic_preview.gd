@@ -409,7 +409,7 @@ func _sample_pile_card(index: int, mode: String = "") -> Dictionary:
 		else:
 			target_name = "회피"
 	if candidate.is_empty():
-		for cards in [CardCatalog.BASIC_CARDS, CardCatalog.SPECIAL_CARDS,
+		for cards in [CardCatalog.BASIC_CARDS, CardCatalog.COMMON_CARDS,
 				CardCatalog.RARE_CARDS, CardCatalog.LEGENDARY_CARDS]:
 			for card in cards:
 				if (target_effect != "" and str(card.get("effect", "")) == target_effect) \
@@ -438,7 +438,7 @@ func _example_card_for_mode(mode: String) -> Dictionary:
 		strike["id"] = -91200
 		strike["revealed"] = true
 		return strike
-	for cards in [CardCatalog.BASIC_CARDS, CardCatalog.SPECIAL_CARDS,
+	for cards in [CardCatalog.BASIC_CARDS, CardCatalog.COMMON_CARDS,
 			CardCatalog.RARE_CARDS, CardCatalog.LEGENDARY_CARDS]:
 		for card in cards:
 			if str(card.get("effect", "")) == str(source_card.get("effect", "")) \
@@ -477,7 +477,7 @@ func _forged_card() -> Dictionary:
 func _find_forge_target(card: Dictionary) -> Dictionary:
 	var candidates: Array[Dictionary] = []
 	candidates.append_array(CardCatalog.BASIC_CARDS)
-	candidates.append_array(CardCatalog.SPECIAL_CARDS)
+	candidates.append_array(CardCatalog.COMMON_CARDS)
 	candidates.append_array(CardCatalog.RARE_CARDS)
 	candidates.append_array(CardCatalog.LEGENDARY_CARDS)
 	for candidate in candidates:

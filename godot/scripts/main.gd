@@ -141,6 +141,7 @@ var active_battle_defense_strip: HBoxContainer
 var battle_pile_widgets: Array[Control] = []
 var active_battle_hand_area: Control
 var active_battle_play_area: Control
+var battle_layout_preview := BattleBoardLayoutScript.Layout.DEFAULT
 var active_battle_end_button: Button
 var battle_free_play_drop := BattleFreePlayDrop.new()
 var battle_piles_scroll: ScrollContainer
@@ -289,6 +290,8 @@ func _save_settings() -> void:
 	MotionSettings.save_settings(config)
 	config.set_value("audio", "effects", game_audio.effects_volume)
 	config.set_value("audio", "music", game_audio.music_volume)
+	if config.has_section_key("audio", "encounter_gap_ms"):
+		config.erase_section_key("audio", "encounter_gap_ms")
 	config.set_value("game", "map_hud_theme", MapHudStyle.DEFAULT_THEME)
 	config.save(SETTINGS_PATH)
 
@@ -416,6 +419,14 @@ func _input(event: InputEvent) -> void:
 		return
 	var focused := get_viewport().gui_get_focus_owner()
 	if focused is LineEdit or focused is TextEdit:
+		return
+	if event is InputEventKey and event.keycode in [KEY_F6, KEY_F7] and event.pressed and not event.echo:
+		if is_instance_valid(active_battle_play_area) and not get_viewport().gui_is_dragging() \
+				and not battle_turn_resolving and not battle_play_queue.busy and not battle_draw_presentation.active:
+			var layout := BattleBoardLayoutScript.Layout.LEFT if event.keycode == KEY_F6 else BattleBoardLayoutScript.Layout.BOTTOM
+			battle_layout_preview = BattleBoardLayoutScript.Layout.DEFAULT if battle_layout_preview == layout else layout
+			active_battle_play_area.set_preview(battle_layout_preview)
+		get_viewport().set_input_as_handled()
 		return
 	if BattleFileChoiceInput.handle_input(event, self) or battle_keyboard_drag.handle_input(event, self):
 		get_viewport().set_input_as_handled()
@@ -992,6 +1003,7 @@ func _install_theme() -> void:
 	var game_theme := Theme.new()
 	game_theme.default_font = WEB_UI_FONT
 	game_theme.default_font_size = 16
+	game_theme.set_font_size("font_size", "TooltipLabel", CardTypefaces.TOOLTIP_SIZE)
 	game_theme.set_font("font", "TooltipLabel", CardTypefaces.font("tooltip_body", 400))
 	theme = game_theme
 	var card_font: FontFile = preload("res://assets/fonts/PretendardVariable.woff2")
@@ -1017,7 +1029,7 @@ func _install_theme() -> void:
 	tooltip_style.content_margin_bottom = 7
 	blue_tooltip_theme.set_stylebox("panel", "TooltipPanel", tooltip_style)
 	blue_tooltip_theme.set_color("font_color", "TooltipLabel", Color("#f3f7fa"))
-	blue_tooltip_theme.set_font_size("font_size", "TooltipLabel", 14)
+	blue_tooltip_theme.set_font_size("font_size", "TooltipLabel", CardTypefaces.TOOLTIP_SIZE)
 	blue_tooltip_theme.set_font("font", "TooltipLabel", CardTypefaces.font("tooltip_body", 400))
 	RenderingServer.set_default_clear_color(COLOR_BG)
 
@@ -1036,7 +1048,7 @@ func _show_title() -> void:
 	var title := TitleScreen.new()
 	add_child(title)
 	if FileAccess.file_exists(run_save_path):
-		title.menu_item("이어하기", _leave_title.bind(_load_saved_run), true)
+		title.menu_item("이어하기", _leave_title.bind(_load_saved_run, false), true)
 		var restart := title.menu_item("새 탐험", Callable())
 		active_restart_progress = _hold_button_progress(restart, run_reset_hold, 500.0)
 	else:
@@ -1132,7 +1144,7 @@ func _ensure_floating_give_up_button() -> void:
 	active_floating_give_up_button = button
 
 
-func _leave_title(enter: Callable) -> void:
+func _leave_title(enter: Callable, impact := true) -> void:
 	if title_transition_active or screen_name != "title":
 		return
 	title_transition_active = true
@@ -1142,11 +1154,18 @@ func _leave_title(enter: Callable) -> void:
 	_descending_title.fall_started.connect(game_audio.effect.bind("title_fall"), CONNECT_ONE_SHOT)
 	_descending_title.begin_descent()
 	await enter.call()
-	var viewport := active_map_view.get_parent() as Control
-	_descending_title.attach_map(viewport)
+	var map_mouse_filter := active_map_view.mouse_filter
+	active_map_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if not impact:
+		active_map_view.set_resume_radius(_player_vision_radius() * 1.5)
+	_descending_title.attach_map(active_map_view.get_parent() as Control, impact)
 	await _descending_title.landed
-	game_audio.effect("title_land")
-	active_map_view.play_landing_shake()
+	active_map_view.mouse_filter = map_mouse_filter
+	if impact:
+		game_audio.effect("title_land")
+		active_map_view.play_landing_shake()
+	else:
+		active_map_view.set_resume_radius(0.0)
 	_descending_title.queue_free()
 	_descending_title = null
 	_attach_map_hud(active_map_surface, run_state["position"])
@@ -1265,10 +1284,11 @@ func _start_run() -> void:
 
 
 func _finish_run_start(map_seed: int, bg_start_region: int) -> void:
-	if _descending_title != null:
+	var after_landing := _descending_title != null
+	if after_landing:
 		await title_landed
 	_start_background_map_generation(map_seed, bg_start_region)
-	_announce_new_region()
+	_announce_new_region(after_landing)
 
 
 func _stop_background_map_generation() -> void:
@@ -1532,12 +1552,11 @@ func _load_saved_run(show_title := true) -> void:
 	if run_state.get("in_time_room", false):
 		_last_announced_region = int(run_state.get("time_room_entry_region", 1))
 	_show_map()
-	if not show_title:
-		return
-	if _descending_title != null:
-		title_landed.connect(_show_location_title, CONNECT_ONE_SHOT)
-	else:
-		_show_location_title()
+	if show_title:
+		if _descending_title != null:
+			title_landed.connect(_show_location_title, CONNECT_ONE_SHOT)
+		else:
+			_show_location_title()
 
 
 func _highest_saved_card_id(saved: Dictionary) -> int:
@@ -1614,7 +1633,8 @@ func _refresh_map_after_turn() -> void:
 
 func _show_map() -> void:
 	var keep_location_title := screen_name == "map" and not run_state.has("encounter_position")
-	game_audio.map_music(run_state)
+	if not run_state.has("encounter_position"):
+		game_audio.map_music(run_state)
 	if screen_name == "deck":
 		if get_viewport().gui_is_dragging():
 			get_viewport().gui_cancel_drag()
@@ -2097,16 +2117,17 @@ func _wait_on_map() -> void:
 	_show_map_wait_notice()
 
 
-func _announce_new_region() -> void:
+func _announce_new_region(after_landing := false) -> void:
 	var region := LocationTitle.location_at(run_state)
 	if region <= _last_announced_region:
 		return
 	_last_announced_region = region
-	_show_location_title()
+	_show_location_title(after_landing)
 
 
-func _show_location_title() -> void:
+func _show_location_title(after_landing := false) -> void:
 	var title := LocationTitle.new(run_state)
+	title.after_landing = after_landing
 	if title.place.is_empty():
 		title.free()
 		return
@@ -2474,6 +2495,8 @@ func _is_live_map_enemy(position: Vector2i) -> bool:
 func _start_battle(enemy_position: Vector2i) -> void:
 	if screen_name == "encounter":
 		return
+	game_audio.music()
+	game_audio.effect("encounter")
 	auto_travel_active = false
 	auto_travel_path.clear()
 	_clear_map_travel()
@@ -2494,9 +2517,17 @@ func _start_battle(enemy_position: Vector2i) -> void:
 	var transition := MapEncounterTransition.new()
 	transition.name = "MapEncounterTransition"
 	transition.configure(cell.get_center(), cell.size.x / 136.0, Callable(self, "_encounter_banner_rect"))
-	transition.finished.connect(_finish_map_encounter.bind(enemy_position, generation))
 	active_map_view.add_child(transition)
 	transition.play()
+	await transition.finished
+	while game_audio.encounter_playing():
+		if generation != map_encounter_generation or screen_name != "encounter":
+			return
+		await get_tree().process_frame
+	if generation != map_encounter_generation or screen_name != "encounter":
+		return
+	await get_tree().create_timer(GameAudio.ENCOUNTER_GAP_SECONDS, true, false, true).timeout
+	_finish_map_encounter(enemy_position, generation)
 
 
 func _encounter_banner_rect() -> Rect2:
@@ -2979,6 +3010,7 @@ func _show_battle(keep_draw_phase: bool = false) -> void:
 	if screen_name in ["reward", "defeat"]:
 		return
 	battle_draw_presentation.prepare_rebuild(self, keep_draw_phase)
+	battle_draw_presentation.sync_hand_audio(self)
 	# The viewport owns the held visual. Only the hand widget changes on rebuild.
 	var held_preview := battle_keyboard_drag.hand_preview(self)
 	var held_id := -1
@@ -3004,6 +3036,7 @@ func _show_battle(keep_draw_phase: bool = false) -> void:
 	add_child(battlefield_background)
 	move_child(battlefield_background, 0)
 	var board = BattleBoardLayoutScript.new()
+	board.backdrop = battlefield_background
 	active_battle_play_area = board
 	board.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	board.offset_left = 13
@@ -3227,6 +3260,10 @@ func _show_battle(keep_draw_phase: bool = false) -> void:
 	end_button.add_theme_stylebox_override("hover", _button_style(Color("#343b39"), Color("#ddd6be")))
 	end_button.add_theme_stylebox_override("pressed", _button_style(Color("#171c1c"), Color("#aaa794")))
 	end_button.add_theme_stylebox_override("disabled", _button_style(Color("#1b2020"), Color("#525751")))
+	board.energy = active_battle_energy_orb
+	board.end_turn = end_button
+	if battle_layout_preview != BattleBoardLayoutScript.Layout.DEFAULT:
+		board.set_preview(battle_layout_preview)
 	board.arrange.call_deferred()
 	battle_forge_presentation.on_view_built(self)
 	if battle_state.get("status") == "won":
@@ -3261,12 +3298,12 @@ func _add_battle_choice_focus() -> void:
 	if pending_draws > 0 or pending_file_draws > 0:
 		file_choice = true
 		var remaining := pending_draws if pending_draws > 0 else 1
-		prompt = "드로우할 파일을 선택하세요. (남은 %d회)" % remaining
+		prompt = "드로우할 파일을 선택하세요. (%d회 남음)" % remaining
 		for index in range(battle_pile_widgets.size()):
 			if BattleRules.can_draw_from_file(battle_state, index):
 				focus_controls.append(battle_pile_widgets[index])
 	elif pending_discards > 0 or int(battle_state.get("pending_smuggle", 0)) > 0:
-		prompt = "버릴 카드를 선택하세요. (남은 %d장)" % pending_discards if pending_discards > 0 else "가져올 카드를 선택하세요."
+		prompt = "버릴 카드를 선택하세요. (%d장 남음)" % pending_discards if pending_discards > 0 else "가져올 카드를 선택하세요."
 		prompt_above_focus = true
 		for card_id in battle_hand_card_widgets:
 			var widget: Control = battle_hand_card_widgets[card_id]
@@ -3277,7 +3314,7 @@ func _add_battle_choice_focus() -> void:
 	elif pile_operation != "":
 		file_choice = true
 		var operation_name := "버릴" if pile_operation == "discardTop" else "옮길"
-		prompt = "%s 파일을 선택하세요. (남은 1회)" % operation_name
+		prompt = "%s 파일을 선택하세요. (1회 남음)" % operation_name
 		for index in range(battle_pile_widgets.size()):
 			if not battle_state["piles"][index].is_empty():
 				focus_controls.append(battle_pile_widgets[index])
@@ -3423,25 +3460,8 @@ func _populate_battle_player_indicators(player_indicator_flow: HFlowContainer, d
 			"id": "expiry", "category": "status", "title": "턴 종료 시 감소",
 			"tooltip": "\n".join(expiring_bonuses), "tooltip_kind": "status",
 		}))
-	var battle_edition_ids: Array = battle_state.get("deck_editions", [])
-	if not battle_edition_ids.is_empty():
-		for edition_value in battle_edition_ids:
-			var edition_id := str(edition_value)
-			if not DeckEditions.PERSISTENT_BATTLE_IDS.has(edition_id):
-				continue
-			player_indicator_flow.add_child(BattleIndicatorBadge.create({
-				"id": "edition", "category": "edition", "text": DeckEditions.label(edition_id),
-				"color": DeckEditions.COLORS.get(edition_id, "#d7caa8"),
-				"tooltip_kind": "edition", "edition_id": edition_id,
-			}, 12))
-	var active_rules: Array = battle_state.get("active_rule_cards", [])
-	if not active_rules.is_empty():
-		for active_rule in active_rules:
-			var remaining := str(BattleRules.eridanus_remaining(battle_state)) if active_rule.get("effect") == "eridanus" else ""
-			player_indicator_flow.add_child(BattleIndicatorBadge.create({
-				"id": "rule", "category": "rule", "text": str(active_rule.get("name", "룰")), "number": remaining,
-				"tooltip_kind": "card", "card": active_rule,
-			}))
+	for indicator in BattleIndicatorBadge.persistent_effects(battle_state):
+		player_indicator_flow.add_child(BattleIndicatorBadge.create(indicator))
 
 
 func _refresh_battle_step_effects(snapshot: Dictionary) -> void:
@@ -3503,10 +3523,12 @@ func _battle_status_tooltip(status_text: String) -> String:
 	return BattleStatusText.battle_status_tooltip(status_text)
 
 
-func _pile_button(pile_index: int) -> Button:
-	var pile: Array = battle_state["piles"][pile_index]
+func _pile_button(pile_index: int, file_discard: Dictionary = {}) -> Button:
+	var pile: Array = file_discard.get("pile", battle_state["piles"][pile_index])
 	var pending_pile_operation := str(battle_state.get("pending_pile_operation", ""))
 	var discard_target_count := _discard_target_count_for_file(pile_index)
+	if not file_discard.is_empty():
+		discard_target_count = maxi(0, discard_target_count - 1)
 	var sealed := BattleRules.sealed_file_indexes(battle_state).has(pile_index)
 	var button = BattleDropButtonScript.new()
 	_style_button(button, "", Callable(self, "_on_pile_pressed").bind(pile_index), Vector2(PILE_CARD_WIDTH, PILE_CARD_HEIGHT))
@@ -3543,7 +3565,7 @@ func _pile_button(pile_index: int) -> Button:
 				stack_preview.set_deferred("size", CardVisualScale.BASE_SIZE)
 				button.file_drag_previews[stack_index] = stack_preview
 			else:
-				var card_back := _battle_card_back()
+				var card_back := _battle_card_back(stacked_card)
 				card_back.custom_minimum_size = Vector2(PILE_CARD_WIDTH, PILE_CARD_HEIGHT)
 				card_back.size = Vector2(PILE_CARD_WIDTH, PILE_CARD_HEIGHT)
 				card_back.position = card_position
@@ -3564,7 +3586,7 @@ func _pile_button(pile_index: int) -> Button:
 			button.set("drag_preview_widget", preview)
 			button.file_drag_previews[visible_stack_count] = preview
 		else:
-			var card_back := _battle_card_back()
+			var card_back := _battle_card_back(top_card)
 			card_back.custom_minimum_size = Vector2(PILE_CARD_WIDTH, PILE_CARD_HEIGHT)
 			card_back.size = Vector2(PILE_CARD_WIDTH, PILE_CARD_HEIGHT)
 			card_back.position = Vector2(0, top_card_y)
@@ -3606,8 +3628,8 @@ func _pile_button(pile_index: int) -> Button:
 	return button
 
 
-func _battle_card_back() -> PanelContainer:
-	return CardBack.new()
+func _battle_card_back(card: Dictionary) -> PanelContainer:
+	return CardBack.new(card)
 
 
 func _pile_target_style(outline: Color) -> StyleBoxFlat:
@@ -3736,7 +3758,7 @@ func _card_widget(card: Dictionary, interactive: bool = true,
 	body.mouse_filter = Control.MOUSE_FILTER_PASS
 	panel.add_child(body)
 	var cost := ""
-	if card.has("cost") and CardUse.is_playable(card):
+	if card.get("cost") != null and CardUse.is_playable(card):
 		cost = str(BattleRules.effective_card_cost(battle_state, card) \
 			if screen_name == "battle" and use_battle_context else int(card.cost))
 	FullCardFace.add_header(body, card, _card_header_style(card), cost)
@@ -4893,7 +4915,7 @@ func _card_style(card: Dictionary, highlighted := false) -> StyleBoxFlat:
 	style.bg_color = CompactCardView.paper_color_for(card)
 	# Grow outwards only. The face, its corner centers and text stay in place.
 	var extra := 2 if highlighted else 0
-	style.border_color = COLOR_GOLD if highlighted else CompactCardView.rarity_frame_color(card, CompactCardView.RoleMark.FRAME_COLOR)
+	style.border_color = COLOR_GOLD if highlighted else CompactCardView.rarity_frame_color(card)
 	style.set_border_width_all(FullCardFace.frame_width(card) + extra)
 	style.set_corner_radius_all(FullCardFace.RADIUS + extra)
 	style.set_expand_margin_all(extra)
@@ -4903,7 +4925,7 @@ func _card_style(card: Dictionary, highlighted := false) -> StyleBoxFlat:
 
 func _card_header_style(card: Dictionary) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
-	if CompactCardView.RoleMark.uses_tile(card) or FullCardFace.is_bookmarked(card):
+	if FullCardFace.frame_width(card) == 0:
 		style.bg_color = Color.TRANSPARENT
 	else:
 		style.bg_color = CompactCardView.band_color_for(card)

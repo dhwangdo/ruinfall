@@ -1,6 +1,14 @@
 extends SceneTree
 
 const PlainCards = preload("res://tests/fixtures/plain_battle_cards.gd")
+const Speed = preload("res://scripts/battle_animation_speed.gd")
+
+class AudioLog extends "res://scripts/game_audio.gd":
+	var taps := 0
+
+	func effect(sound: String) -> void:
+		if sound == "place":
+			taps += 1
 
 class Game extends "res://scripts/main.gd":
 	func _ready() -> void:
@@ -14,6 +22,8 @@ func run() -> void:
 	create_timer(10.0).timeout.connect(func() -> void: quit(2))
 	root.size = Vector2i(1280, 820)
 	var game := Game.new()
+	var audio := AudioLog.new()
+	game.game_audio = audio
 	root.add_child(game)
 	game.size = Vector2(1280, 820)
 	var catalog = load("res://scripts/card_catalog.gd")
@@ -52,10 +62,20 @@ func run() -> void:
 	for flight in layer._flights:
 		assert(flight["duration"] == 300.0, "file draw must use ordinary 300ms speed")
 		assert(not flight["enemy_delivery"], "enemy origin on card must not enable delivery motion")
+	assert(audio.taps == 1)
+	# Six cards at normal speed spread five intervals over 366.7 ms minus P1's lead-in.
+	assert(Speed.preset == "normal")
+	for index in range(1, incoming.size()):
+		await process_frame
+		layer._process(0.059)
+		assert(audio.taps == index)
+		layer._process(0.003)
+		assert(audio.taps == index + 1)
 	layer._process(0.56)
 	await process_frame
 	await process_frame
 	assert(not game.battle_draw_presentation.active)
+	assert(audio.taps == incoming.size())
 	for card in incoming:
 		assert(game.battle_hand_card_widgets[card["id"]].visible)
 		assert(game.battle_hand_card_widgets[card["id"]].modulate.a == 1.0)

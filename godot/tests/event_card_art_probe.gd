@@ -70,8 +70,7 @@ func _run() -> void:
 
 func _add_event_card(game: Main, board: Control, card: Dictionary) -> Control:
 	assert(Art.applies_to(card))
-	assert(not Compact.RoleMark.shows_on(card))
-	assert(Compact.RoleMark.shows_on(Catalog.SPECIAL_CARDS[0]))
+	assert(Compact.RoleMark.arc_for(card) == Compact.RoleMark.Arc.EVENT)
 	assert(not Art.applies_to(Catalog.LEGENDARY_CARDS[0]))
 	var full := game._card_widget(card, false, false, false)
 	var frame := Hover.create(full)
@@ -80,13 +79,17 @@ func _add_event_card(game: Main, board: Control, card: Dictionary) -> Control:
 	var body := full.get_child(0) as Compact.FullFace
 	assert(body != null and body.illustration == Art.ILLUSTRATIONS[card.effect])
 	assert(full.get_theme_stylebox("panel").bg_color == Art.PAPER)
-	assert(body.family_ink == Art.BAND)
+	assert(Compact.RoleMark.cost_ink(body.arc) == Art.BAND)
+	assert(body.printed_cost == (str(card.cost) if card.has("cost") else ""))
+	assert(full.get_theme_stylebox("panel").border_width_left == 0)
 	assert(body.get_child(0).get_theme_stylebox("panel").bg_color == Color.TRANSPARENT)
 	assert(full.get_theme_stylebox("panel").border_color == Art.BAND)
 	var title := full.find_child("CardTitle", true, false) as Label
 	assert(title.get_theme_color("font_color") == Compact.FullFace.INK)
+	assert(title.horizontal_alignment == HORIZONTAL_ALIGNMENT_CENTER)
 	var drag := full.duplicate()
 	assert(drag.get_child(0).illustration == body.illustration)
+	assert(drag.get_child(0).arc == body.arc and drag.get_child(0).printed_cost == body.printed_cost)
 	drag.free()
 
 	for i in 2:
@@ -98,8 +101,9 @@ func _add_event_card(game: Main, board: Control, card: Dictionary) -> Control:
 		assert(small.get_theme_stylebox("panel").bg_color == Art.PAPER)
 		assert(small.get_theme_stylebox("panel").border_color == Art.BAND)
 		assert(face.title == card.name)
-		assert(Compact.Face.cost_text(face.card) == (str(card.cost) if card.has("cost") else "–"))
+		assert(Compact.Face.cost_text(face.card) == body.printed_cost)
 		if i == 1:
+			assert(small.get_node("CompactCardStackBacks").print_art == Compact.RoleMark.SMALL_FRAMES[body.arc])
 			assert(small.get_node("CompactCardStackBacks").layers == 1)
 			assert(small.get_node("CompactCardWrapper/InventoryCardCount").text == "×2")
 	return full

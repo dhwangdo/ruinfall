@@ -16,9 +16,26 @@ func run() -> void:
 	capture.buffer_length = 1.0
 	AudioServer.add_bus_effect(0, capture)
 	await process_frame
+	audio.effect("card_skill")
+	await create_timer(0.3).timeout
+	var onset := -1
+	var peak := 0.0
+	var frames := capture.get_buffer(capture.get_frames_available())
+	for i in frames.size():
+		var level := absf(frames[i].x)
+		if onset < 0 and level > 0.0001:
+			onset = i
+		if onset >= 0 and i - onset < AudioServer.get_mix_rate() * 0.03:
+			peak = maxf(peak, level)
+	print("Skill sound first 30ms peak: ", peak)
+	assert(peak > 0.025, "Buff sound should be audible immediately")
+	await create_timer(0.65).timeout
+	capture.clear_buffer()
 	for card in [{"kind": "strike"}, {"effect": "defend"}, {"effect": "draw"}, {"rule": true}, {"effect": "sand_toss"}]:
 		audio.play_card(card)
-	assert(audio._sounds.size() == 3 and audio._sounds.has("card_skill"))
+	assert(audio._sounds.size() == 4 and audio._sounds.has("card_skill") and audio._sounds.has("card_buff"))
+	assert(audio._sounds.card_buff.get_length() > audio._sounds.card_skill.get_length() + 0.12)
+	assert(GameAudio.EFFECT_GAIN_DB.card_skill == -5.0)
 	assert(GameAudio.attack_gain_db(0) == -11.0)
 	assert(GameAudio.attack_gain_db(6) == -6.0)
 	assert(GameAudio.attack_gain_db(42) == -4.0)
@@ -66,6 +83,7 @@ func run() -> void:
 	assert(first_chip > 0.001 and late_chip > first_chip * 1.5, "Statue chips should grow louder")
 	capture.clear_buffer()
 	# Keep loading the retired rule and windup samples for the review checklist.
+	audio.play_pile_stop(0.03)
 	for sound in ["card_rule", "statue_break", "debuff", "magic_resist", "dice_roll_1", "dice_roll_2", "dice_roll_3",
 			"portal", "heal", "wayfinder", "leap", "transmute", "lightning", "pickup", "place", "forge",
 			"drop", "remove", "insert", "discard", "misfire", "enemy_hit", "enemy_attack", "enemy_death", "victory", "pile_clear",
@@ -79,8 +97,11 @@ func run() -> void:
 	assert(GameAudio.EFFECT_GAIN_DB["volume_commit"] == -2.0)
 	audio.effect("title_fall")
 	audio.effect("title_land")
-	assert(audio._sounds.size() == 49)
-	assert(absf(audio._sounds.title_land.get_length() - 1.461) < 0.005)
+	assert(audio._sounds.size() == 51)
+	assert(absf(audio._sounds.pile_stop.get_length() - 0.19) < 0.005)
+	assert(absf(audio._sounds.title_land.get_length() - 2.80) < 0.005)
+	assert(absf(audio._sounds.encounter.get_length() - 0.400) < 0.005)
+	assert(GameAudio.ENCOUNTER_GAP_SECONDS == 0.170)
 	assert(GameAudio.EFFECT_GAIN_DB.title_land == -5.5)
 	assert(not audio._sounds.title_land.loop)
 	assert(absf(audio._sounds.card_magic.get_length() - 0.330) < 0.005)
@@ -107,7 +128,10 @@ func run() -> void:
 		if audio._crossfade:
 			audio._crossfade.custom_step(2.1)
 		assert(audio._music_player.playing and audio._music_player.stream.loop)
-		assert(audio._music_player.stream is AudioStreamOggVorbis)
+		if key == "battle_night_cave":
+			assert(audio._music_player.stream is AudioStreamMP3)
+		else:
+			assert(audio._music_player.stream is AudioStreamOggVorbis)
 		assert(is_zero_approx(audio._music_player.stream.loop_offset))
 		assert(audio._music_player.stream.get_length() > 19)
 		audio.set_music_volume(0)
@@ -140,7 +164,7 @@ func run() -> void:
 		var expected_seconds := 104.72 if region == 1 else 307.2
 		assert(absf(audio._music_player.stream.get_length() - expected_seconds) < 1.0)
 	var rotation: Array[String] = []
-	var lengths := {"battle_night_cave": 104.854, "battle_decisions": 84.0, "battle_drums_of_the_deep": 163.137}
+	var lengths := {"battle_night_cave": 110.21, "battle_decisions": 84.0, "battle_drums_of_the_deep": 163.137}
 	for battle in 6:
 		if battle == 2:
 			audio.battle_music(true)
@@ -178,7 +202,7 @@ func run() -> void:
 	audio._effects = null
 	host.free()
 	await create_timer(0.2).timeout
-	print("PASS: 13 looping tracks, three regular tracks, boss restart, sanctuary transitions, 49 samples, title chime, wind, landing and magic beam, menu navigation, shared turn cue and card placement, increasing statue chips, capped hit gain, gate unlock, pickup, drop, shared portal landing, portal charge cancellation and independent volume")
+	print("PASS: 13 looping tracks, three regular tracks, boss restart, sanctuary transitions, 51 samples including the CLEAR stop cue, title chime, wind, landing and magic beam, menu navigation, shared turn cue and card placement, increasing statue chips, capped hit gain, gate unlock, pickup, drop, shared portal landing, portal charge cancellation and independent volume")
 	quit()
 
 

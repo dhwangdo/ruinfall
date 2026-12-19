@@ -1,0 +1,9 @@
+[gd_resource type="ShaderMaterial" load_steps=2 format=3]
+
+[ext_resource type="Shader" path="res://shaders/enemy_intent_wave.gdshader" id="1_wave"]
+
+[resource]
+shader = ExtResource("1_wave")
+shader_parameter/amplitude = 1.75
+shader_parameter/period = 2.4
+shader_parameter/phase_degrees = 20.0

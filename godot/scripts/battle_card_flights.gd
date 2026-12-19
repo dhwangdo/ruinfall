@@ -4,11 +4,19 @@ class_name BattleCardFlights
 const BattleSpeed = preload("res://scripts/battle_animation_speed.gd")
 
 signal finished(cancelled: bool)
+signal stop_cue_due(skip_seconds: float)
+signal hand_cue_due(card_id: int)
 
 const DRAW_DURATION_MS := 300.0
 const DELIVERY_DURATION_MS := 820.0
 const STAGGER_MS := 50.0
 const DRAW_EASING := Vector4(0.2, 0.72, 0.25, 1.0)
+const CLEAR_OVERSHOOT := 0.10
+const CLEAR_RECOIL_MS := 70.0
+const CLEAR_TILT := 1.5
+const STOP_PEAK_SECONDS := 0.07885
+const PLACE_PEAK_SECONDS := 0.059
+const HAND_CUE_INTERVAL_SECONDS := 0.075
 
 var _flight_items: Array[Dictionary] = []
 var _card_builder: Callable
@@ -17,6 +25,10 @@ var _flights: Array[Dictionary] = []
 var _elapsed_ms := 0.0
 var _running := false
 var _completed := true
+var _stop_at := 1.0
+var _brake_at := 1.0
+var _brake_ms := 0.0
+var _last_brake_ms := -1.0
 
 
 func _ready() -> void:
@@ -35,9 +47,16 @@ func configure(items: Array, card_builder: Callable, reduced_motion := false) ->
 	_reduced_motion = reduced_motion
 
 
-func play() -> void:
+func play(stop_at := 1.0, instant := false) -> void:
 	if _running:
 		cancel()
+	_stop_at = stop_at
+	_last_brake_ms = -1.0
+	if _stop_at < 1.0:
+		_brake_at = minf(1.0, _stop_at + CLEAR_OVERSHOOT)
+		# Invert the draw curve so recoil starts at the same distance at any frame rate.
+		var inverse := Vector4(DRAW_EASING.y, DRAW_EASING.x, DRAW_EASING.w, DRAW_EASING.z)
+		_brake_ms = DRAW_DURATION_MS * _bezier_ease(_brake_at, inverse)
 	_flights.clear()
 	_elapsed_ms = 0.0
 	_completed = false
@@ -84,8 +103,12 @@ func play() -> void:
 		var hidden_modulate := original_modulate
 		hidden_modulate.a = 0.0
 		target.modulate = hidden_modulate
+		var delay := float(item.get("delay_ms", float(index) * STAGGER_MS))
+		if _stop_at < 1.0 and not instant:
+			_last_brake_ms = maxf(_last_brake_ms, delay + _brake_ms)
 		_flights.append({
 			"ghost": ghost,
+			"hand_card_id": item.get("hand_card_id", null),
 			"target": target,
 			"original_visibility": original_visibility,
 			"original_modulate": original_modulate,
@@ -93,14 +116,38 @@ func play() -> void:
 			"arc": _arc_transform(start_transform, target_transform, target.size),
 			"to": target_transform,
 			"duration": DELIVERY_DURATION_MS if bool(item.get("enemy_delivery", false)) else DRAW_DURATION_MS,
-			"delay": float(item.get("delay_ms", float(index) * STAGGER_MS)),
+			"delay": delay,
 			"enemy_delivery": bool(item.get("enemy_delivery", false)),
 		})
 
 	if _flights.is_empty():
 		_finish(false)
 		return
-	set_process(true)
+	if _stop_at == 1.0:
+		_schedule_hand_cues()
+	if instant:
+		_advance_flights(INF)
+	else:
+		_check_stop_cue()
+		set_process(true)
+
+
+func _schedule_hand_cues() -> void:
+	var hand := _flights.filter(func(flight): return flight.hand_card_id != null)
+	if hand.is_empty():
+		return
+	var last: Dictionary = hand.back()
+	var peak_ms := BattleSpeed.advance(PLACE_PEAK_SECONDS) * 1000.0
+	var last_start_ms := maxf(0.0, last.delay + last.duration - peak_ms)
+	if hand.size() == 1:
+		last.cue_ms = last_start_ms
+		return
+	# Start a batch immediately and fit its last tap inside the existing animation.
+	var interval_ms := minf(BattleSpeed.advance(HAND_CUE_INTERVAL_SECONDS) * 1000.0,
+			last_start_ms / (hand.size() - 1))
+	hand_cue_due.emit(hand[0].hand_card_id)
+	for i in range(1, hand.size()):
+		hand[i].cue_ms = i * interval_ms
 
 
 func cancel() -> void:
@@ -115,15 +162,45 @@ func cancel() -> void:
 func _process(delta: float) -> void:
 	if not _running:
 		return
-	_elapsed_ms += BattleSpeed.advance(delta) * 1000.0
+	_advance_flights(BattleSpeed.advance(delta) * 1000.0)
+
+
+func _check_stop_cue() -> void:
+	if _last_brake_ms < 0.0:
+		return
+	# Audio runs at 1x. Seek past any lead-in that no longer fits before the impact.
+	var remaining := BattleSpeed.seconds((_last_brake_ms - _elapsed_ms) / 1000.0)
+	if remaining <= STOP_PEAK_SECONDS:
+		_last_brake_ms = -1.0
+		stop_cue_due.emit(STOP_PEAK_SECONDS - maxf(0.0, remaining))
+
+
+func _advance_flights(milliseconds: float) -> void:
+	_elapsed_ms += milliseconds
+	_check_stop_cue()
+	var all_paused := _stop_at < 1.0
 	for index in range(_flights.size() - 1, -1, -1):
 		var flight := _flights[index]
+		if flight.has("cue_ms") and _elapsed_ms >= flight.cue_ms:
+			flight.erase("cue_ms")
+			hand_cue_due.emit(flight.hand_card_id)
 		var local_elapsed := _elapsed_ms - float(flight["delay"])
 		if local_elapsed < 0.0:
+			all_paused = false
 			continue
 		var duration: float = flight["duration"]
 		var progress := clampf(local_elapsed / duration, 0.0, 1.0)
 		var eased_progress := _bezier_ease(progress)
+		var tilt := 0.0
+		if _stop_at < 1.0:
+			var recoil := (local_elapsed - _brake_ms) / CLEAR_RECOIL_MS
+			if recoil < 1.0:
+				all_paused = false
+			if recoil >= 0.0:
+				eased_progress = lerpf(_brake_at, _stop_at, smoothstep(0.0, 1.0, recoil))
+				if recoil < 1.0:
+					var direction := -1.0 if flight.to.origin.x < flight.from.origin.x else 1.0
+					tilt = direction * deg_to_rad(CLEAR_TILT) * sin(PI * recoil)
 		var eased_transform: Transform2D
 		if bool(flight["enemy_delivery"]):
 			eased_transform = _delivery_transform(flight, eased_progress)
@@ -131,12 +208,18 @@ func _process(delta: float) -> void:
 			eased_transform = _interpolate_pose(flight["from"], flight["to"], eased_progress)
 		var ghost := flight["ghost"] as Control
 		if is_instance_valid(ghost):
+			if tilt != 0.0:
+				var half := ghost.size * 0.5
+				eased_transform = eased_transform.translated_local(half).rotated_local(tilt).translated_local(-half)
 			_set_control_pose(ghost, eased_transform)
 			ghost.modulate.a = _delivery_opacity(eased_progress) if bool(flight["enemy_delivery"]) \
 				else lerpf(0.8, 1.0, eased_progress)
-		if progress >= 1.0:
+		if progress >= 1.0 and _stop_at == 1.0:
 			_restore_flight(flight)
 			_flights.remove_at(index)
+	if all_paused:
+		# CLEAR keeps the ghosts in this layer for the return flight.
+		_flights.clear()
 	if _flights.is_empty():
 		_finish(false)
 
@@ -182,17 +265,17 @@ func _set_control_pose(control: Control, pose: Transform2D) -> void:
 	control.scale = Vector2(pose.x.length(), pose.y.length() * y_sign)
 
 
-func _bezier_ease(progress: float) -> float:
+func _bezier_ease(progress: float, curve := DRAW_EASING) -> float:
 	var x := clampf(progress, 0.0, 1.0)
 	var low := 0.0
 	var high := 1.0
 	for _iteration in 14:
 		var t := (low + high) * 0.5
-		if _cubic(0.0, DRAW_EASING.x, DRAW_EASING.z, 1.0, t) < x:
+		if _cubic(0.0, curve.x, curve.z, 1.0, t) < x:
 			low = t
 		else:
 			high = t
-	return _cubic(0.0, DRAW_EASING.y, DRAW_EASING.w, 1.0, (low + high) * 0.5)
+	return _cubic(0.0, curve.y, curve.w, 1.0, (low + high) * 0.5)
 
 
 func _cubic(a: float, b: float, c: float, d: float, t: float) -> float:

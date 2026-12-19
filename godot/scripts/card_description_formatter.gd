@@ -28,7 +28,7 @@ static func format_markup(card: Dictionary, battle_state: Dictionary = {}, use_b
 	if effect in ["strategy_book", "obsidian_dagger", "combat_manual", "exchange", "dice_golden_die", "dice_gambling", "dice_wheel"]:
 		var source_cards: Array = CardCatalog.RARE_CARDS
 		if effect in ["exchange", "combat_manual", "dice_golden_die", "dice_gambling", "dice_wheel"]:
-			source_cards = CardCatalog.SPECIAL_CARDS
+			source_cards = CardCatalog.COMMON_CARDS
 		for blueprint in source_cards:
 			if str(blueprint.get("effect", "")) == effect:
 				description = str(blueprint.get("description", description))

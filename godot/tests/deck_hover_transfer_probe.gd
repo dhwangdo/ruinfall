@@ -58,12 +58,12 @@ func run() -> void:
 	game.size = Vector2(root.size)
 	var cards := []
 	for index in 6:
-		cards.append({"id": index + 1, "name": "카드%d" % index, "rarity": "rare" if index < 2 else "special",
+		cards.append({"id": index + 1, "name": "카드%d" % index, "rarity": "rare" if index < 2 else "common",
 			"cost": 1, "edition_bound": index == 2})
-	var b_existing := {"id": 99, "name": "기존카드", "rarity": "special", "cost": 1, "edition_bound": true}
+	var b_existing := {"id": 99, "name": "기존카드", "rarity": "common", "cost": 1, "edition_bound": true}
 	var a := {"id": "a", "name": "A", "capacity": 10, "rare_slot_capacity": 2, "editions": ["freeEdit"], "cards": cards}
 	var b := {"id": "b", "name": "B", "capacity": 4, "rare_slot_capacity": 1, "editions": [], "cards": [b_existing]}
-	var floor_card := {"id": 200, "name": "바닥카드", "rarity": "special", "cost": 1}
+	var floor_card := {"id": 200, "name": "바닥카드", "rarity": "common", "cost": 1}
 	game.run_state = {"map": {}, "position": Vector2i.ZERO, "active_deck_id": "a", "deck": cards.duplicate(true),
 		"owned_decks": [a, b], "inventory_cards": [], "inventory_consumables": [],
 		"floor_cards": [{"x": 0, "y": 0, "card": floor_card}],

@@ -18,7 +18,7 @@ class Game extends "res://scripts/main.gd":
 		pass
 	func _focus_map_on_player() -> void:
 		pass
-	func _show_location_title() -> void:
+	func _show_location_title(_after_landing := false) -> void:
 		pass
 	func _start_background_map_generation(_map_seed: int, _start_region: int) -> void:
 		pass
@@ -47,7 +47,7 @@ func run() -> void:
 		if card.effect == "solar_fragment":
 			assert(card.rarity == "permanent" and card.id == card.permanent_origin_id)
 			assert(game._card_header_style(card).bg_color == Color.TRANSPARENT)
-			assert(game._card_style(card).bg_color == Color("#e1ded6"))
+			assert(game._card_style(card).bg_color == Color("#dfb9b2"))
 			assert(game.CompactCardView.band_color_for(card) == Color("#59282b"))
 			assert(game._card_style(card).border_color == game.CompactCardView.band_color_for(card))
 			solar_count += 1
@@ -56,8 +56,9 @@ func run() -> void:
 		assert(card.id >= 1 and card.id <= 12)
 		assert(game._card_header_style(card).bg_color == Color.TRANSPARENT)
 		assert(game._card_style(card).bg_color == Color("#f5f1e6"))
-		assert(game._card_style(card).border_color == Color("#555555"))
-		assert(game.CompactCardView.rarity_frame_color(card) == Color("#827e76"))
+		assert(game._card_style(card).border_width_left == 0)
+		var ink := Color("#a64230") if card.basic_role == "attack" else Color("#326c90")
+		assert(game.CompactCardView.rarity_frame_color(card) == ink.darkened(0.1))
 		if card.basic_role == "attack":
 			attacks[card.name] = true
 		else:
@@ -84,7 +85,7 @@ func _check_starter_actions(cards: Array) -> void:
 		assert(Services.transmuter_candidates(card).all(func(c): return not Catalog.STARTER_COPIES.has(c.name)))
 		assert(not Formatter.format(card).contains("재련"))
 	assert(Catalog.RARE_CARDS.any(func(c): return c.effect == "foresight" and c.rarity == "rare"))
-	assert(not Catalog.SPECIAL_CARDS.any(func(c): return c.effect == "foresight"))
+	assert(not Catalog.COMMON_CARDS.any(func(c): return c.effect == "foresight"))
 	var enemy := {"name": "target", "hp": 100, "max_hp": 100, "actions": [{"damage": 0}]}
 	var before := Battle.start_battle([], 70, enemy, 70, [], 20, null, 42, true)
 	var spare: Dictionary = by_name["태양의 파편"]
@@ -110,7 +111,7 @@ func _check_starter_actions(cards: Array) -> void:
 func _check_display_order(cards: Array) -> void:
 	var sample: Array = []
 	for name in ["별의 샘", "두 장 뽑기", "회피", "수비", "기초 연격", "베기", "태양의 파편"]:
-		sample.append((cards + Catalog.SPECIAL_CARDS).filter(func(c): return c.name == name)[0].duplicate(true))
+		sample.append((cards + Catalog.COMMON_CARDS).filter(func(c): return c.name == name)[0].duplicate(true))
 	var names := func(c): return c.name
 	var sorted := DeckView.sorted_cards(sample)
 	assert(sorted.map(names) == ["태양의 파편", "두 장 뽑기", "별의 샘", "기초 연격", "베기", "회피", "수비"])
@@ -129,7 +130,7 @@ func _check_display_order(cards: Array) -> void:
 			card.battle_cost_discount = 1
 	assert(Battle.sort_hand({}, rares).map(names) == ["소원", "흑요석 단검", "견고한 태세", "절대영도"])
 
-	# Both special and permanent event cards precede regular permanent cards.
+	# Both common and permanent event cards precede regular permanent cards.
 	for event in [Catalog.create_god_heart(501), Catalog.create_gate_key(502)]:
 		var selection := [sample[1], sample.back(), event]
 		var expected := [event.name, "태양의 파편", "두 장 뽑기"]

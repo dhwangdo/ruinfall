@@ -322,13 +322,17 @@ const PREVIOUS_CARD_NAMES := {
 
 
 static func _update_saved_cards(saved: Dictionary) -> void:
+	for field in ["floor_cards", "overworld_floor_cards", "time_room_floor_cards"]:
+		for drop in saved.get(field, []):
+			if drop is Dictionary and drop.get("altar_tier") == "special":
+				drop["altar_tier"] = "common"
 	var descriptions := {}
 	var renamed_cards := {"dice_brass_die|황동 주사위": "행운의 방패"}
 	var rebalanced_basics := {}
-	var rebalanced_specials := {}
+	var rebalanced_cards := {}
 	for blueprint in CardCatalog.BASIC_CARDS:
 		rebalanced_basics[blueprint["name"]] = blueprint
-	for pool in [CardCatalog.BASIC_CARDS, CardCatalog.SPECIAL_CARDS,
+	for pool in [CardCatalog.BASIC_CARDS, CardCatalog.COMMON_CARDS,
 			CardCatalog.RARE_CARDS, CardCatalog.LEGENDARY_CARDS,
 			[CardCatalog.GOD_HEART], CardCatalog.DEBUG_EVENT_CARDS]:
 		for blueprint in pool:
@@ -340,7 +344,7 @@ static func _update_saved_cards(saved: Dictionary) -> void:
 			if blueprint["name"] in ["무리한 방어", "과감한 회피", "철의 노래", "재주넘기", "얼음 방패",
 					"약점 보완", "행운의 방패", "안전책", "위압", "유리 방패",
 					"별빛 베기", "균열 내기", "혼신의 방어", "굴려 막기"]:
-				rebalanced_specials[key] = blueprint
+				rebalanced_cards[key] = blueprint
 	for blueprint in CardCatalog.PERMANENT_CARDS + [CardCatalog.GATE_KEY]:
 		descriptions["permanent|%s" % blueprint["effect"]] = blueprint["description"] + "\n{permanent}영구 소멸."
 	for cards in _saved_card_arrays(saved, true):
@@ -349,6 +353,8 @@ static func _update_saved_cards(saved: Dictionary) -> void:
 		for card in cards:
 			if not card is Dictionary:
 				continue
+			if card.get("rarity") == "special":
+				card["rarity"] = "common"
 			for key in ["sticker", "stickers", "comet", "clockwork_triggered", "bluebird_used_turn"]:
 				card.erase(key)
 			if card.get("name") == "과감한 회피" and card.get("effect") == "defend":
@@ -413,7 +419,7 @@ static func _update_saved_cards(saved: Dictionary) -> void:
 					card["name"] = CardCatalog.BLANK_CHECK_NAME
 					card["draw"] = CardCatalog.BLANK_CHECK["draw"]
 				"recycling":
-					card["rarity"] = "special"
+					card["rarity"] = "common"
 				"sturdy_stance":
 					card["cost"] = 1
 				"obsidian_dagger":
@@ -439,8 +445,8 @@ static func _update_saved_cards(saved: Dictionary) -> void:
 			if renamed_cards.has(key):
 				card["name"] = renamed_cards[key]
 				key = _saved_description_key(card)
-			if rebalanced_specials.has(key):
-				var blueprint: Dictionary = rebalanced_specials[key]
+			if rebalanced_cards.has(key):
+				var blueprint: Dictionary = rebalanced_cards[key]
 				card["value"] = blueprint["value"]
 				if blueprint.has("remove_player_debuffs"):
 					card["remove_player_debuffs"] = blueprint.remove_player_debuffs.duplicate()

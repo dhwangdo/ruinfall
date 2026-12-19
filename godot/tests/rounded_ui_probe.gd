@@ -16,12 +16,13 @@ func _initialize() -> void:
 func _run() -> void:
 	var game := Main.new()
 	game._install_theme()
-	var cards := [Catalog.BASIC_CARDS[0], Catalog.SPECIAL_CARDS[0], Catalog.RARE_CARDS[0],
+	var cards := [Catalog.BASIC_CARDS[0], Catalog.COMMON_CARDS[0], Catalog.RARE_CARDS[0],
 		Catalog.LEGENDARY_CARDS[0], Catalog.create_radiance_card(1), Catalog.create_god_heart(2),
 		Catalog.create_rock_card(3), {"rarity": "permanent"}]
 	for card in cards:
 		var normal := game._card_style(card)
 		var selected := game._card_style(card, true)
+		assert(normal.border_width_left == 0)
 		assert(normal.border_width_left == selected.border_width_left - selected.expand_margin_left)
 		assert(normal.corner_radius_top_left == selected.corner_radius_top_left - selected.expand_margin_left)
 		assert(normal.get_margin(SIDE_LEFT) == selected.get_margin(SIDE_LEFT))
@@ -67,6 +68,7 @@ func _check_pixels(game: Main) -> void:
 	full.get_child(0).sky = ImageTexture.create_from_image(image)
 	board.add_child(full)
 	var small := Compact.create(card, 1, Callable(), Callable(), false)
+	assert(small.get_theme_stylebox("panel").border_width_left == 0)
 	small.position = Vector2(510, 16)
 	small.scale = Vector2.ONE * 4
 	board.add_child(small)
@@ -88,10 +90,21 @@ func _check_pixels(game: Main) -> void:
 	rare_full.position = Vector2(940, 16)
 	board.add_child(rare_full)
 	Compact.FullFace.VisualScale.apply(rare_full, 2.0)
+	var normal_card := Catalog.BASIC_CARDS[0].duplicate()
+	normal_card.cost = 1
+	var normal_full := game._card_widget(normal_card, false, false, false)
+	normal_full.position = Vector2(945, 455)
+	normal_full.pivot_offset = normal_full.size / 2
+	normal_full.rotation_degrees = 8.4
+	board.add_child(normal_full)
+	var normal_small := Compact.create(normal_card, 1, Callable(), Callable(), false)
+	normal_small.position = Vector2(1120, 495)
+	board.add_child(normal_small)
 	var stacks := [Catalog.create_god_heart(1), Catalog.create_radiance_card(2),
 		Catalog._make_permanent_card(Catalog.SOLAR_FRAGMENT, 3)]
 	for i in stacks.size():
 		var stack := Compact.create(stacks[i], 3, Callable(), Callable(), false)
+		assert(stack.get_node("CompactCardStackBacks").print_art == Compact.Face.frame_art(stacks[i]))
 		stack.position = Vector2(530 + i * 120, 590)
 		board.add_child(stack)
 	await process_frame
@@ -100,43 +113,74 @@ func _check_pixels(game: Main) -> void:
 	var pixels := viewport.get_texture().get_image()
 	for control: Control in [full, small, hp, row]:
 		var bounds := control.get_global_rect()
-		var inset := 2.0 * control.scale.x
 		for point: Vector2 in [Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN]:
 			var corner := bounds.position + bounds.size * point
 			var inward := Vector2.ONE - point * 2.0
 			_check_color(pixels, corner + inward * 0.5, BACKGROUND)
-			if control == full or control == small:
-				_check_color(pixels, corner + inward * (inset + 0.5), Compact.LegendaryArt.FRAME)
+			if control == full:
+				_check_color(pixels, corner + inward * (3 * control.scale.x), Color.WHITE)
+			elif control == small:
+				var sky := pixels.get_pixelv(Vector2i(corner + inward * (2 * control.scale.x)))
+				assert(sky.b > sky.g and sky.get_luminance() < 0.3, str(sky))
+	# Even the former rim must be occupied by the sky.
+	for side in [Vector2(1, 90), Vector2(148, 90), Vector2(67, 1), Vector2(67, 209)]:
+		_check_color(pixels, full.get_global_transform() * side, Color.WHITE)
 	_check_color(pixels, full.position + Vector2(45, 90), Color.WHITE)
 	_check_color(pixels, hp.position + Vector2(100, 0), Color("#512522"))
 	_check_color(pixels, hp.position + Vector2(100, 10), Color("#ffc382"))
 	_check_color(pixels, row.position + Vector2(90, 1), Color.GOLD)
-	var gold := Compact.rarity_frame_color(Catalog.RARE_CARDS[0])
-	# Sample each logical pixel at 2x, inside the antialiased edges of the 149.6px card.
-	var extent := (rare_full.size * rare_full.scale).floor()
-	for inset in [1, 3, 5]:
-		for point in [Vector2(140, inset), Vector2(inset, 180), Vector2(extent.x - inset, 180), Vector2(140, extent.y - inset)]:
-			_check_color(pixels, rare_full.position + point, gold)
-	# The divider's two center samples exclude its antialiased edges when rotated.
-	var divider := rare_full.position + Vector2(70, 40) * rare_full.scale
-	_check_color(pixels, divider - Vector2.DOWN, gold)
-	_check_color(pixels, divider, gold)
-	_check_color(pixels, rare_full.position + Vector2(14, 6) * rare_full.scale, Color("#dfb65f"))
-	# The compact rare frame is solid through its third pixel, with symmetric bookmark edges.
-	for point in [Vector2(40, 2), Vector2(2, 40), Vector2(79, 40), Vector2(40, 79),
-			Vector2(6, 12), Vector2(7, 12), Vector2(22, 12), Vector2(23, 12), Vector2(40, 22), Vector2(40, 23)]:
-		_check_color(pixels, rare.position + point, gold)
-	for x in [8, 21]:
-		_check_color(pixels, rare.position + Vector2(x, 12), Color("#dfb65f"))
+	# Printed frames have a paper margin and the bookmark starts at the top edge.
+	for control: Control in [normal_full, normal_small, rare_full, rare]:
+		for corner: Vector2 in [Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN]:
+			var inward := Vector2.ONE - 2 * corner
+			var pos := control.size * corner
+			_check_color(pixels, control.get_global_transform() * (pos + inward * 0.3), BACKGROUND)
+			var inside := control.get_global_transform() * (pos + inward * 4)
+			assert(pixels.get_pixelv(Vector2i(inside)).get_luminance() > 0.3)
+	for control: Control in [rare_full, rare]:
+		var full_size := control == rare_full
+		var band := Vector2(51, 10) if full_size else Vector2(41, 10)
+		var transform := control.get_global_transform()
+		_check_color(pixels, transform * band, Color("#362040"))
+		# Both vertical rules start under the fabric, never beside it.
+		for x in ([5.0, 7.5] if full_size else [3.5]):
+			var cloth := pixels.get_pixelv(Vector2i(transform * Vector2(x, 14)))
+			assert(cloth.r > 0.72 and cloth.g - cloth.b > 0.13, str(cloth))
+		# The fabric has alternating threads. Check the base dye over a patch,
+		# and separately check the antialiased top row for a gap above the tab.
+		var x0 := 12 if full_size else 10
+		var dye := Vector3.ZERO
+		for x in range(x0, x0 + 10):
+			var edge := pixels.get_pixelv(Vector2i(transform * Vector2(x, 0)))
+			assert(edge.r - edge.b > 0.12, str(edge))
+			for y in range(2, 7):
+				var sample := pixels.get_pixelv(Vector2i(transform * Vector2(x, y)))
+				dye += Vector3(sample.r, sample.g, sample.b)
+		var b2 := Color("#ecc982")
+		assert((dye / 50).distance_to(Vector3(b2.r, b2.g, b2.b)) < 0.07, str(dye / 50))
+	_check_rotated_digit(pixels, normal_full)
 	for i in stacks.size():
-		var ink := Compact.rarity_frame_color(stacks[i])
-		var cap := ink.lerp(Compact.paper_color_for(stacks[i]), 0.38)
-		var front := Vector2(530 + i * 120, 602)
-		_check_color(pixels, front + Vector2(5, 0), ink)
-		for offset in [7, 14]:
-			_check_color(pixels, front + Vector2(1 - offset, 0), ink)
-			_check_color(pixels, front + Vector2(5 - offset, 0), cap)
+		for offset: int in [0, 7, 14]:
+			var left := 530 + i * 120 - offset
+			var paper := pixels.get_pixel(left + 5, 602)
+			var line := pixels.get_pixel(left + 3, 632)
+			assert(paper.get_luminance() > 0.65 and line.get_luminance() < 0.55, str(stacks[i]))
 	viewport.queue_free()
+
+
+func _check_rotated_digit(image: Image, card: Control) -> void:
+	var transform := card.get_global_transform()
+	var center := Compact.RoleMark.COST_CENTER
+	var origin := Vector2i(transform * center)
+	var bounds := Rect2()
+	for x in range(origin.x - 13, origin.x + 14):
+		for y in range(origin.y - 13, origin.y + 14):
+			var delta := transform.affine_inverse() * Vector2(x + 0.5, y + 0.5) - center
+			if delta.length() < 12 and image.get_pixel(x, y).get_luminance() < 0.65:
+				bounds = bounds.expand(delta)
+	if bounds.size.y <= 13 or bounds.get_center().length() >= 1.0:
+		_failures += 1
+		push_error("Rotated cost bounds relative to arc center: %s" % bounds)
 
 
 func _check_color(image: Image, point: Vector2, expected: Color) -> void:

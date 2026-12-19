@@ -8,7 +8,7 @@ const Preview = preload("res://scripts/battle_card_preview.gd")
 var serial := 9000
 
 func card(effect: String) -> Dictionary:
-	for pool in [PlainCards.CARDS, Catalog.BASIC_CARDS, Catalog.SPECIAL_CARDS, Catalog.RARE_CARDS]:
+	for pool in [PlainCards.CARDS, Catalog.BASIC_CARDS, Catalog.COMMON_CARDS, Catalog.RARE_CARDS]:
 		for blueprint in pool:
 			if blueprint.effect == effect:
 				var result: Dictionary = blueprint.duplicate(true)

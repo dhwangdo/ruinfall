@@ -11,13 +11,18 @@ signal fall_started
 signal landed
 signal selection_changed
 
-const DESCENT_HEIGHTS := 10.0
+const DESCENT_HEIGHTS := 16.0
 const FALL_CUE_SECONDS := 1.34
 # J19 starts 500 ms before the two-second wind ends.
 const DESCENT_SECONDS := FALL_CUE_SECONDS + 1.50
+const RESUME_BRAKE_SECONDS := 1.8
+const RESUME_BRAKE_START := DESCENT_SECONDS - RESUME_BRAKE_SECONDS / 3.0
+const RESUME_SECONDS := RESUME_BRAKE_START + RESUME_BRAKE_SECONDS
 var _flight_time := -1.0
 var _extra_scroll := 0.0
 var _map_viewport: Control
+var _resume_scroll := false
+var _resume_shadow: TextureRect
 var _descent := 0.0
 var _center := CenterContainer.new()
 var defeat := false
@@ -133,15 +138,49 @@ func begin_descent() -> void:
 	_flight_time = 0.0
 
 
-func attach_map(viewport: Control) -> void:
+func attach_map(viewport: Control, impact := true) -> void:
 	_map_viewport = viewport
-	_position_map()
+	_resume_scroll = not impact
+	if _resume_scroll:
+		_add_resume_shadow()
+		_position_resume_map()
+	else:
+		_map_viewport.hide()
 
 
-func _position_map() -> void:
-	var remaining := DESCENT_HEIGHTS - _descent
-	_map_viewport.position.y = remaining * size.y
-	_map_viewport.modulate.a = smoothstep(0.0, 0.85, 1.0 - remaining)
+func _add_resume_shadow() -> void:
+	var ink := TileArt.void_background_color()
+	var ramp := GradientTexture2D.new()
+	ramp.width = 1
+	ramp.height = 256
+	ramp.fill_to = Vector2.DOWN
+	ramp.gradient = Gradient.new()
+	ramp.gradient.offsets = PackedFloat32Array([0.0, 0.08, 0.35, 0.7, 1.0])
+	ramp.gradient.colors = PackedColorArray([ink, ink, Color(ink, 0.78), Color(ink, 0.18), Color(ink, 0.0)])
+	ramp.gradient.interpolation_mode = Gradient.GRADIENT_INTERPOLATE_CUBIC
+	_resume_shadow = TextureRect.new()
+	_resume_shadow.name = "ResumeShadow"
+	_resume_shadow.mouse_filter = MOUSE_FILTER_IGNORE
+	_resume_shadow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_resume_shadow.texture = ramp
+	_map_viewport.add_child(_resume_shadow)
+	_resume_shadow.anchor_right = 1.0
+
+
+func _resume_distance_left() -> float:
+	# Cubic distance brings both velocity and acceleration to zero at rest.
+	var remaining := clampf((RESUME_SECONDS - _flight_time) / RESUME_BRAKE_SECONDS, 0.0, 1.0)
+	return remaining * remaining * remaining
+
+
+func _position_resume_map() -> void:
+	# Move the clip boundary with the map so offscreen terrain cannot spill above it.
+	var distance := _resume_distance_left()
+	_map_viewport.position.y = size.y * distance
+	# Keep the leading edge dark until it reaches the top of the screen.
+	var remaining := (RESUME_SECONDS - _flight_time) / RESUME_BRAKE_SECONDS
+	_resume_shadow.anchor_bottom = 0.3 * smoothstep(0.0, 0.4, remaining)
+	_resume_shadow.modulate.a = smoothstep(0.0, 0.003, distance)
 
 
 func _process(delta: float) -> void:
@@ -152,19 +191,25 @@ func _process(delta: float) -> void:
 	# Keep scrolling at the current speed if generation needs more time.
 	var step := minf(delta, 1.0 / 30.0)
 	if _map_viewport == null and _flight_time >= DESCENT_SECONDS * 0.7:
-		_extra_scroll += step * DESCENT_HEIGHTS * 1.25 / DESCENT_SECONDS
+		_extra_scroll += step * 2.0 * DESCENT_HEIGHTS * _flight_time / (DESCENT_SECONDS * DESCENT_SECONDS)
 		return
 	var previous := _flight_time
-	_flight_time = minf(DESCENT_SECONDS, _flight_time + step)
+	var duration := RESUME_SECONDS if _resume_scroll else DESCENT_SECONDS
+	_flight_time = minf(duration, _flight_time + step)
 	if previous < FALL_CUE_SECONDS and _flight_time >= FALL_CUE_SECONDS:
 		fall_started.emit()
-	var t := _flight_time / DESCENT_SECONDS
-	var progress := t * t / (t * t + (1.0 - t) * (1.0 - t))
-	_descent = progress * DESCENT_HEIGHTS
+	var travel_time := _flight_time
+	if _resume_scroll and _flight_time > RESUME_BRAKE_START:
+		travel_time = DESCENT_SECONDS - _resume_distance_left() * RESUME_BRAKE_SECONDS / 3.0
+	var t := travel_time / DESCENT_SECONDS
+	_descent = t * t * DESCENT_HEIGHTS
 	_center.position.y = -_descent * size.y
-	if _map_viewport != null:
-		_position_map()
-	if _flight_time >= DESCENT_SECONDS:
+	if _resume_scroll:
+		_position_resume_map()
+	if _flight_time >= duration:
+		if _resume_scroll:
+			_resume_shadow.queue_free()
+		_map_viewport.show()
 		_flight_time = -1.0
 		landed.emit()
 
@@ -195,7 +240,3 @@ func _draw() -> void:
 		_add_star_rows(_stars.size() / columns, last / columns)
 	draw_set_transform(Vector2(0, -offset))
 	MapView.draw_stars(self, _stars.slice(first, last), _elapsed)
-	if not defeat and _descent > DESCENT_HEIGHTS - 1.0:
-		var landing := smoothstep(DESCENT_HEIGHTS - 1.0, DESCENT_HEIGHTS, _descent)
-		draw_set_transform(Vector2.ZERO)
-		draw_rect(Rect2(Vector2.ZERO, size), Color(background, landing * (1.0 - 1.0 / FALL_BRIGHTNESS)))

@@ -1,7 +1,6 @@
 extends RefCounted
 
 const Quantity = preload("res://scripts/card_quantity.gd")
-const CardUse = preload("res://scripts/card_use.gd")
 const RoleMark = preload("res://scripts/card_role_mark.gd")
 const LegendaryArt = preload("res://scripts/legendary_card_art.gd")
 const EventArt = preload("res://scripts/event_card_art.gd")
@@ -26,7 +25,7 @@ static func draw_map_preview(canvas: CanvasItem, card: Dictionary, rect: Rect2, 
 		_map_frame_styles[key] = _make_frame_style(card)
 	var frame: StyleBoxFlat = _map_frame_styles[key]
 	canvas.draw_set_transform(rect.position, 0.0, rect.size / CARD_SIZE)
-	if simple:
+	if simple and card.get("rarity") != "legendary":
 		# The zoomed-out silhouette follows the same local transform as the face.
 		var margin := 0.8 * CARD_SIZE.x / rect.size.x
 		var backing := StyleBoxFlat.new()
@@ -72,12 +71,9 @@ static func create(
 		stack_backs.name = "CompactCardStackBacks"
 		stack_backs.set("layers", layers)
 		stack_backs.set("frame", frame_style)
-		var edge_color := band_color
-		if RoleMark.shows_on(card):
-			edge_color = RoleMark.COST_COLORS[CardUse.role(card)]
-		elif FullFace.is_bookmarked(card):
-			edge_color = FullFace.RARE_BAND
-		stack_backs.set("band_color", edge_color)
+		stack_backs.set("band_color", band_color)
+		stack_backs.set("print_art", Face.frame_art(card))
+		stack_backs.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		stack_backs.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		stack_backs.show_behind_parent = true
 		stack_backs.custom_minimum_size = Vector2.ZERO
@@ -111,23 +107,22 @@ static func is_native_token(card: Dictionary) -> bool:
 	return RoleMark.is_native_token(card)
 
 
-static func rarity_frame_color(card: Dictionary, role_frame := Color("#827e76")) -> Color:
-	var ink := RoleMark.family_ink(card)
-	if ink != Color.TRANSPARENT:
-		return ink
-	if RoleMark.shows_on(card):
-		return role_frame
+static func rarity_frame_color(card: Dictionary) -> Color:
+	var arc := RoleMark.arc_for(card)
+	if arc != RoleMark.Arc.NONE:
+		return RoleMark.cost_ink(arc)
 	if card.get("rarity") == "legendary":
-		return LegendaryArt.FRAME
+		return Color.TRANSPARENT
 	match card.get("rarity"):
-		"rare": return FullFace.RARE_FRAME
+		"rare": return Color("#99702d")
 		"status": return Color("#95413b")
 		_: return Color("#a19883")
 
 
 static func band_color_for(card: Dictionary) -> Color:
-	var ink := RoleMark.family_ink(card)
-	return ink if ink != Color.TRANSPARENT else rarity_band_color(str(card.get("rarity", "starter")))
+	if EventArt.applies_to(card):
+		return EventArt.BAND
+	return rarity_band_color(str(card.get("rarity", "starter")), is_native_token(card))
 
 
 static func paper_color_for(card: Dictionary) -> Color:
@@ -138,7 +133,7 @@ static func paper_color_for(card: Dictionary) -> Color:
 	match card.get("rarity"):
 		"legendary": return LegendaryArt.PAPER
 		"rare": return FullFace.RARE_PAPER
-		"permanent": return Color("#e1ded6")
+		"permanent": return Color("#dfb9b2")
 		"status": return Color("#e8d9cc")
 		_: return FullFace.PAPER
 
@@ -147,7 +142,7 @@ static func rarity_band_color(rarity: String, native_token: bool = false) -> Col
 	if native_token:
 		return RoleMark.TOKEN
 	match rarity:
-		"starter", "basic", "special", "rare", "legendary": return Color.TRANSPARENT
+		"starter", "basic", "common", "rare", "legendary": return Color.TRANSPARENT
 		"status": return Color("#e34b58")
 		"permanent": return RoleMark.PERMANENT
 		_: return Color("#756a60")

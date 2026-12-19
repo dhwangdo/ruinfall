@@ -175,20 +175,20 @@ static func _effect_line(effect: Intent.Effect) -> HBoxContainer:
 		icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		line.add_child(icon)
 	var title := effect.title.replace("플레이어 ", "내 ")
-	line.add_child(_effect_label(title, 21, effect.tint))
+	var heading := _effect_label(title, 21, effect.tint, 0)
+	line.add_child(heading)
+	var index := heading.get_child_count()
 	if effect.amount:
-		line.add_child(_effect_label(effect.amount, 24, effect.tint))
+		var amount := _effect_label(effect.amount, 24, effect.tint, index)
+		line.add_child(amount)
+		index += amount.get_child_count()
 	if effect.suffix:
-		line.add_child(_effect_label(effect.suffix, 18, effect.tint))
+		line.add_child(_effect_label(effect.suffix, 18, effect.tint, index))
 	return line
 
 
-static func _effect_label(text: String, font_size: int, tint: Color) -> Label:
-	var label := _label(text, font_size, tint)
-	label.add_theme_font_override("font", Fonts.make(800 if font_size == 24 else 750))
-	label.add_theme_color_override("font_outline_color", Intent.OUTLINE)
-	label.add_theme_constant_override("outline_size", 5)
-	return label
+static func _effect_label(text: String, font_size: int, tint: Color, start: int) -> Label:
+	return Intent.wave_text(text, Fonts.make(800 if font_size == 24 else 750), font_size, tint, start)
 
 
 static func set_consumed_attack_hits(target: Control, count: int) -> void:

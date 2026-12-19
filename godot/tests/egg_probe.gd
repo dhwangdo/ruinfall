@@ -39,7 +39,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var egg := Catalog.create_egg(1)
-	assert(not Catalog.SPECIAL_CARDS.has(Catalog.EGG))
+	assert(not Catalog.COMMON_CARDS.has(Catalog.EGG))
 	assert(DebugDecks.card_choices().any(func(c): return c.label == egg.name))
 	assert(Formatter.format(egg).contains("0/10"))
 	var fight := _fight()

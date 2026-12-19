@@ -8,7 +8,7 @@ var serial := 100
 
 
 func card(title: String) -> Dictionary:
-	for bp in Catalog.BASIC_CARDS + Catalog.SPECIAL_CARDS + Catalog.RARE_CARDS + Catalog.LEGENDARY_CARDS:
+	for bp in Catalog.BASIC_CARDS + Catalog.COMMON_CARDS + Catalog.RARE_CARDS + Catalog.LEGENDARY_CARDS:
 		if bp.name == title:
 			serial += 1
 			var result: Dictionary = bp.duplicate(true)

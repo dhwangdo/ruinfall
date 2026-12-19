@@ -6,6 +6,8 @@ const PlainCards = preload("res://tests/fixtures/plain_battle_cards.gd")
 const Keyboard = preload("res://scripts/battle_keyboard_drag.gd")
 class AudioLog extends "res://scripts/game_audio.gd":
 	var played := []
+	func play_pile_stop(_skip_seconds: float) -> void:
+		played.append("pile_stop")
 	func effect(sound: String) -> void:
 		played.append(sound)
 
@@ -29,7 +31,7 @@ func _initialize() -> void:
 func run() -> void:
 	root.size = Vector2i(1280, 820)
 	Speed.load_settings(ConfigFile.new())
-	assert(Speed.preset == "normal" and Speed.multiplier() == 1.0)
+	assert(Speed.preset == "normal" and Speed.multiplier() == 1.5)
 	assert(Keyboard.KEY_CLICK_GRACE_MS == 300 and Engine.time_scale == 1.0)
 	var options_game := Game.new()
 	options_game.screen_name = "map"
@@ -38,9 +40,9 @@ func run() -> void:
 	var speed_label: Label = options_game.map_settings_overlay.find_child("BattleAnimationSpeed", true, false)
 	var next: Button = options_game.map_settings_overlay.find_child("NextSpeed", true, false)
 	assert(speed_label.text == "x1.0")
-	for index in [1, 2, 0, 1, 2]:
+	for index in [3, 4, 5, 6, 0, 1, 2, 3, 4, 5, 6]:
 		next.pressed.emit()
-		assert(speed_label.text == ["x1.0", "x1.5", "x2.0"][index])
+		assert(speed_label.text == ["x0.5", "x0.75", "x1.0", "x1.25", "x1.5", "x1.75", "x2.0"][index])
 		assert(Speed.preset == Speed.IDS[index])
 		assert(options_game.settings.get_value("game", "battle_animation_speed") == Speed.IDS[index])
 	var flash: Button = options_game.map_settings_overlay.find_child("HitFlash", true, false)
@@ -63,9 +65,9 @@ func run() -> void:
 	await process_frame
 	var reference_pose := Vector2.ZERO
 	var results := []
-	for index in range(3):
+	for index in Speed.IDS.size():
 		Speed.select(Speed.IDS[index])
-		var rate: float = Speed.MULTIPLIERS[index]
+		var rate := 1.5 * (0.5 + index * 0.25)
 		assert(is_equal_approx(Speed.seconds(0.3), 0.3 / rate))
 		var target := Control.new()
 		target.size = Vector2(100, 140)
@@ -73,20 +75,80 @@ func run() -> void:
 		root.add_child(target)
 		var layer := Flights.new()
 		root.add_child(layer)
-		layer.configure([{"card": {}, "target": target, "source_rect": Rect2(20, 20, 100, 140)}], func(_card): return Control.new())
+		var arrivals := []
+		layer.hand_cue_due.connect(func(id: int): arrivals.append(id))
+		layer.configure([{"card": {}, "hand_card_id": 17, "target": target, "source_rect": Rect2(20, 20, 100, 140)}], func(_card): return Control.new())
 		layer.play()
 		layer.set_process(false)
 		assert(layer._flights.size() == 1 and layer._flights[0].duration == 300.0)
-		layer._process(0.1 / rate)
+		layer._process(0.05 / rate)
+		var early_pose: Transform2D = layer._flights[0].ghost.get_transform()
+		layer._process(0.05 / rate)
 		var pose: Vector2 = layer._flights[0].ghost.global_position
 		if index == 0:
 			reference_pose = pose
 		else:
 			assert(pose.is_equal_approx(reference_pose), "Speed must change time, preserving the exact flight path")
-		layer._process(0.19 / rate)
+		layer._process(0.20 / rate - 0.060)
+		assert(arrivals.is_empty())
+		layer._process(0.002)
+		assert(arrivals == [17])
+		layer._process(0.058 - 0.01 / rate)
 		assert(layer._running)
 		layer._process(0.02 / rate)
 		assert(not layer._running and is_equal_approx(target.modulate.a, 1.0))
+		assert(arrivals == [17])
+		var right := Control.new()
+		root.add_child(right)
+		right.size = target.size
+		right.position = target.position + Vector2(180, 0)
+		arrivals.clear()
+		layer.configure([
+			{"card": {}, "hand_card_id": 18, "target": target, "source_rect": Rect2(20, 20, 100, 140)},
+			{"card": {}, "hand_card_id": 19, "target": right, "source_rect": Rect2(200, 20, 100, 140)},
+		], func(_card): return Control.new())
+		layer.play()
+		assert(arrivals == [18])
+		var gap := minf(0.075, 0.350 / rate - 0.059)
+		layer._process(gap - 0.001)
+		assert(arrivals == [18])
+		layer._process(0.002)
+		assert(arrivals == [18, 19])
+		layer._process(0.35 / rate)
+		assert(not layer._running and arrivals == [18, 19])
+		layer.configure([
+			{"card": {}, "target": target, "source_rect": Rect2(20, 20, 100, 140)},
+			{"card": {}, "target": right, "source_rect": Rect2(200, 20, 100, 140)},
+		], func(_card): return Control.new())
+		var peaks := []
+		layer.stop_cue_due.connect(func(skip: float):
+			assert(skip >= 0.0 and skip < 0.079)
+			peaks.append(layer._elapsed_ms / rate + 78.85 - skip * 1000.0)
+		)
+		layer.play(0.60)
+		var first: Control = layer.get_child(0)
+		var second: Control = layer.get_child(1)
+		var start := first.position
+		layer._process(0.05 / rate)
+		assert(first.get_transform().is_equal_approx(early_pose))
+		layer._process((layer._brake_ms - 50.0) / (1000.0 * rate))
+		assert(first.position.distance_to(start.lerp(target.position, 0.70)) < 0.1)
+		layer._process(0.035 / rate)
+		var middle := layer._interpolate_pose(layer._flights[0].from, layer._flights[0].to, 0.65)
+		assert(absf(rad_to_deg(first.rotation - middle.x.angle()) - 1.5) < 0.01)
+		assert((first.get_transform() * (first.size * 0.5)).distance_to(middle * (first.size * 0.5)) < 0.1)
+		layer._process(0.014 / rate)
+		assert(peaks.size() == 1 and absf(peaks[0] - (layer._brake_ms + 50.0) / rate) < 0.1)
+		layer._process(0.002 / rate)
+		assert(layer._running)
+		assert(second.position.distance_to((start + Vector2(180, 0)).lerp(right.position, 0.70)) < 0.5)
+		layer._process(0.020 / rate)
+		assert(layer._running and first.position.is_equal_approx(start.lerp(target.position, 0.60)))
+		layer._process(0.05 / rate)
+		assert(peaks.size() == 1)
+		assert(not layer._running and first.position.is_equal_approx(start.lerp(target.position, 0.60)))
+		assert(second.position.is_equal_approx(first.position + Vector2(180, 0)))
+		right.queue_free()
 		layer.queue_free()
 		target.queue_free()
 		var cards := []
@@ -120,13 +182,13 @@ func run() -> void:
 		print("Battle speed ", Speed.IDS[index], ": queue completed in ", Time.get_ticks_msec() - started, "ms; state ", result)
 		game.queue_free()
 		await process_frame
-	assert(results[0] == results[1] and results[1] == results[2])
+	assert(results.count(results[0]) == Speed.IDS.size())
 	await _check_opening_enemy_effects()
 	_check_deal_order()
 	await _check_refill_draw()
 	Speed.select("invalid")
 	assert(Speed.preset == "normal")
-	print("PASS: defaults, selector, settings roundtrip, 1x/1.5x/2x flight timing, FIFO combat results and unchanged input grace")
+	print("PASS: defaults, selector, settings roundtrip, flight timing at all seven speeds, FIFO combat results and unchanged input grace")
 	quit()
 
 
@@ -261,6 +323,7 @@ func _check_refill_draw() -> void:
 	audio.played.clear()
 	game._end_turn()
 	var saw_pause := false
+	var saw_stop := false
 	var saw_refill := false
 	var saw_overlap := false
 	var saw_turn := false
@@ -278,9 +341,18 @@ func _check_refill_draw() -> void:
 			assert(banner.get_child(0).get_child(0).text == "내 턴")
 			assert(banner.get_child(0).get_child(1).text == "2턴")
 			saw_turn = true
+		if audio.played.has("pile_stop") and not audio.played.has("pile_clear"):
+			var stopped := game.get_node("BattleClearFlights") as Flights
+			assert(not game.has_node("BattlePileClearNotice"))
+			if stopped._running:
+				saw_stop = true
 		if game.has_node("BattlePileClearNotice"):
 			assert(audio.played.count("pile_clear") == 1)
 			var flight := game.get_node("BattleClearFlights")
+			var notice := game.get_node("BattlePileClearNotice") as Control
+			var files := game.battle_pile_widgets[0].get_global_rect().merge(game.battle_pile_widgets[-1].get_global_rect())
+			assert(notice.get_global_rect().get_center().distance_to(files.get_center()) < 1.0)
+			assert(notice.get_global_rect().end.y <= flight.get_child(0).global_position.y)
 			_assert_no_draw_lights(game)
 			assert(flight.get_child_count() == 1 and not flight.get_child(0).has_node("DrawOpportunityLight"))
 			assert(flight.get_child(0).get_global_rect().get_center().y > game.size.y * 0.55)
@@ -309,13 +381,17 @@ func _check_refill_draw() -> void:
 	assert(audio.played.find("pile_clear") < audio.played.find("pile_snap"))
 	if DisplayServer.accessibility_should_reduce_animation() == 1:
 		assert(not saw_refill)
+		assert(not audio.played.has("pile_stop"))
 		assert(not audio.played.has("pile_sweep"))
 	else:
+		assert(saw_stop and audio.played.count("pile_stop") == 1)
+		assert(audio.played.find("pile_stop") < audio.played.find("pile_clear"))
 		assert(saw_refill and saw_overlap)
 		assert(audio.played.count("pile_sweep") == 1)
 		assert(audio.played.find("pile_clear") < audio.played.find("pile_sweep"))
 		assert(audio.played.find("pile_sweep") < audio.played.find("pile_snap"))
 	assert(audio.played.count("pile_clear") == 1 and not audio.played.has("victory"))
+	assert(not audio.played.has("place"))
 	assert(game.battle_state.refill_draw_files == [0, 1, 2] and game._battle_drop_available())
 	assert(game.battle_state.piles[0].back().id == first.id and game.battle_state.hand.is_empty())
 	_assert_no_draw_lights(game)
@@ -333,9 +409,15 @@ func _check_refill_draw() -> void:
 		assert(is_zero_approx(source.drag_preview_widget.position.x))
 		assert(is_equal_approx(source.drag_preview_widget.scale.x, game.PILE_CARD_SCALE))
 	_assert_no_draw_lights(game)
+	assert(audio.played.count("place") == 1) # File-to-file move above.
+	audio.played.clear()
 	game._end_turn()
 	await _check_draw_flight(game, first.id)
 	assert(game.battle_state.hand.size() == 2 and game.active_battle_end_button.text == "2턴 종료")
+	var taps := audio.played.count("place")
+	assert(taps >= 1 and taps <= 2, str(audio.played))
+	game._show_battle()
+	assert(audio.played.count("place") == taps)
 	assert(not game.has_node("BattleChoiceFocus"))
 	game.queue_free()
 	await process_frame

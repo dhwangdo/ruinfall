@@ -62,6 +62,17 @@ func _initialize() -> void:
 	sewer_rat.action_index = 0
 	var weakened := Rules.end_turn(Rules.start_battle([], 70, sewer_rat, 70))
 	assert(weakened.player_weak == 2 and weakened.enemies[0].strength == 2)
+	for index in range(3):
+		sewer_rat.action_index = index
+		var battle := Rules.start_battle([], 70, sewer_rat, 70)
+		battle.piles = [PlainCards.deck().slice(0, 2)]
+		battle.enemies[0].discard_pile_index = 0
+		var view := {}
+		Rules.end_turn(battle, null, view)
+		assert(view.steps.size() == [2, 2, 1][index])
+		assert(view.steps[0].file_discard.pile.size() == 1)
+		assert(view.steps[0].motion == ("debuff" if index == 0 else "attack"))
+		assert(not view.steps.back().has("file_discard") or index == 2)
 	var puppeteer: Dictionary = puppet_encounter.enemies[1]
 	assert(puppeteer.name == "인형술사" and puppeteer.hp == 6 and puppeteer.max_hp == 6)
 	_check_puppeteer_death(puppet_encounter)
@@ -258,7 +269,7 @@ func _check_region_scaling(rng: RandomNumberGenerator) -> void:
 
 
 func _check_puppeteer_death(encounter: Dictionary) -> void:
-	var sweep: Dictionary = Cards.SPECIAL_CARDS.filter(func(c): return c.effect == "sweep")[0].duplicate()
+	var sweep: Dictionary = Cards.COMMON_CARDS.filter(func(c): return c.effect == "sweep")[0].duplicate()
 	sweep.merge({"id": 101, "revealed": true, "token": true, "exhaust": true}, true)
 	for selected in [0, 1]:
 		var battle := Rules.start_battle([], 70, encounter, 70)

@@ -36,9 +36,9 @@ const MERCURY_DAMAGE := 1
 const CHOICE_ROOM_SIDE := 5
 const LAKE_SIDE := 9
 const REGION_LOOSE_CARD_COUNTS := [
-	{"special": 20, "rare": 2},
-	{"special": 19, "rare": 3},
-	{"special": 18, "rare": 4},
+	{"common": 20, "rare": 2},
+	{"common": 19, "rare": 3},
+	{"common": 18, "rare": 4},
 ]
 const REGION_PERMANENT_CARD_TIERS := [[1, 1, 1], [1, 1, 2], [1, 2, 2], [2, 2, 2], [2, 2, 3], [2, 3, 3], [3, 3, 3]]
 const PLAYER_VISION_RADIUS := 6
@@ -1943,7 +1943,7 @@ static func _place_post_enemy_features(
 		decks_in_comp[best_c] += 1
 		placed_decks += 1
 
-	# 4. Place special choice altars. Rare choice altars are placed in boss rooms.
+	# 4. Place common choice altars. Rare choice altars are placed in boss rooms.
 	var floor_card_spawns: Array = []
 	var choice_altar_tiles: Dictionary = {}
 	var altar_comps: Dictionary = {}
@@ -1994,7 +1994,7 @@ static func _place_post_enemy_features(
 			altar_centers.append(comp_centroids[chosen_c])
 			for tile in chosen_trio:
 				used_tiles[tile] = true
-			_add_choice_altar(chosen_trio, content_region + 1, group_id, "special", choice_altar_tiles, floor_card_spawns)
+			_add_choice_altar(chosen_trio, content_region + 1, group_id, "common", choice_altar_tiles, floor_card_spawns)
 
 	# 5. Place loose floor cards using the region's fixed rarity counts.
 	var counts_cfg: Dictionary = REGION_LOOSE_CARD_COUNTS[mini(content_region, REGION_LOOSE_CARD_COUNTS.size() - 1)]
@@ -2008,12 +2008,12 @@ static func _place_post_enemy_features(
 	var permanent_tiers: Array = REGION_PERMANENT_CARD_TIERS[clampi(content_region, 0, REGION_PERMANENT_CARD_TIERS.size() - 1)]
 	for tier in permanent_tiers:
 		loose_rarities.append("permanent%d" % tier)
-	for _i in range(int(counts_cfg.get("special", 0)) - permanent_tiers.size()):
+	for _i in range(int(counts_cfg.get("common", 0)) - permanent_tiers.size()):
 		if budget != null and budget.should_yield():
 			await budget.next_frame()
 			if budget.cancelled:
 				return {}
-		loose_rarities.append("special")
+		loose_rarities.append("common")
 	var cards_in_comp := PackedInt32Array()
 	cards_in_comp.resize(comp_count)
 	cards_in_comp.fill(0)

@@ -1,12 +1,13 @@
 extends RefCounted
 
-const IDS := ["normal", "fast", "very_fast"]
-const MULTIPLIERS := [1.0, 1.5, 2.0]
+const BASE_SPEED := 1.5
+const IDS := ["half", "three_quarters", "normal", "speed_125", "fast", "speed_175", "very_fast"]
+const MULTIPLIERS := [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
 static var preset := "normal"
 
 
 static func label(index: int) -> String:
-	return "x%.1f" % MULTIPLIERS[index]
+	return ("x%.2f" % MULTIPLIERS[index]).trim_suffix("0")
 
 
 static func select(value: String) -> void:
@@ -14,7 +15,7 @@ static func select(value: String) -> void:
 
 
 static func multiplier() -> float:
-	return MULTIPLIERS[IDS.find(preset)]
+	return BASE_SPEED * MULTIPLIERS[IDS.find(preset)]
 
 
 static func seconds(normal_seconds: float) -> float:

@@ -4,6 +4,8 @@ const Typefaces = preload("res://scripts/card_typefaces.gd")
 const DescriptionText = preload("res://scripts/card_description_text.gd")
 const LegendaryArt = preload("res://scripts/legendary_card_art.gd")
 const Face = preload("res://scripts/full_card_face.gd")
+const TARGET_LINES := 5
+const MIN_SIZE_FOR_LINE_COUNT := 12
 
 @export var bookmark := false
 @export var legendary := false
@@ -57,6 +59,8 @@ func _fit() -> void:
 		add_theme_font_size_override("normal_font_size", pixels)
 		add_theme_font_size_override("bold_font_size", pixels)
 		text = _numbers.sub(markup, "[font_size=%d][b]$1[/b][/font_size]" % (pixels + 1), true)
+		if pixels > MIN_SIZE_FOR_LINE_COUNT and get_line_count() > TARGET_LINES:
+			continue
 		for gap in [3, 2, 1, 0]:
 			add_theme_constant_override("line_separation", gap)
 			add_theme_constant_override("paragraph_separation", 2 * gap)

@@ -165,7 +165,7 @@ func _add_section(section: Dictionary) -> void:
 		var title_label := Label.new()
 		title_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		title_label.text = title
-		title_label.add_theme_font_size_override("font_size", 14)
+		title_label.add_theme_font_size_override("font_size", Typefaces.TOOLTIP_SIZE)
 		title_label.add_theme_constant_override("line_spacing", 0)
 		title_label.add_theme_color_override("font_color", TITLE_PURPLE if purple else TITLE_BLUE if blue else TITLE_KEYWORD)
 		_apply_font(title_label, _bold_font)
@@ -176,7 +176,7 @@ func _add_section(section: Dictionary) -> void:
 		body_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		body_label.text = description
 		body_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		body_label.add_theme_font_size_override("font_size", 14)
+		body_label.add_theme_font_size_override("font_size", Typefaces.TOOLTIP_SIZE)
 		body_label.add_theme_constant_override("line_spacing", 1)
 		body_label.add_theme_color_override("font_color", TEXT_PURPLE if purple else TEXT_BLUE if blue else TEXT_KEYWORD)
 		_apply_font(body_label, _regular_font)

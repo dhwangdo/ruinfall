@@ -69,10 +69,10 @@ func _run() -> void:
 	var rare_altars: Array = map.floor_card_spawns.filter(func(spawn): return spawn.get("altar_tier") == "rare")
 	assert(rare_altars.is_empty() and altar_spawns.is_empty())
 	assert(not map.choice_altar_tiles.keys().any(func(tile): return exit_room.has_point(tile)))
-	var special_altars: Array = map.floor_card_spawns.filter(func(spawn): return spawn.get("altar_tier") == "special")
-	assert(not special_altars.is_empty())
-	for spawn in special_altars:
-		assert(spawn.rarity == "special" and not spawn.has("sticker_chance"))
+	var common_altars: Array = map.floor_card_spawns.filter(func(spawn): return spawn.get("altar_tier") == "common")
+	assert(not common_altars.is_empty())
+	for spawn in common_altars:
+		assert(spawn.rarity == "common" and not spawn.has("sticker_chance"))
 	assert(map.portal_positions.size() == 3 and map.portal_positions.has(exit_room.get_center()))
 	var start := Vector2i(Rules.START.x, Rules.REGION_STRIDE)
 	rooms[start] = "wayfinder"
@@ -130,7 +130,7 @@ func _run() -> void:
 	for draw_seed in range(8):
 		random.seed = draw_seed
 		var draw := Catalog.materialize_field_card_spawns(map.floor_card_spawns, 1, random)
-		var counts := {"special": 0, "rare": 0}
+		var counts := {"common": 0, "rare": 0}
 		for drop in draw.drops:
 			assert(not Catalog.STARTER_COPIES.has(drop.card.name))
 			assert(drop.card.rarity != "basic")

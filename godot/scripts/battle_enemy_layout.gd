@@ -3,6 +3,8 @@ extends Control
 const GAP := 8.0
 var vertical_reference: Control
 var files_reference: Control
+var split_preview := false
+var single_row := false
 
 
 func _ready() -> void:
@@ -15,7 +17,7 @@ func _arrange() -> void:
 	# Use the actual visible file group, rather than reserving the whole
 	# maximum file viewport when only a few files are present.
 	var board := get_parent() as Control
-	if is_instance_valid(board) and is_instance_valid(files_reference) and files_reference.size.x > 0:
+	if not split_preview and is_instance_valid(board) and is_instance_valid(files_reference) and files_reference.size.x > 0:
 		var file_end := files_reference.get_global_rect().end.x - board.global_position.x
 		var file_clip_end := board.size.x - clampf(board.size.x * 0.25, 200.0, 320.0) - 36.0
 		var left := maxf(board.size.x * 0.5, minf(file_end, file_clip_end) + 24.0)
@@ -30,6 +32,20 @@ func _arrange() -> void:
 	if targets.is_empty() or size.x <= 0 or size.y <= 0:
 		return
 	var count := targets.size()
+	if split_preview:
+		var cols := count if single_row else mini(count, 3 if count >= 5 else 2)
+		var lines := ceili(float(count) / cols)
+		var step := natural + Vector2(GAP, GAP)
+		var zoom := minf(1.0, minf(size.x / (step.x * cols), size.y / (step.y * lines)))
+		for i in count:
+			var line := floori(float(i) / cols)
+			var across := mini(cols, count - line * cols)
+			var cell := Vector2(i % cols, line) + Vector2(0.5, 0.5) - Vector2(across, lines) * 0.5
+			targets[i].size = natural
+			targets[i].pivot_offset = Vector2.ZERO
+			targets[i].scale = Vector2.ONE * zoom
+			targets[i].position = (size * 0.5 + (cell * step - natural * 0.5) * zoom).round()
+		return
 	var rows := ceili(float(count) / 2.0)
 	var columns := 1 if count == 1 else 2
 	# Preserve the old pair offset. For even groups trim the stagger before scaling.
@@ -57,7 +73,7 @@ func _arrange() -> void:
 
 
 func _align_portraits() -> void:
-	if not is_instance_valid(vertical_reference) or not is_inside_tree():
+	if split_preview or not is_instance_valid(vertical_reference) or not is_inside_tree():
 		return
 	# Larger encounters retain their taller formation in the open right field.
 	if get_child_count() > 2:

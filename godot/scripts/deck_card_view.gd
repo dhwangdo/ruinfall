@@ -7,7 +7,7 @@ const DeckEditions = preload("res://scripts/deck_editions.gd")
 const EventCardArt = preload("res://scripts/event_card_art.gd")
 const RARITY_ORDER := {
 	"legendary": 0, "rare": 1, "event": 2, "permanent": 3,
-	"special": 4, "basic": 5, "starter": 5, "status": 6,
+	"common": 4, "basic": 5, "starter": 5, "status": 6,
 }
 
 

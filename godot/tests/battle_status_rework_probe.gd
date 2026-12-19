@@ -13,7 +13,7 @@ var serial := 100
 
 
 func card(effect: String) -> Dictionary:
-	for pool in [PlainCards.CARDS, Catalog.BASIC_CARDS, Catalog.SPECIAL_CARDS, Catalog.RARE_CARDS]:
+	for pool in [PlainCards.CARDS, Catalog.BASIC_CARDS, Catalog.COMMON_CARDS, Catalog.RARE_CARDS]:
 		for blueprint in pool:
 			if blueprint.effect == effect:
 				var result: Dictionary = blueprint.duplicate(true)
@@ -150,7 +150,7 @@ func _initialize() -> void:
 	after = Rules.draw_from_file(after, 0)
 	assert(after.confusion_sequence == 1 and after.hand.size() == 2)
 	assert(after.last_confusion_discard_id != draw.id and after.pending_after_play_card_id == -1)
-	var risky_defense: Dictionary = Catalog.SPECIAL_CARDS.filter(func(entry): return entry.name == "무리한 방어")[0].duplicate(true)
+	var risky_defense: Dictionary = Catalog.COMMON_CARDS.filter(func(entry): return entry.name == "무리한 방어")[0].duplicate(true)
 	risky_defense["id"] = 8999
 	risky_defense["self_debuffs"] = {"weak": 1}
 	draw.merge({"draw": 3, "upgraded_draw": 4, "forge_cost": 3, "forged": true}, true)
@@ -171,7 +171,7 @@ func _initialize() -> void:
 	for initial_confusion in [0, 1]:
 		before = state()
 		before.player_confusion = initial_confusion
-		var frenzy: Dictionary = Catalog.SPECIAL_CARDS.filter(func(entry): return entry.name == "광란")[0].duplicate(true)
+		var frenzy: Dictionary = Catalog.COMMON_CARDS.filter(func(entry): return entry.name == "광란")[0].duplicate(true)
 		frenzy.merge({"id": 9000, "revealed": true})
 		before.hand = [frenzy, card("defend")]
 		after = Rules.play_card(before, frenzy.id)

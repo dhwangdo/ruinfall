@@ -24,12 +24,12 @@ static func transmuter_candidates(card: Dictionary) -> Array[Dictionary]:
 		return candidates
 	var rarity := str(card.get("rarity", ""))
 	if rarity == "basic":
-		rarity = "special"
+		rarity = "common"
 	var permanent := rarity == "permanent"
 	var source_tier := int(card.get("tier", 0))
 	var closest_tier_distance := 3
 	var pools := [CardCatalog.PERMANENT_CARDS] if permanent else [
-		CardCatalog.SPECIAL_CARDS, CardCatalog.RARE_CARDS, CardCatalog.LEGENDARY_CARDS]
+		CardCatalog.COMMON_CARDS, CardCatalog.RARE_CARDS, CardCatalog.LEGENDARY_CARDS]
 	for pool in pools:
 		for blueprint in pool:
 			if not permanent and str(blueprint.get("rarity", "")) != rarity:

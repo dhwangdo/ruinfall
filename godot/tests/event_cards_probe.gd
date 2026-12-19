@@ -27,7 +27,7 @@ func fight(hand: Array, inventory: Array = []) -> Dictionary:
 func _initialize() -> void:
 	for bp in Catalog.DEBUG_EVENT_CARDS:
 		var choices := DebugDecks.card_choices().filter(func(c): return c.label == bp.name)
-		assert(choices.size() == 1 and not Catalog.SPECIAL_CARDS.has(bp))
+		assert(choices.size() == 1 and not Catalog.COMMON_CARDS.has(bp))
 		var debug := DebugActions.apply({"position": Vector2i.ZERO}, "spawn_item", {"selection": choices[0].value})
 		assert(debug.floor_cards[0].card.effect == bp.effect)
 	var journal := card(Catalog.HUNTING_JOURNAL, 1)
@@ -66,7 +66,7 @@ func _initialize() -> void:
 	assert(s.player_hp == 59 and s.enemy_attack == 15)
 
 	var invention := card(Catalog.GENIUS_INVENTION, 3)
-	var alloy := card(Catalog.SPECIAL_CARDS.filter(func(c): return c.effect == "exchange")[0], 4)
+	var alloy := card(Catalog.COMMON_CARDS.filter(func(c): return c.effect == "exchange")[0], 4)
 	s = fight([invention, alloy])
 	assert(not Battle.can_pay_card_cost(s, invention))
 	s = Battle.move_hand_card_to_file(s, 3, 0)

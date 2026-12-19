@@ -6,7 +6,7 @@ const CardCatalog = preload("res://scripts/card_catalog.gd")
 const DEBUG_CARD_RARITIES := [
 	{"rarity": "legendary", "label": "전설 카드"},
 	{"rarity": "rare", "label": "희귀 카드"},
-	{"rarity": "special", "label": "특별 카드"},
+	{"rarity": "common", "label": "일반 카드"},
 	{"rarity": "basic", "label": "기초 카드"},
 	{"rarity": "status", "label": "상태이상 카드"},
 ]
@@ -76,7 +76,7 @@ static func _all_card_blueprints() -> Array[Dictionary]:
 	var blueprints: Array[Dictionary] = []
 	var seen := {}
 	for pool in [CardCatalog.BASIC_CARDS,
-		CardCatalog.SPECIAL_CARDS,
+		CardCatalog.COMMON_CARDS,
 		CardCatalog.RARE_CARDS, CardCatalog.LEGENDARY_CARDS, CardCatalog.DEBUG_EVENT_CARDS]:
 		for blueprint in pool:
 			var key := "%s|%s" % [str(blueprint.get("name", "")), str(blueprint.get("effect", ""))]

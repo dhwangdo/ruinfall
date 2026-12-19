@@ -14,7 +14,7 @@ var next_id := 5000
 
 
 func make_card(effect: String, forged: bool = false) -> Dictionary:
-	for pool in [PlainCards.CARDS, Catalog.BASIC_CARDS, Catalog.SPECIAL_CARDS, Catalog.RARE_CARDS, Catalog.LEGENDARY_CARDS]:
+	for pool in [PlainCards.CARDS, Catalog.BASIC_CARDS, Catalog.COMMON_CARDS, Catalog.RARE_CARDS, Catalog.LEGENDARY_CARDS]:
 		for blueprint in pool:
 			if str(blueprint.get("effect", "")) == effect:
 				next_id += 1

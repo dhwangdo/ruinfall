@@ -8,6 +8,7 @@ const CardVisualScale = preload("res://scripts/card_visual_scale.gd")
 const TURN_BANNER_SECONDS := 0.56
 const CLEAR_FONT = preload("res://assets/fonts/SourceHanSerifKR-Heavy.otf")
 const CLEAR_HOLD := 0.52
+const CLEAR_PAUSE_SECONDS := 0.19
 const HIDDEN_MODULATE_META := &"draw_original_modulate"
 
 var active := false
@@ -16,6 +17,34 @@ var pending_final_state: Dictionary = {}
 var hidden_card_ids: Dictionary = {}
 var active_flights: Control
 var active_clear_notice: Control
+var _sounded_hand_ids := {}
+var _last_hand_cue_frame := -1
+
+
+func _hand_arrival(game, card_id: int) -> void:
+	_sounded_hand_ids[card_id] = true
+	# Simultaneous arrivals share one tap instead of stacking identical samples.
+	var frame := Engine.get_process_frames()
+	if frame != _last_hand_cue_frame:
+		_last_hand_cue_frame = frame
+		game.game_audio.effect("place")
+
+
+func sync_hand_audio(game) -> void:
+	if game.screen_name != "battle":
+		_sounded_hand_ids.clear()
+	if game.battle_state.get("status") != "playing":
+		return
+	# Use the real hand, not temporary selection widgets. Flying cards cue separately.
+	var current := {}
+	for card in game.battle_state.hand:
+		var id := int(card.id)
+		if not _sounded_hand_ids.has(id):
+			if hidden_card_ids.has(id):
+				continue
+			_hand_arrival(game, id)
+		current[id] = true
+	_sounded_hand_ids = current
 
 
 func prepare_rebuild(game, keep_draw_phase: bool) -> void:
@@ -158,32 +187,52 @@ func _present_clear(game, draw_view: Dictionary, prepared: Dictionary, origins: 
 	game.battle_state = draw_view["cleared"]
 	game._show_battle(true)
 	var ticket := generation
-	var layer := Control.new()
+	var layer := CardFlights.new()
 	layer.name = "BattleClearFlights"
 	layer.z_index = 110
 	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	game.add_child(layer)
-	var ghosts := {}
-	var duration := 0.04 if _reduced_motion() else 0.30
+	var fan = game.active_battle_hand_area
+	var slots: Array[Control] = fan.reserve_draw_slots(returning.size())
+	await game.get_tree().process_frame
+	await game.get_tree().process_frame
+	if not _is_current(game, ticket):
+		return
+	var items := []
+	var indexes := []
 	for index in returning:
 		var card: Dictionary = returning[index]
 		if not origins.has(card.id):
 			continue
-		var origin: Rect2 = origins[card.id]
-		var ghost: Control = game._card_widget(card, false, false)
-		layer.add_child(ghost)
-		ghost.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
-		CardVisualScale.apply(ghost, origin.size.x / CardVisualScale.BASE_SIZE.x)
-		ghost.global_position = origin.position
-		ghosts[index] = ghost
-		var toward_hand := Vector2(game.size.x * 0.5 - origin.size.x * 0.5, game.size.y - origin.size.y)
-		# Travel most of the way down while keeping the source files distinguishable.
-		var pause_at := Vector2(lerpf(origin.position.x, toward_hand.x, 0.24),
-			lerpf(origin.position.y, toward_hand.y, 0.64))
-		ghost.create_tween().tween_property(ghost, "global_position", pause_at, BattleSpeed.seconds(duration)).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	await game.get_tree().create_timer(BattleSpeed.seconds(duration)).timeout
+		var target := slots[items.size()]
+		if not target.visible:
+			# Cards beyond the visible hand window head toward its right edge.
+			var edge: Control = fan.card_controls[fan.window_start + fan.layout_visible_count - 1]
+			target.size = edge.size
+			target.pivot_offset = edge.pivot_offset
+			target.position = edge.position
+			target.rotation = edge.rotation
+			target.show()
+		items.append({"card": card, "target": target, "source_rect": origins[card.id]})
+		indexes.append(index)
+	var ghosts := {}
+	if not items.is_empty():
+		layer.configure(items, Callable(game, "_card_widget").bind(false, false))
+		layer.stop_cue_due.connect(func(skip_seconds: float):
+			if _is_current(game, ticket):
+				game.game_audio.play_pile_stop(skip_seconds)
+		, CONNECT_ONE_SHOT)
+		layer.play(0.60, _reduced_motion())
+		for i in layer.get_child_count():
+			ghosts[indexes[i]] = layer.get_child(i)
+		if not ghosts.is_empty() and not _reduced_motion():
+			await layer.finished
 	if not _is_current(game, ticket):
 		return
+	if not ghosts.is_empty() and not _reduced_motion():
+		await game.get_tree().create_timer(CLEAR_PAUSE_SECONDS).timeout
+		if not _is_current(game, ticket):
+			return
 	_show_clear_notice(game)
 	game.game_audio.effect("pile_clear")
 	await game.get_tree().create_timer(BattleSpeed.seconds(CLEAR_HOLD)).timeout
@@ -220,10 +269,12 @@ func _present_clear(game, draw_view: Dictionary, prepared: Dictionary, origins: 
 		if reduced:
 			ghost.create_tween().tween_property(ghost, "global_position", target.position, BattleSpeed.seconds(impact))
 			continue
-		var start := ghost.get_global_rect()
+		var center: Vector2 = ghost.get_global_transform() * (ghost.size * 0.5)
+		var extent := ghost.size * ghost.scale
+		var start := Rect2(center - extent * 0.5, extent)
 		ghost.pivot_offset = ghost.size * 0.5
 		ghost.global_position = start.get_center() - ghost.pivot_offset
-		ghost.create_tween().tween_method(_return_card.bind(ghost, start, target), 0.0, impact,
+		ghost.create_tween().tween_method(_return_card.bind(ghost, start, target, ghost.rotation), 0.0, impact,
 			BattleSpeed.seconds(impact)).set_delay(BattleSpeed.seconds(delay))
 		delay += 0.06 / maxi(1, ghosts.size() - 1)
 	await game.get_tree().create_timer(BattleSpeed.seconds(impact)).timeout
@@ -300,7 +351,7 @@ func _deal_files(game, discard: Variant = null) -> void:
 		tween.parallel().tween_property(card, "position", target + Vector2(1, 1),
 			duration * 0.78).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 		# P1's tap peaks 59 ms into the sample, regardless of animation speed.
-		tween.parallel().tween_callback(_play_deal_sound.bind(game, ticket)).set_delay(maxf(0.0, duration - 0.059))
+		tween.parallel().tween_callback(_play_deal_sound.bind(game, ticket)).set_delay(maxf(0.0, duration - CardFlights.PLACE_PEAK_SECONDS))
 		tween.tween_property(card, "position", target, duration * 0.22)
 		if face != null:
 			_append_flip(tween, card, face, alphas[i])
@@ -321,7 +372,7 @@ func flip_top(game, button) -> void:
 
 func _reveal_back(game, face: Control) -> Control:
 	var button := face.get_parent()
-	var back: Control = game._battle_card_back()
+	var back: Control = game._battle_card_back(button.get("file_drag_cards").back())
 	back.name = "RevealBack"
 	button.add_child(back)
 	button.move_child(back, face.get_index() + 1)
@@ -342,7 +393,7 @@ func _append_flip(tween: Tween, back: Control, face: Control, alpha: float) -> v
 	tween.parallel().tween_property(face, "position:x", left, half).from(left + back.size.x * 0.495).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 
 
-func _return_card(time: float, ghost: Control, start: Rect2, target: Rect2) -> void:
+func _return_card(time: float, ghost: Control, start: Rect2, target: Rect2, angle: float) -> void:
 	var pull := smoothstep(0.0, 0.06, time)
 	var flight := clampf((time - 0.06) / 0.16, 0.0, 1.0)
 	var from := start.get_center()
@@ -351,7 +402,7 @@ func _return_card(time: float, ghost: Control, start: Rect2, target: Rect2) -> v
 	var lift := start.size.y * 0.08
 	var center := (from - direction * lift * pull).lerp(to, flight * flight)
 	ghost.global_position = center - ghost.pivot_offset
-	ghost.rotation = signf(to.x - from.x) * 0.12 * sin(PI * flight)
+	ghost.rotation = angle * (1.0 - flight) + signf(to.x - from.x) * 0.12 * sin(PI * flight)
 	var width := lerpf(start.size.x, target.size.x, flight)
 	ghost.scale = Vector2.ONE * width / ghost.size.x * (1.0 + 0.08 * pull * (1.0 - flight))
 
@@ -411,7 +462,7 @@ func apply_state(game, next_state: Dictionary, origins: Dictionary, keep_active 
 			_restore_pre_hidden(target)
 			# These origins are file tops, even when the card was made by an enemy.
 			items.append({"card": card, "target": target, "source_rect": origins[card_id],
-				"enemy_delivery": false, "delay_ms": visible_index * 50.0})
+				"hand_card_id": card_id, "delay_ms": visible_index * 50.0})
 		visible_index += 1
 	var layer := CardFlights.new()
 	layer.name = "BattleDrawFlights"
@@ -419,6 +470,10 @@ func apply_state(game, next_state: Dictionary, origins: Dictionary, keep_active 
 	active_flights = layer
 	game.add_child(layer)
 	layer.configure(items, Callable(game, "_card_widget").bind(false, false), _reduced_motion())
+	layer.hand_cue_due.connect(func(card_id: int):
+		if _is_current(game, ticket):
+			_hand_arrival(game, card_id)
+	)
 	var completion: Array[bool] = []
 	var accepted_completion: Array[bool] = []
 	layer.finished.connect(func(cancelled: bool) -> void:
@@ -454,24 +509,53 @@ func apply_state(game, next_state: Dictionary, origins: Dictionary, keep_active 
 	return true
 
 
+func _clear_notice_rect(game) -> Rect2:
+	var viewport: Rect2 = game.battle_piles_scroll.get_global_rect()
+	var row := Rect2()
+	var empty := Rect2()
+	var widest := Rect2()
+	for index in game.battle_pile_widgets.size():
+		var slot: Rect2 = game.battle_pile_widgets[index].get_global_rect().intersection(viewport)
+		if not slot.has_area():
+			continue
+		row = row.merge(slot) if row.has_area() else slot
+		# Eclipse can leave cards in some files. Prefer a contiguous empty span.
+		if not game.battle_state.piles[index].is_empty():
+			empty = Rect2()
+			continue
+		empty = empty.merge(slot) if empty.has_area() else slot
+		if empty.size.x > widest.size.x:
+			widest = empty
+	if widest.has_area():
+		return widest
+	return row if row.has_area() else viewport
+
+
 func _show_clear_notice(game) -> void:
 	_clear_notice()
 	var overlay := Control.new()
 	overlay.name = "BattlePileClearNotice"
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	overlay.z_index = 115
 	game.add_child(overlay)
+	var bounds := _clear_notice_rect(game)
+	overlay.global_position = bounds.position
+	overlay.size = bounds.size
+	# Dim the slot borders and plus signs only in this temporary CLEAR view.
+	for index in game.battle_pile_widgets.size():
+		if game.battle_state.piles[index].is_empty():
+			game.battle_pile_widgets[index].modulate.a = 0.36
 	var label := Label.new()
 	label.text = "CLEAR!"
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	label.add_theme_font_override("font", CLEAR_FONT)
-	label.add_theme_font_size_override("font_size", 44)
-	label.add_theme_color_override("font_color", Color("#e6ce95"))
-	label.add_theme_color_override("font_outline_color", Color("#211c19"))
-	label.add_theme_constant_override("outline_size", 4)
+	var font_size := clampi(int((bounds.size.x - 12.0) / 4.0), 18, 50)
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", Color("#ffe19a"))
+	label.add_theme_color_override("font_outline_color", Color("#100f0e"))
+	label.add_theme_constant_override("outline_size", 6)
 	overlay.add_child(label)
 	label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	if not _reduced_motion():

@@ -1,7 +1,6 @@
 extends RefCounted
 
 const PAPER := Color("#10162e")
-const FRAME := Color("#8895c8")
 const TITLE := Color("#ffda83")
 const COST := Color("#d0dafe")
 const TEXT := Color("#f3f3f7")

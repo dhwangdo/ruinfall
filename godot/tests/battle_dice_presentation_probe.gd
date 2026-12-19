@@ -38,7 +38,7 @@ func run() -> void:
 	root.add_child(game)
 	game.size = Vector2(1280, 820)
 	var cards := []
-	for template in Catalog.BASIC_CARDS + Catalog.SPECIAL_CARDS + Catalog.RARE_CARDS + PlainCards.CARDS:
+	for template in Catalog.BASIC_CARDS + Catalog.COMMON_CARDS + Catalog.RARE_CARDS + PlainCards.CARDS:
 		if template.get("effect") == "dice_bold_strike":
 			var card: Dictionary = template.duplicate(true)
 			card.merge({"id": 123, "revealed": true}, true)
@@ -112,13 +112,13 @@ func run() -> void:
 		for item in layer.pending:
 			assert(item.target.modulate.a == 0.0 and item.target.mouse_filter == Control.MOUSE_FILTER_IGNORE)
 		var destination: Control = layer.pending[0].target
-		layer._process(0.37)
+		layer._process(Speed.seconds(0.37))
 		assert(layer.number.text == str(face) and is_zero_approx(layer.die.rotation))
-		layer._process(0.329)
+		layer._process(Speed.seconds(0.329))
 		var center := layer.die.get_global_transform() * layer.die.pivot_offset
 		assert(center.distance_to(destination.get_global_rect().get_center()) < 1.0)
 		assert(destination.modulate.a == 0.0)
-		layer._process(0.002)
+		layer._process(Speed.seconds(0.002))
 		assert(destination.modulate.a == 1.0 and destination.mouse_filter == Control.MOUSE_FILTER_PASS)
 	assert(not layer.visible and game.battle_state.dice == final_dice)
 	assert(audio.rolls == ["dice_roll_1", "dice_roll_2", "dice_roll_3"])

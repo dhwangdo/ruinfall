@@ -39,48 +39,59 @@ func _wait_for_map(game: Game) -> void:
 	var cue_times: Array[float] = []
 	title.fall_started.connect(func(): cue_times.append(title._flight_time))
 	var landing_offsets: Array[Vector2] = []
-	game.title_landed.connect(func(): landing_offsets.append(game.active_map_view.position), CONNECT_ONE_SHOT)
+	game.title_landed.connect(func():
+		landing_offsets.append(game.active_map_view.position)
+		landing_offsets.append(game.active_map_view._player_landing_offset)
+	, CONNECT_ONE_SHOT)
 	game._leave_title(func(): assert(false, "Duplicate title action"))
 	var saw_stars := false
-	var saw_map := false
-	var previous_y := INF
+	var checked_input := false
+	var previous_speed := 0.0
 	var deadline := Time.get_ticks_msec() + 8000
 	while game.title_transition_active and Time.get_ticks_msec() < deadline:
 		await process_frame
-		if game.screen_name == "title" and title.menu.get_global_rect().end.y < 0:
+		if not game.title_transition_active:
+			break
+		if title._descent > Title.FIRST_STAR_DEPTH:
 			saw_stars = true
-		if game.screen_name != "map" or not game.title_transition_active:
+			var speed: float = title._descent / title._flight_time
+			assert(speed >= previous_speed)
+			previous_speed = speed
+		if game.screen_name != "map":
 			continue
-		assert(not game.game_audio._sounds.has("title_land"))
 		assert(not is_instance_valid(game.active_map_top_hud))
 		assert(not game.has_node("LocationTitle"))
 		assert(not game.has_node("MapDeckSelectorHost"))
-		var viewport := game.active_map_view.get_parent() as Control
-		assert(viewport.position.y <= previous_y)
-		previous_y = viewport.position.y
-		if title.menu.get_global_rect().end.y < 0 and previous_y > game.size.y:
-			saw_stars = true
-		if previous_y > 0 and viewport.modulate.a > 0:
-			assert(saw_stars)
-			if not saw_map:
-				var key := InputEventKey.new()
-				key.keycode = KEY_R
-				key.pressed = true
-				root.push_input(key)
-				assert(game.run_reset_hold.held_sources().is_empty())
-			saw_map = true
-	assert(saw_map and not game.title_transition_active)
+		assert(not game.game_audio._sounds.has("title_land"))
+		assert(not game.active_map_view.is_visible_in_tree())
+		assert(game.active_map_view.tile_size == game.map_zoom)
+		if not checked_input:
+			var key := InputEventKey.new()
+			key.keycode = KEY_R
+			key.pressed = true
+			root.push_input(key)
+			assert(game.run_reset_hold.held_sources().is_empty())
+			checked_input = true
+	assert(saw_stars and checked_input and not game.title_transition_active)
+	assert(game.active_map_view.is_visible_in_tree())
+	assert(game.active_map_view.tile_size == game.map_zoom)
 	assert(cue_times.size() == 1 and cue_times[0] >= 1.34 and cue_times[0] < 1.38)
 	assert(game.game_audio._sounds.has("title_fall"))
 	assert(game.game_audio._sounds.has("title_land"))
 	var shake := Game.MotionSettings.screen_shake and DisplayServer.accessibility_should_reduce_animation() != 1
-	assert(landing_offsets == [Vector2(0, 8) if shake else Vector2.ZERO])
-	await create_timer(0.36).timeout
+	assert(landing_offsets == ([Vector2(0, 16), Vector2(0, 7)] if shake else [Vector2.ZERO, Vector2.ZERO]))
+	await create_timer(0.42).timeout
+	assert(game.active_map_view._player_landing_offset == Vector2.ZERO)
 	assert(game.active_map_view.position == Vector2.ZERO)
 	assert(game.active_map_view.get_parent().position.y == 0)
 	assert(game.active_map_view.camera_center == Vector2(game.run_state.position) + Vector2(0.5, 0.5))
 	assert(game.active_map_top_hud.visible)
 	assert(game.game_audio._music_player.volume_linear > 0)
+	var caption := game.get_node("LocationTitle") as Control
+	await create_timer(0.28).timeout
+	assert(caption.modulate.a == 0.0)
+	await create_timer(0.24).timeout
+	assert(caption.modulate.a > 0.0 and caption.modulate.a < 1.0)
 
 
 func _tap(code: Key) -> void:
@@ -126,6 +137,10 @@ func run() -> void:
 	game.run_state.steps_taken = 217
 	game.run_state.cards_played = 19
 	game.run_state.damage_dealt = 100
+	var edge: Vector2i = game.run_state.position + Vector2i.DOWN * 9
+	var beyond := edge + Vector2i.DOWN
+	game.run_state.map.seen[edge] = true
+	game.run_state.map.seen[beyond] = true
 	assert(game._save_run())
 	var avatar: String = game.run_state.player_avatar
 	var seed_value: int = game.run_state.map_seed
@@ -162,10 +177,56 @@ func run() -> void:
 	assert(game.run_reset_hold.held_sources().is_empty())
 	assert(game.run_state.is_empty() and Save.read_saved_run(path).state.map_seed == seed_value)
 	_tap(KEY_LEFT)
-	Game.MotionSettings.screen_shake = false
 	_tap(KEY_ENTER)
-	await _wait_for_map(game)
-	Game.MotionSettings.screen_shake = true
+	assert(game.title_transition_active and game._descending_title != null)
+	assert(game.game_audio._sounds.has("title_enter"))
+	assert(not game.game_audio._sounds.has("title_fall"))
+	var view := game.active_map_view
+	var title := game._descending_title
+	var viewport := view.get_parent() as Control
+	assert(viewport.clip_contents)
+	var shadow := viewport.get_node("ResumeShadow") as TextureRect
+	assert(shadow.mouse_filter == Control.MOUSE_FILTER_IGNORE)
+	assert(shadow.modulate.a == 1.0)
+	var previous_y: float = viewport.position.y
+	assert(previous_y == title.size.y)
+	assert(title.menu.is_visible_in_tree())
+	var saw_stars := false
+	var saw_map := false
+	while game.title_transition_active:
+		assert(view.is_visible_in_tree())
+		assert(view._displayed_tiles().has(edge) and not view._displayed_tiles().has(beyond))
+		assert(not game.run_state.map.visible_now.has(edge))
+		assert(view.position == Vector2.ZERO and viewport.modulate.a == 1.0)
+		assert(not game.has_node("LocationTitle"))
+		assert(viewport.position.y <= previous_y)
+		previous_y = viewport.position.y
+		if title._descent > Title.FIRST_STAR_DEPTH and viewport.position.y >= title.size.y:
+			saw_stars = true
+		if viewport.position.y > 0 and viewport.position.y < title.size.y:
+			assert(saw_stars and game.game_audio._sounds.has("title_fall"))
+			if not saw_map:
+				var approach: float = Title.RESUME_SECONDS - title._flight_time
+				assert(approach > 1.75 and approach <= 1.8)
+			if title._flight_time >= Title.RESUME_SECONDS - 0.2:
+				assert(viewport.position.y <= title.size.y * 0.0015)
+				assert(shadow.anchor_bottom < 0.06)
+			if title._flight_time >= Title.RESUME_SECONDS - 0.1:
+				assert(shadow.modulate.a < 0.01)
+			if absf(title._flight_time - (Title.RESUME_SECONDS - 0.9)) < 0.02:
+				assert(absf(viewport.position.y / title.size.y - 0.125) < 0.01)
+				assert(shadow.modulate.a == 1.0 and shadow.size.x == viewport.size.x)
+			saw_map = true
+		await process_frame
+	assert(saw_map and not game.game_audio._sounds.has("title_land"))
+	assert(is_same(view._displayed_tiles(), game.run_state.map.seen))
+	assert(view._displayed_tiles().has(beyond))
+	assert(viewport.position == Vector2.ZERO)
+	assert(not viewport.has_node("ResumeShadow"))
+	assert(game.active_map_view.is_visible_in_tree() and game.active_map_top_hud.visible)
+	assert(game.active_map_view.position == Vector2.ZERO and game.active_map_view._player_landing_offset == Vector2.ZERO)
+	await create_timer(0.2).timeout
+	assert(game.get_node("LocationTitle").modulate.a > 0.0)
 	assert(game.screen_name == "map" and game.run_state.map_seed == seed_value)
 	assert(game.run_state.player_avatar == avatar and game.active_map_view.player_avatar == avatar)
 	assert(game.run_state.map.room_types[Game.MapRules.APPEARANCE_MIRROR] == "appearanceMirror")
@@ -311,9 +372,11 @@ func run() -> void:
 	await process_frame
 	items = _menu(game)
 	assert(items.has("새 탐험"))
+	Game.MotionSettings.screen_shake = false
 	game.run_reset_hold.start("pointer")
 	await create_timer(1.05).timeout
 	await _wait_for_map(game)
+	Game.MotionSettings.screen_shake = true
 	assert(game.get_node("LocationTitle").place == "낙하지점")
 	game._abandon_run()
 	assert(game.get_node("TitleTransition") is ColorRect)

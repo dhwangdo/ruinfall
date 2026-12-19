@@ -11,7 +11,7 @@ var serial := 1000
 
 
 func card(effect: String) -> Dictionary:
-	for pool in [PlainCards.CARDS, Catalog.BASIC_CARDS, Catalog.SPECIAL_CARDS, Catalog.RARE_CARDS]:
+	for pool in [PlainCards.CARDS, Catalog.BASIC_CARDS, Catalog.COMMON_CARDS, Catalog.RARE_CARDS]:
 		for blueprint in pool:
 			if blueprint.effect == effect:
 				var result: Dictionary = blueprint.duplicate(true)
@@ -472,11 +472,11 @@ func _initialize() -> void:
 		assert(not value.has("stickers"))
 	# Self-vulnerability uses exactly the same resistance path as enemy effects.
 	var charge: Dictionary = {}
-	for blueprint in Catalog.SPECIAL_CARDS:
+	for blueprint in Catalog.COMMON_CARDS:
 		if blueprint.name == "돌격!!":
 			charge = blueprint.duplicate(true)
 			break
-	assert(charge.name == "돌격!!" and charge.cost == 0 and charge.rarity == "special")
+	assert(charge.name == "돌격!!" and charge.cost == 0 and charge.rarity == "common")
 	charge.id = 900
 	for mode in ["none", "resistance"]:
 		before = state()

@@ -2,6 +2,10 @@ extends RefCounted
 
 const TooltipBindings = preload("res://scripts/tooltip_bindings.gd")
 const StatusRules = preload("res://scripts/battle_status_rules.gd")
+const BattleRules = preload("res://scripts/battle_rules.gd")
+const Editions = preload("res://scripts/deck_editions.gd")
+const POSITIVE := Color("#78ed99")
+const NEGATIVE := Color("#ff6577")
 
 const ICONS := {
 	"placeholder_buff": preload("res://assets/ui/status/placeholder_buff.svg"),
@@ -188,6 +192,71 @@ static func status(text: String, tooltip: String, enemy := false) -> Dictionary:
 		"tooltip_kind": "enemy" if enemy else "status"}
 
 
+static func persistent_effects(state: Dictionary) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var editions: Array = state.get("deck_editions", [])
+	var groups := {}
+	for card in state.get("active_rule_cards", []):
+		var effect := str(card.get("effect", ""))
+		if not groups.has(effect):
+			groups[effect] = []
+		groups[effect].append(card)
+
+	var seen := {}
+	for id in editions:
+		if not Editions.PERSISTENT_BATTLE_IDS.has(id):
+			continue
+		var family := Editions.family(id)
+		var tier := Editions.tier(editions, family)
+		if seen.has(family) or Editions.SCORES[id] != tier:
+			continue
+		seen[family] = true
+		var number := ""
+		match family:
+			"sharpLight": number = str(3 * tier)
+			"firstSolitaire": number = str(tier)
+			"starBarrier": number = "5"
+			"reverse": number = "1"
+			"eclipse": number = "4"
+			"cycle":
+				if state.get("cycle_used", false):
+					continue
+				number = "3" if tier == 3 else "2"
+			"rebirth", "recycle":
+				if state.get(family + "_used", false):
+					continue
+				number = "1"
+			"riggedDice":
+				number = str(1 + groups.get("dice_rig_fate", []).size())
+				groups.erase("dice_rig_fate")
+		result.append({"category": "edition", "edition_id": id, "tooltip_kind": "edition", "number": number})
+
+	for effect in groups:
+		var cards: Array = groups[effect]
+		var number := _rule_number(state, effect, cards)
+		if number != "0":
+			result.append({"category": "rule", "card": cards[0], "tooltip_kind": "card", "number": number})
+	return result
+
+
+static func _rule_number(state: Dictionary, effect: String, cards: Array) -> String:
+	match effect:
+		"eridanus":
+			return str(BattleRules.eridanus_remaining(state))
+		"sturdy_stance":
+			if state.get("blessings", []).has("eternity"):
+				return "∞"
+			return str(BattleRules.block_retention_limit(state))
+		"economics_research":
+			return str(-3 * cards.size())
+		"dice_wheel", "steel_storm", "phoenix", "dice_rig_fate":
+			return str(cards.size())
+	var total := 0
+	for card in cards:
+		total += int(card.get("value", 1))
+	return str(total)
+
+
 static func create(indicator: Dictionary, _font_size := 13) -> Control:
 	var category := str(indicator.get("category", "trait"))
 	var icon_id := str(indicator.get("id", ""))
@@ -201,24 +270,20 @@ static func create(indicator: Dictionary, _font_size := 13) -> Control:
 		else:
 			icon_id = category if ICONS.has(category) else "trait"
 	var number := str(indicator.get("number", ""))
-	var below := not number.is_empty() and icon_id != "dice"
-	# Let the flow measure the complete icon and count together.
-	var badge: Control = VBoxContainer.new() if below else Control.new()
-	badge.custom_minimum_size = Vector2(36, 36)
-	if icon_id == "dice":
-		badge.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	var corner := not number.is_empty() and icon_id != "dice"
+	var badge := Control.new()
+	badge.custom_minimum_size = Vector2(36, 44 if corner else 36)
+	badge.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	var icon_size := 36 if category == "edition" or icon_id == "dice" else 32
 	var icon := create_icon(ICONS[icon_id], icon_size)
-	if below:
-		badge.add_theme_constant_override("separation", 0)
-		icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	else:
+	if not corner:
 		icon.position = (Vector2(36, 36) - icon.size) * 0.5
 	badge.add_child(icon)
 	badge.set_meta("tooltip_effect_number", number)
 	if not number.is_empty():
 		var count_label := Label.new()
 		count_label.text = number
+		count_label.add_theme_color_override("font_color", NEGATIVE if number.begins_with("-") else POSITIVE)
 		count_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		if icon_id == "dice":
 			# A neighboring buff with a count can make the entire flow row taller.
@@ -228,7 +293,6 @@ static func create(indicator: Dictionary, _font_size := 13) -> Control:
 			count_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			count_label.add_theme_font_override("font", preload("res://assets/fonts/PretendardVariable700.tres"))
 			count_label.add_theme_font_size_override("font_size", 20)
-			count_label.add_theme_color_override("font_color", Color.WHITE)
 			count_label.add_theme_color_override("font_outline_color", Color.BLACK)
 			count_label.add_theme_constant_override("outline_size", 10)
 		else:
@@ -238,13 +302,15 @@ static func create(indicator: Dictionary, _font_size := 13) -> Control:
 				font_size -= 1
 			count_label.add_theme_font_override("font", font)
 			count_label.add_theme_font_size_override("font_size", font_size)
-			count_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			count_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			count_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			var is_block := str(indicator.get("title", "")) == "방어"
-			count_label.add_theme_color_override("font_color", preload("res://scripts/card_role_mark.gd").DEFENSE if is_block else Color.WHITE)
 			count_label.add_theme_color_override("font_outline_color", Color.BLACK)
 			count_label.add_theme_constant_override("outline_size", 5)
 		badge.add_child(count_label)
+		if corner:
+			count_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+			count_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+			count_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	badge.mouse_filter = Control.MOUSE_FILTER_PASS
 	var tooltip_kind := str(indicator.get("tooltip_kind", ""))
 	if tooltip_kind == "none":

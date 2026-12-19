@@ -1,6 +1,6 @@
 extends Control
 
-const PROMPT_FONT := preload("res://assets/fonts/PretendardVariable700.tres")
+const PROMPT_FONT := preload("res://assets/fonts/MaruBuri-Bold.ttf")
 const DIM_COLOR := Color(0.025, 0.035, 0.04, 0.76)
 const PROMPT_COLOR := Color("#fff5c7")
 const FOCUS_Z_INDEX := 90

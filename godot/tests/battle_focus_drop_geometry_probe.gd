@@ -164,7 +164,7 @@ func _run_probe() -> void:
 	var obstacles: Array[Control] = [file_target]
 	obstacles.append_array(hand_cards)
 	var file_focus := BattleChoiceFocus.new()
-	file_focus.configure([file_target], [file_visual], "버릴 파일을 선택하세요. (남은 1회)", false, obstacles)
+	file_focus.configure([file_target], [file_visual], "버릴 파일을 선택하세요. (1회 남음)", false, obstacles)
 	root.add_child(file_focus)
 	await process_frame
 	await process_frame
@@ -179,12 +179,12 @@ func _run_probe() -> void:
 		"eligible file control should remain uncovered and clickable")
 	assert(not _prompt_intersects(file_focus, obstacles), "file prompt must avoid file and hand card bounds")
 	assert(file_focus._prompt.visible, "file instruction should remain visible in the small viewport gap")
-	assert(file_focus._prompt.get_theme_font("font").resource_path.ends_with("PretendardVariable700.tres"),
-		"focus instruction must use the requested Pretendard font")
+	assert(file_focus._prompt.get_theme_font("font").resource_path.ends_with("MaruBuri-Bold.ttf"),
+		"focus instruction must use MaruBuri Bold")
 	file_focus.queue_free()
 	await process_frame
 	var hand_focus := BattleChoiceFocus.new()
-	hand_focus.configure(hand_cards, [hand_fan], "버릴 카드를 선택하세요. (남은 1장)", true, obstacles)
+	hand_focus.configure(hand_cards, [hand_fan], "버릴 카드를 선택하세요. (1장 남음)", true, obstacles)
 	root.add_child(hand_focus)
 	await process_frame
 	await process_frame

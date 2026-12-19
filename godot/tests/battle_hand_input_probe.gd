@@ -77,7 +77,6 @@ func run() -> void:
 	assert(not root.gui_is_dragging(), "right click must cancel")
 	await create_timer(0.3).timeout
 	game.battle_state["piles"][0] = []
-	assert(not game.game_audio._sounds.has("place"))
 	game._show_battle()
 	await process_frame
 	await process_frame
@@ -89,6 +88,8 @@ func run() -> void:
 	motion.position = destination
 	root.push_input(motion, true)
 	await create_timer(preload("res://scripts/battle_drop_button.gd").HAND_FILE_DROP_LOCK_SEC + 0.1).timeout
+	# Hand entry also plays this cue. Isolate the file drop from the earlier draw.
+	game.game_audio._sounds.erase("place")
 	mouse(game, MOUSE_BUTTON_LEFT, true, destination)
 	assert(not root.gui_is_dragging(), "click on file must finish held drag")
 	await create_timer(0.4).timeout
@@ -130,7 +131,7 @@ func run() -> void:
 	assert(game._battle_hand_card(discard_id).is_empty(), "number key must discard immediately")
 	key(game, false)
 	var golden_die: Dictionary
-	for card in catalog.SPECIAL_CARDS:
+	for card in catalog.COMMON_CARDS:
 		if card["effect"] == "dice_golden_die":
 			golden_die = card
 	assert(game._card_description(golden_die, false).contains("재련: [3코스트]"), "golden die condition missing")

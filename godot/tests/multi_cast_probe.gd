@@ -8,7 +8,7 @@ var _next_id := 1000
 
 
 func _card(effect: String, name_filter := "") -> Dictionary:
-	for pool in [Catalog.BASIC_CARDS, Catalog.SPECIAL_CARDS, Catalog.RARE_CARDS, Catalog.LEGENDARY_CARDS]:
+	for pool in [Catalog.BASIC_CARDS, Catalog.COMMON_CARDS, Catalog.RARE_CARDS, Catalog.LEGENDARY_CARDS]:
 		for bp in pool:
 			if str(bp.get("effect", "")) == effect and (name_filter.is_empty() or str(bp.get("name", "")) == name_filter):
 				_next_id += 1

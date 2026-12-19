@@ -55,6 +55,7 @@ func run() -> void:
 		await process_frame
 		assert(file._drop_guide_layers["hover_outline"].visible, "yellow hover missing: " + str(local))
 		var focus: Control = game.get_node("BattleChoiceFocus")
+		assert(focus.prompt_text == "버릴 파일을 선택하세요. (1회 남음)")
 		assert(not focus._has_point(focus.get_global_transform_with_canvas().affine_inverse() * point), "dimmer blocks visible card")
 		move_pointer(Vector2(10, 10))
 		await process_frame

@@ -50,8 +50,9 @@ func present(game, before: Dictionary, final_state: Dictionary, draw_view: Dicti
 	if not turn_view.get("steps", []).is_empty():
 		if not await presenter.turn_banner(game, false, int(before["turn"])):
 			return
-	for step in _completed_intent_steps(turn_view.get("steps", [])):
-		if not await _present_enemy_step(game, ticket, step):
+	var steps := _completed_intent_steps(turn_view.get("steps", []))
+	for index in steps.size():
+		if not await _present_enemy_step(game, ticket, steps[index], index + 1 < steps.size()):
 			return
 	if not presenter._is_current(game, ticket):
 		return
@@ -127,15 +128,19 @@ func _completed_intent_steps(steps: Array) -> Array:
 	return result
 
 
-func _present_enemy_step(game, ticket: int, step: Dictionary) -> bool:
+func _present_enemy_step(game, ticket: int, step: Dictionary, has_next: bool = false) -> bool:
 	var presenter = game.battle_draw_presentation
 	var reduced: bool = presenter._reduced_motion()
 	var attack := bool(step.get("attack", false))
 	var motion := str(step.get("motion", "attack" if attack else "none"))
 	var lunging := motion == "attack" or motion == "debuff"
-	var duration := 0.025 if reduced else (EnemyStrike.DURATION if lunging else EnemyStrike.BUFF_DURATION)
-	var impact := 0.01 if reduced else (EnemyStrike.DURATION * 0.38 if lunging else EnemyStrike.BUFF_DURATION * 0.4)
-	var gap := 0.015 if reduced or attack else 0.0125
+	var duration := EnemyStrike.DURATION
+	if reduced or motion == "none":
+		duration = (0.025 if reduced else 0.090) / EnemyStrike.ACTION_SPEED
+	var impact := duration * (0.38 if lunging and not reduced else 0.4)
+	var gap := (0.015 if reduced or attack else 0.0125) / EnemyStrike.ACTION_SPEED
+	if has_next and not reduced:
+		gap = 0.100
 	var completion: Array[bool] = []
 	var layer: Control
 	var enemy_index := int(step.get("enemy_index", -1))
@@ -155,9 +160,22 @@ func _present_enemy_step(game, ticket: int, step: Dictionary) -> bool:
 		game.battle_state = step.get("effect_state", saved_state)
 		layer.play()
 		game.battle_state = saved_state
+	if step.get("buff_applied", false):
+		game.game_audio.effect("card_skill")
 	if not await _wait(game, ticket, impact):
 		return false
 	_render_vitals(game, step)
+	if step.has("file_discard"):
+		var index := int(step.file_discard.index)
+		var previous: Control = game.battle_pile_widgets[index]
+		var updated: Button = game._pile_button(index, step.file_discard)
+		var row := previous.get_parent()
+		var position := previous.get_index()
+		row.remove_child(previous)
+		row.add_child(updated)
+		row.move_child(updated, position)
+		game.battle_pile_widgets[index] = updated
+		previous.queue_free()
 	if step.has("debuff_applied"):
 		game.game_audio.effect("debuff" if step.debuff_applied > 0 else "magic_resist")
 	if attack:

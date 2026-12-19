@@ -95,6 +95,8 @@ signal touch_inspection_requested(index: int, position: Vector2)
 
 
 var map_data: Dictionary = {}
+var _resume_tiles: Dictionary = {}
+var _resume_radius_active := false
 var _gateway_tile_regions: Dictionary = {}
 var _gateway_count := -1
 var _gateway_region := -1
@@ -164,6 +166,7 @@ var _statue_break: Dictionary = {}
 var _destruction_strikes: Dictionary = {}
 var _destruction_shake_offset := Vector2.ZERO
 var _landing_shake_offset := Vector2.ZERO
+var _player_landing_offset := Vector2.ZERO
 var _service_groove_draws: Array[Dictionary] = []
 var _preview_card_draws: Array[Dictionary] = []
 var _preview_card_group: CanvasGroup
@@ -321,6 +324,7 @@ func _ready() -> void:
 	add_child(_preview_card_group)
 	_preview_card_layer = Node2D.new()
 	_preview_card_layer.name = "MapPreviewCards"
+	_preview_card_layer.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_preview_card_layer.draw.connect(_draw_preview_cards)
 	_preview_card_group.add_child(_preview_card_layer)
 	_enemy_sprite_layer = Node2D.new()
@@ -534,6 +538,26 @@ func _update_gateway_scope(map_changed: bool) -> void:
 
 func _tile_in_view_scope(position: Vector2i) -> bool:
 	return int(_gateway_tile_regions.get(position, -1)) == _gateway_region
+
+
+func set_resume_radius(radius: float) -> void:
+	_resume_radius_active = radius > 0.0
+	_resume_tiles.clear()
+	if _resume_radius_active:
+		var seen: Dictionary = map_data.get("seen", {})
+		var extent := floori(radius)
+		for y in range(-extent, extent + 1):
+			for x in range(-extent, extent + 1):
+				var cell := player_position + Vector2i(x, y)
+				if x * x + y * y <= radius * radius and seen.has(cell):
+					_resume_tiles[cell] = true
+	_region_normal_dirty.fill(true)
+	_fog_built_sig = []
+	queue_redraw()
+
+
+func _displayed_tiles() -> Dictionary:
+	return _resume_tiles if _resume_radius_active else map_data.get("seen", {})
 
 
 func _can_draw_tile(position: Vector2i, seen: Dictionary) -> bool:
@@ -808,7 +832,7 @@ func _draw() -> void:
 				_fog_shroud_layer.queue_redraw()
 
 	# Populate sparse dynamic entities (O(visible entities), NEVER scanning thousands of empty grid cells!).
-	var seen: Dictionary = map_data.get("seen", {})
+	var seen := _displayed_tiles()
 	var visible_now: Dictionary = map_data.get("visible_now", {})
 	var walkable_cells: Dictionary = map_data.get("walkable", {})
 	var chasm_cells: Dictionary = map_data.get("chasms", {})
@@ -1478,7 +1502,7 @@ func _draw_region_terrain(region_index: int) -> void:
 		return
 
 	# Normal gameplay mode (respects seen + visible_now dimming & seen-filtered wall/chasm edge masks).
-	var seen: Dictionary = map_data.get("seen", {})
+	var seen := _displayed_tiles()
 	var visible_now: Dictionary = map_data.get("visible_now", {})
 	var walkable: Dictionary = map_data.get("walkable", {})
 	var chasms: Dictionary = map_data.get("chasms", {})
@@ -1589,7 +1613,7 @@ func _populate_chasm_stars(first_x: int, last_x: int, first_y: int, last_y: int,
 func _draw_time_room_contents(first_x: int, last_x: int, first_y: int, last_y: int) -> void:
 	var room_origin := MapRules.TIME_ROOM_ORIGIN
 	var room_len := MapRules.TIME_ROOM_LENGTH
-	var seen: Dictionary = map_data.get("seen", {})
+	var seen := _displayed_tiles()
 	var visible_now: Dictionary = map_data.get("visible_now", {})
 	var gold_piles := RunEconomy.gold_piles(map_data)
 	for y in range(maxi(first_y, room_origin.y), mini(last_y, room_origin.y + room_len - 1) + 1):
@@ -1844,15 +1868,22 @@ func play_landing_shake() -> void:
 	if not MotionSettings.screen_shake or DisplayServer.accessibility_should_reduce_animation() == 1:
 		return
 	_set_landing_shake(0.0)
-	create_tween().tween_method(_set_landing_shake, 0.0, 1.0, 0.30)
+	create_tween().tween_method(_set_landing_shake, 0.0, 1.0, 0.36)
 
 
 func _set_landing_shake(t: float) -> void:
 	var decay := (1.0 - t) * (1.0 - t)
-	var offset := (Vector2(2.0 * sin(TAU * 2.5 * t), 8.0 * cos(TAU * 3.0 * t)) * decay).round()
+	var offset := (Vector2(4.0 * sin(TAU * 3.0 * t), 16.0 * cos(TAU * 3.5 * t)) * decay).round()
 	if offset != _landing_shake_offset:
 		set_position(get_position() + offset - _landing_shake_offset)
 		_landing_shake_offset = offset
+	# A shorter recoil on the sprite leaves travel and camera coordinates untouched.
+	var recoil := minf(1.0, t * 1.5)
+	var amplitude := minf(7.0, tile_size * 0.085) * (1.0 - recoil) * (1.0 - recoil)
+	var player_offset := (Vector2(0.3 * sin(TAU * 3.0 * recoil), cos(TAU * 2.8 * recoil)) * amplitude).round()
+	if player_offset != _player_landing_offset:
+		_player_landing_offset = player_offset
+		_terrain_sprite_layer.queue_redraw()
 
 
 func _update_destruction_shake(elapsed: float) -> void:
@@ -2234,7 +2265,7 @@ func _draw_overlay_markers() -> void:
 	_draw_cursor_interact_badge(_overlay_layer)
 	_draw_enemy_hover(_overlay_layer)
 	for pos: Vector2i in map_data.get("blessing_altars", {}):
-		if _can_draw_tile(pos, map_data.seen):
+		if _can_draw_tile(pos, _displayed_tiles()):
 			preload("res://scripts/blessing_view.gd").glyph(_overlay_layer, map_data.blessing_altars[pos], _cell_rect(pos), true)
 	if _portal_progress >= 0.0:
 		_draw_portal_progress()
@@ -2246,12 +2277,12 @@ func _draw_enemy_hover(canvas: CanvasItem) -> void:
 	var target := _enemy_hover_target_at(_enemy_hover_point)
 	if target.get("position") != _hovered_enemy_position:
 		return
-	const HP_FONT_SIZE := 15
+	const HP_FONT_SIZE := preload("res://scripts/card_typefaces.gd").TOOLTIP_SIZE
 	const MARGIN := 8.0
 	const PADDING := 11.0
 	const ICON_SIZE := 64.0
-	const BAR_WIDTH := 78.0
-	const BAR_HEIGHT := 22.0
+	const BAR_WIDTH := 88.0
+	const BAR_HEIGHT := 25.0
 	const BAR_GAP := 6.0
 	const COLUMN_GAP := 12.0
 	var count := _enemy_hover_rows.size()
@@ -2430,7 +2461,7 @@ func _draw_preview_cards() -> void:
 
 
 func _draw_nonmodal_overlay_effects(canvas: CanvasItem) -> void:
-	var seen: Dictionary = map_data.get("seen", {})
+	var seen := _displayed_tiles()
 	var vp_rect := Rect2(Vector2.ZERO, size).grow(tile_size * 2.0)
 	var star_palette: Array[Color] = [
 		Color("#ffe27a"), # warm gold
@@ -2539,7 +2570,7 @@ func _queue_terrain_icon(position: Vector2i, rect: Rect2, room_type: String, cel
 
 
 func _queue_gate_icons(view: Rect2i) -> void:
-	var seen: Dictionary = map_data.get("seen", {})
+	var seen := _displayed_tiles()
 	var visible_now: Dictionary = map_data.get("visible_now", {})
 	var enlarged := tile_size < ICON_MIN_GATE_SIZE
 	for gate_pos in map_data.get("gates", {}):
@@ -2738,7 +2769,7 @@ func _draw_mirror_floor(seen: Dictionary) -> void:
 
 
 func _draw_reflections() -> void:
-	var seen: Dictionary = map_data.get("seen", {})
+	var seen := _displayed_tiles()
 	for center: Vector2i in _mirror_items:
 		var items: Dictionary = _mirror_items[center]
 		for source: Vector2i in items:
@@ -2822,7 +2853,7 @@ func _draw_terrain_sprites() -> void:
 		TileAppearance.draw_sealed_gate(_terrain_sprite_layer, item.rect, bool(item.visible), tint)
 	if not _player_sprite_draw.is_empty():
 		var player_rect: Rect2 = _player_sprite_draw["rect"]
-		player_rect.position += _arrival_offset * tile_size
+		player_rect.position += _arrival_offset * tile_size + _player_landing_offset
 		var alpha := _overflow_alpha(player_rect.size.x)
 		if alpha > 0.01:
 			var center := player_rect.get_center()
@@ -2864,7 +2895,7 @@ func _draw_mercury(pos: Vector2i, lit: bool) -> void:
 
 
 func _draw_victory_markers(canvas: CanvasItem, positions: Array, lit: int) -> void:
-	var seen: Dictionary = map_data.get("seen", {})
+	var seen := _displayed_tiles()
 	var visible: Dictionary = map_data.get("visible_now", {})
 	for index in range(positions.size()):
 		var position: Vector2i = positions[index]
@@ -3024,7 +3055,7 @@ static func draw_stars(canvas: CanvasItem, tiles: Array[Dictionary], elapsed: fl
 func _draw_fog_shroud() -> void:
 	if debug_mode or map_data.is_empty() or MapRules.is_time_room_map(map_data):
 		return
-	var seen_cells: Dictionary = map_data.get("seen", {})
+	var seen_cells := _displayed_tiles()
 	if seen_cells.is_empty():
 		return
 	var walkable_cells: Dictionary = map_data.get("walkable", {})

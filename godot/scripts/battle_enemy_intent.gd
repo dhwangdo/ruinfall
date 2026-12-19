@@ -1,6 +1,7 @@
 extends Control
 
 const Fonts = preload("res://scripts/game_fonts.gd")
+const WAVE = preload("res://shaders/enemy_intent_wave.tres")
 const Icons = preload("res://scripts/battle_indicator_badge.gd").ICONS
 const OUTLINE := Color("#061012")
 const ATTACK := Color("#ff8778")
@@ -25,6 +26,12 @@ var portrait_scale := 1.0
 var count_x := 0.0
 
 
+class AttackIcon extends Node2D:
+	func _draw() -> void:
+		draw_polyline(BLADE + [BLADE[0]], OUTLINE, 3.0, true)
+		draw_colored_polygon(BLADE, ATTACK)
+
+
 func configure(enemy: Dictionary, state: Dictionary) -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var actions: Array = enemy.get("actions", [])
@@ -44,14 +51,21 @@ func configure(enemy: Dictionary, state: Dictionary) -> void:
 		width += 4.0 + Fonts.make(650).get_string_size("× %d" % hits, HORIZONTAL_ALIGNMENT_LEFT, -1, COUNT_SIZE).x
 	custom_minimum_size = Vector2(width, 34) * portrait_scale if has_attack else Vector2.ZERO
 	visible = has_attack
+	if has_attack:
+		var icon := get_node_or_null("AttackIcon") as Node2D
+		if not icon:
+			icon = AttackIcon.new()
+			icon.name = "AttackIcon"
+			add_child(icon)
+		icon.scale = Vector2.ONE * portrait_scale
 	size = custom_minimum_size
-	queue_redraw()
+	_refresh_numbers()
 
 
 func set_consumed_hits(count: int) -> void:
 	consumed_hits = clampi(count, 0, hits)
 	visible = has_attack and consumed_hits < hits
-	queue_redraw()
+	_refresh_numbers()
 
 
 # Keep the original wording for step matching, independent of the visual columns.
@@ -125,17 +139,52 @@ static func _effects(action: Dictionary, enemy: Dictionary) -> Array[Effect]:
 	return parts
 
 
-func _draw() -> void:
+func _refresh_numbers() -> void:
+	for child in get_children():
+		if child is Label:
+			remove_child(child)
+			child.queue_free()
 	if not has_attack or consumed_hits >= hits:
 		return
-	draw_set_transform(Vector2.ZERO, 0, Vector2.ONE * portrait_scale)
-	draw_polyline(BLADE + [BLADE[0]], OUTLINE, 3.0, true)
-	draw_colored_polygon(BLADE, ATTACK)
-	_draw_number(Fonts.make(800), Vector2(30, 26), str(damage), DAMAGE_SIZE)
+	_add_number(Fonts.make(800), Vector2(30, 26), str(damage), DAMAGE_SIZE, 0)
 	if hits > 1:
-		_draw_number(Fonts.make(650), Vector2(count_x + 4, 25), "× %d" % (hits - consumed_hits), COUNT_SIZE)
+		_add_number(Fonts.make(650), Vector2(count_x + 4, 25), "× %d" % (hits - consumed_hits), COUNT_SIZE, str(damage).length())
 
 
-func _draw_number(font: Font, at: Vector2, value: String, font_size: int) -> void:
-	draw_string_outline(font, at, value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 5, OUTLINE)
-	draw_string(font, at, value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, ATTACK)
+func _add_number(font: Font, at: Vector2, value: String, font_size: int, start: int) -> void:
+	var label := wave_text(value, font, font_size, ATTACK, start)
+	label.position = (at - Vector2(0, font.get_ascent(font_size))) * portrait_scale
+	label.scale = Vector2.ONE * portrait_scale
+	add_child(label)
+
+
+static func wave_text(value: String, font: Font, font_size: int, tint: Color, start: int) -> Label:
+	# The full label measures the run. Each visible glyph moves as one rigid shape.
+	var row := Label.new()
+	row.text = value
+	row.visible_characters_behavior = TextServer.VC_CHARS_AFTER_SHAPING
+	row.visible_characters = 0
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_font_override("font", font)
+	row.add_theme_font_size_override("font_size", font_size)
+	row.add_theme_color_override("font_color", tint)
+	var style := LabelSettings.new()
+	style.font = font
+	style.font_size = font_size
+	style.font_color = tint
+	style.outline_color = OUTLINE
+	style.outline_size = 5
+	for i in value.length():
+		if value[i] == " ":
+			continue
+		var glyph := Label.new()
+		glyph.text = value[i]
+		glyph.label_settings = style
+		glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		glyph.material = WAVE
+		glyph.set_instance_shader_parameter("glyph_index", float(start + row.get_child_count()))
+		row.add_child(glyph)
+		glyph.set_anchors_preset(Control.PRESET_LEFT_WIDE)
+		glyph.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		glyph.position.x = font.get_string_size(value.left(i), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	return row

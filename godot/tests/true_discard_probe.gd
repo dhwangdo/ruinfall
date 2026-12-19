@@ -33,9 +33,9 @@ func _fight(hand: Array) -> Dictionary:
 
 func _run() -> void:
 	var event := Catalog.create_true_discard(1)
-	assert(event.name == "진짜 버리기" and event.cost == 0 and event.free_edit and event.exhaust)
+	assert(event.name == "버리기?" and event.cost == 0 and event.free_edit and event.exhaust)
 	assert(Formatter.format(event) == "버리기 1?\n소멸. 자유 편집.")
-	assert(not Catalog.SPECIAL_CARDS.has(Catalog.TRUE_DISCARD))
+	assert(not Catalog.COMMON_CARDS.has(Catalog.TRUE_DISCARD))
 	var choice := DebugDecks.card_choices().filter(func(c): return c.label == event.name)
 	assert(choice.size() == 1)
 	var spawned := DebugActions.apply({"position": Map.REGION_ONE_START}, "spawn_item", {"selection": choice[0].value})
@@ -66,7 +66,7 @@ func _run() -> void:
 		assert(not zone.any(func(c): return c.id == twin.id))
 
 	# A reserved file play still pays the discard cost, including its normal triggers.
-	var keepsake: Dictionary = Catalog.SPECIAL_CARDS.filter(func(c): return c.effect == "dice_keepsake")[0]
+	var keepsake: Dictionary = Catalog.COMMON_CARDS.filter(func(c): return c.effect == "dice_keepsake")[0]
 	var from_file := _fight([Catalog._make_card(keepsake, 5)])
 	from_file.active_rule_cards = [{"effect": "eridanus", "value": 3}]
 	from_file.piles[0].append(event.merged({"revealed": true}, true))

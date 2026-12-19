@@ -1,6 +1,7 @@
 extends SceneTree
 
 const PlainCards = preload("res://tests/fixtures/plain_battle_cards.gd")
+const BattleSpeed = preload("res://scripts/battle_animation_speed.gd")
 
 class Game extends "res://scripts/main.gd":
 	func _ready() -> void:
@@ -140,7 +141,7 @@ func run() -> void:
 	assert(layer._flights[0]["from"].origin.distance_to(origin["pose"].origin) < 0.1, "release must preserve held pose")
 	layer.set_process(false)
 	layer._elapsed_ms = 0
-	layer._process(0.210)
+	layer._process(BattleSpeed.seconds(0.210))
 	var flight: Dictionary = layer._flights[0]
 	var ghost: Control = flight["ghost"]
 	var departure_glow := ghost.get_node("CardUseGlow") as Panel
@@ -148,18 +149,18 @@ func run() -> void:
 	assert(departure_glow.get_theme_stylebox("panel").shadow_size == 15)
 	var middle: Vector2 = ghost.get_transform() * (ghost.size * 0.5)
 	assert(middle.distance_to(game.active_battle_play_area.get_global_rect().get_center()) < 0.1)
-	layer._process(0.055)
+	layer._process(BattleSpeed.seconds(0.055))
 	assert((ghost.get_transform() * (ghost.size * 0.5)).distance_to(middle) < 0.1, "card must stop at center")
 	assert(ghost.modulate.a == 1.0, "card must remain opaque at center")
 	assert(departure_glow.modulate.a == 1.0, "aura must remain bright through arrival and pause")
 	var exit_center: Vector2 = game.get_viewport_rect().end + Vector2(70, 70)
-	layer._process(0.035)
+	layer._process(BattleSpeed.seconds(0.035))
 	var exiting_center: Vector2 = ghost.get_transform() * (ghost.size * 0.5)
 	assert(exiting_center.x > middle.x and exiting_center.y > middle.y, "card must fly down and right")
 	assert(exiting_center.distance_to(exit_center) < middle.distance_to(exit_center))
 	assert(ghost.modulate.a < 1.0)
 	assert(departure_glow.get_parent() == ghost, "aura must inherit the card's exit fade")
-	layer._process(0.200)
+	layer._process(BattleSpeed.seconds(0.200))
 	await process_frame
 	await process_frame
 	assert(game._battle_hand_card(300).is_empty())

@@ -7,7 +7,7 @@
 | 제거한 파일 | 확인한 대체 구현 또는 보존 대상 |
 | --- | --- |
 | 사용하지 않는 글꼴 44개 | Pretendard Variable, 마루 부리 Bold·SemiBold, Source Han Serif KR Heavy와 글꼴 라이선스는 유지했다. |
-| 전설 카드 PNG 8개와 기본 카드 뒷면 PNG·SVG | [전설 카드](../godot/scripts/legendary_card_art.gd)는 SVG를 읽고 [카드 뒷면](../godot/scripts/card_back.gd)은 코드로 그린다. |
+| 전설 카드 PNG 8개와 기본 카드 뒷면 PNG·SVG | [전설 카드](../godot/scripts/legendary_card_art.gd)는 SVG를 읽는다. 정리 당시 코드로 그리던 [카드 뒷면](../godot/scripts/card_back.gd)은 이후 [새 그림](../godot/assets/cards/frames/README.md)으로 교체했다. |
 | 상태 아이콘 6개 | 에이스·아르카나·큰 주머니 에디션과 규제 완화 룰은 이전 저장에서 제거한다. 레오와 크럭스는 룰 카드로 표시하지 않는다. [저장 복원](../godot/scripts/run_save.gd) |
 | 적 그림 `spiny_frog.png` | [적 타일 목록](../godot/scripts/enemy_tile_art.gd)과 검사에서 사용하지 않는다. |
 | 대체 후보로 보관하던 `runed_clear_door.png`, `misc_deck_legendary.png`, `nemelex1.png` | 현재 사용하는 [게이트 그림](../godot/assets/terrain/dcss/PROVENANCE.md)과 [덱 그림](../godot/assets/ui/dcss/PROVENANCE.md)은 유지했다. |

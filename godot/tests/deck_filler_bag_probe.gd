@@ -7,12 +7,12 @@ const SAMPLES := 10000
 func _initialize() -> void:
 	var random := RandomNumberGenerator.new()
 	random.seed = 2026120140
-	assert(Sampling.roll_special_count(0, random) == 0)
+	assert(Sampling.roll_common_count(0, random) == 0)
 	for slots in [1, 2, 3, 7, 10, 17, 20, 23, 25, 30, 40, 60]:
 		var total := 0.0
 		var squares := 0.0
 		for sample in range(SAMPLES):
-			var count := Sampling.roll_special_count(slots, random)
+			var count := Sampling.roll_common_count(slots, random)
 			assert(count >= 0 and count <= slots)
 			total += count
 			squares += count * count
@@ -33,6 +33,6 @@ func _initialize() -> void:
 	a.seed = 42
 	b.seed = 42
 	for slots in range(100):
-		assert(Sampling.roll_special_count(slots, a) == Sampling.roll_special_count(slots, b))
-	print("PASS: special cards have 55% mean, finite bag variance and seeded determinism")
+		assert(Sampling.roll_common_count(slots, a) == Sampling.roll_common_count(slots, b))
+	print("PASS: common cards have 55% mean, finite bag variance and seeded determinism")
 	quit()

@@ -2,26 +2,26 @@ extends RefCounted
 
 const CardUse = preload("res://scripts/card_use.gd")
 const BAG_MULTIPLIER := 1.33
-const SPECIAL_FRACTION := 0.55
+const COMMON_FRACTION := 0.55
 # CardUse.Role order: attack, defense, skill, rule.
-const SPECIAL_ROLE_WEIGHTS := [3.0, 3.0, 3.0, 1.0]
+const COMMON_ROLE_WEIGHTS := [3.0, 3.0, 3.0, 1.0]
 
 
-static func roll_special_count(slot_count: int, random: RandomNumberGenerator) -> int:
+static func roll_common_count(slot_count: int, random: RandomNumberGenerator) -> int:
 	assert(slot_count >= 0)
 	if slot_count == 0:
 		return 0
 	var bag_size := roundi(float(slot_count) * BAG_MULTIPLIER)
 	# Stochastically round the ticket count before drawing without replacement.
 	var offset := float(random.randi()) / 4294967296.0
-	var specials := floori(bag_size * SPECIAL_FRACTION + offset)
+	var commons := floori(bag_size * COMMON_FRACTION + offset)
 	var drawn := 0
 	for slot in range(slot_count):
-		if random.randi_range(0, bag_size - slot - 1) < specials - drawn:
+		if random.randi_range(0, bag_size - slot - 1) < commons - drawn:
 			drawn += 1
 	return drawn
 
-## For special cards, only fractional targets vary between adjacent integers.
+## For common cards, only fractional targets vary between adjacent integers.
 static func roll_kind_count(capacity: int, minimum: int, maximum: int, random: RandomNumberGenerator, is_basic := false) -> int:
 	if maximum <= 0:
 		return 0
@@ -68,11 +68,11 @@ static func basic_cards(pool: Array, count: int, capacity: int, random: RandomNu
 	return _draw_card_copies(selected_attacks, extra_copies, count, random)
 
 
-static func special_cards(pool: Array, count: int, capacity: int, random: RandomNumberGenerator) -> Array[Dictionary]:
+static func common_cards(pool: Array, count: int, capacity: int, random: RandomNumberGenerator) -> Array[Dictionary]:
 	if count == 0:
 		return []
 	var kinds := roll_kind_count(capacity, 1, mini(count, pool.size()), random)
-	var selected := _pick_special_kinds(pool, kinds, random, count > kinds)
+	var selected := _pick_common_kinds(pool, kinds, random, count > kinds)
 	var repeatable := selected.filter(func(card): return CardUse.role(card) != CardUse.Role.RULE)
 	var bag_size := roundi(float(count) * BAG_MULTIPLIER)
 	var extra_copies: Array[Dictionary] = []
@@ -82,11 +82,11 @@ static func special_cards(pool: Array, count: int, capacity: int, random: Random
 	return _draw_card_copies(selected, extra_copies, count, random)
 
 
-static func _pick_special_kinds(pool: Array, count: int, random: RandomNumberGenerator, need_copies: bool) -> Array[Dictionary]:
+static func _pick_common_kinds(pool: Array, count: int, random: RandomNumberGenerator, need_copies: bool) -> Array[Dictionary]:
 	var by_role := [[], [], [], []]
 	for card in pool:
 		by_role[CardUse.role(card)].append(card)
-	var weights := PackedFloat32Array(SPECIAL_ROLE_WEIGHTS)
+	var weights := PackedFloat32Array(COMMON_ROLE_WEIGHTS)
 	for role in by_role.size():
 		if by_role[role].is_empty():
 			weights[role] = 0.0

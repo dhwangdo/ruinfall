@@ -57,6 +57,19 @@ func set_cards(cards: Array[Control]) -> void:
 	_layout_cards()
 
 
+func reserve_draw_slots(count: int) -> Array[Control]:
+	# The CLEAR view is rebuilt after the pause. No cards enter the real hand.
+	var slots: Array[Control] = []
+	for i in count:
+		var slot := Control.new()
+		slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(slot)
+		card_controls.append(slot)
+		slots.append(slot)
+	_layout_cards()
+	return slots
+
+
 func _gui_input(event: InputEvent) -> void:
 	var mouse_event := event as InputEventMouseButton
 	if mouse_event == null or not mouse_event.pressed or card_controls.size() <= layout_visible_count:

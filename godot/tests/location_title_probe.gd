@@ -5,6 +5,11 @@ const Title = preload("res://scripts/location_title.gd")
 
 class AudioLog extends "res://scripts/game_audio.gd":
 	var played: Array[String] = []
+	var battle_started_at := -1
+
+	func battle_music(is_boss := false) -> void:
+		battle_started_at = Time.get_ticks_msec()
+		super.battle_music(is_boss)
 
 	func effect(sound: String) -> void:
 		played.append(sound)
@@ -41,12 +46,24 @@ func _run() -> void:
 	assert(not audio.played.has("region_gong"))
 	var start: Vector2i = game.run_state.position
 	game.run_state.position = game.run_state.map.enemy_positions[0]
+	var started := Time.get_ticks_msec()
 	game._start_battle(game.run_state.position)
+	assert(audio._track.is_empty() and audio._layers.is_empty())
+	assert(audio.played.count("encounter") == 1)
 	assert(not game.has_node("LocationTitle"))
 	var deadline := Time.get_ticks_msec() + 6000
+	var cue_ended := -1
 	while game.screen_name == "encounter" and Time.get_ticks_msec() < deadline:
+		assert(audio._track.is_empty())
+		if cue_ended < 0 and not audio.encounter_playing():
+			cue_ended = Time.get_ticks_msec()
 		await process_frame
 	assert(game.screen_name == "battle")
+	assert(audio._track in audio.BATTLE_TRACKS)
+	assert(cue_ended - started >= 320 and cue_ended - started < 750)
+	var gap := audio.battle_started_at - cue_ended
+	print("Encounter gap: %d ms" % gap)
+	assert(gap >= 135 and gap < 320)
 	game._debug_kill_all_enemies()
 	await create_timer(0.75).timeout
 	assert(game.screen_name == "map" and not game.has_node("LocationTitle"))

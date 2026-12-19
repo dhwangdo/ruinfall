@@ -163,8 +163,8 @@ func run() -> void:
 
 
 func _check_dice_use_and_queue() -> void:
-	var godsend := Catalog.SPECIAL_CARDS.filter(func(blueprint): return blueprint.effect == "dice_godsend")[0] as Dictionary
-	var collapse := Catalog.SPECIAL_CARDS.filter(func(blueprint): return blueprint.effect == "dice_collapse_ray")[0] as Dictionary
+	var godsend := Catalog.COMMON_CARDS.filter(func(blueprint): return blueprint.effect == "dice_godsend")[0] as Dictionary
+	var collapse := Catalog.COMMON_CARDS.filter(func(blueprint): return blueprint.effect == "dice_collapse_ray")[0] as Dictionary
 	var game := setup([card(PlainCards.CARDS[1], 300), card(godsend, 301), card(collapse, 302)], 3)
 	await process_frame
 	await process_frame

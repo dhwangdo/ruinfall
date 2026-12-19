@@ -1,28 +1,25 @@
 extends PanelContainer
 
+const RoundedTexture = preload("res://scripts/rounded_texture.gd")
+const BLUE = preload("res://assets/cards/frames/back_blue.png")
+const PLUM = preload("res://assets/cards/frames/back_plum.png")
+const RADIUS := 7
 
-func _init() -> void:
+# Drag previews duplicate the selected artwork.
+@export var art: Texture2D
+
+
+func _init(card: Dictionary = {}) -> void:
+	art = PLUM if card.get("rarity") in ["rare", "legendary"] else BLUE
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_theme_stylebox_override("panel", _frame(Color("#18302e"), Color("#907749"), 5))
-
-
-static func _frame(fill: Color, line: Color, radius: int) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = fill
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(radius)
-	style.border_color = line
-	return style
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	var frame := StyleBoxFlat.new()
+	frame.bg_color = Color("#341e30") if art == PLUM else Color("#1b2331")
+	frame.set_border_width_all(1)
+	frame.set_corner_radius_all(RADIUS)
+	frame.border_color = Color("#d7ad78") if art == PLUM else Color("#c5bba5")
+	add_theme_stylebox_override("panel", frame)
 
 
 func _draw() -> void:
-	draw_style_box(_frame(Color.TRANSPARENT, Color("#5b6452"), 3), Rect2(Vector2.ZERO, size).grow(-4))
-	var brass := Color("#bf9c63")
-	for y in [15.0, roundf(size.y * 0.5), size.y - 15.0]:
-		var center := Vector2(size.x * 0.5, y)
-		for side in [-1, 1]:
-			draw_line(center + Vector2(side * 9, 0), center + Vector2(side * 49, 0),
-				Color(brass, 0.44), 1.0, true)
-		var points := PackedVector2Array([center + Vector2.UP * 3, center + Vector2.RIGHT * 3,
-			center + Vector2.DOWN * 3, center + Vector2.LEFT * 3, center + Vector2.UP * 3])
-		draw_polyline(points, brass, 1.4, true)
+	RoundedTexture.draw_on(self, art, Rect2(Vector2.ZERO, size).grow(-1), RADIUS - 1)

@@ -28,15 +28,15 @@ func _initialize() -> void:
 				var basics := Sampling.basic_cards(Catalog.BASIC_CARDS, count, capacity, random)
 				assert(basics.size() == count)
 				_check_basics(basics)
-				var specials := Sampling.special_cards(Catalog.SPECIAL_CARDS, count, capacity, random)
-				assert(specials.size() == count)
+				var commons := Sampling.common_cards(Catalog.COMMON_CARDS, count, capacity, random)
+				assert(commons.size() == count)
 	_check_copy_distribution(random)
 	_check_basic_bag(random)
 	_check_generated_decks(random)
 	for preset in [0, 1]:
 		var zero: Dictionary = Catalog.create_region_zero_deck(preset, 1000, random).deck
 		assert(zero.cards.size() == (13 if preset == 0 else 16))
-		assert(zero.cards.all(func(card): return card.rarity == "special"))
+		assert(zero.cards.all(func(card): return card.rarity == "common"))
 		assert(zero.cards.all(func(card): return not Catalog.STARTER_COPIES.has(card.name)))
 	var a := RandomNumberGenerator.new()
 	var b := RandomNumberGenerator.new()
@@ -51,15 +51,15 @@ func _check_catalogue() -> void:
 	assert(Catalog.field_basics().is_empty())
 	assert(Catalog.BASIC_CARDS.size() == 4)
 	assert(Catalog.BASIC_CARDS.all(func(c): return Catalog.STARTER_COPIES.has(c.name)))
-	var all: Array = Catalog.BASIC_CARDS + Catalog.SPECIAL_CARDS + Catalog.RARE_CARDS + Catalog.LEGENDARY_CARDS
+	var all: Array = Catalog.BASIC_CARDS + Catalog.COMMON_CARDS + Catalog.RARE_CARDS + Catalog.LEGENDARY_CARDS
 	for card in all:
 		assert(card.name not in ["타격", "날 세우기"])
 		if card.name == "배수진":
-			assert(card.rarity == "special" and card.effect == "last_card_guard")
-	var manual: Dictionary = Catalog.SPECIAL_CARDS.filter(func(c): return c.effect == "combat_manual")[0]
-	assert(manual.rarity == "special" and manual.value == 3)
+			assert(card.rarity == "common" and card.effect == "last_card_guard")
+	var manual: Dictionary = Catalog.COMMON_CARDS.filter(func(c): return c.effect == "combat_manual")[0]
+	assert(manual.rarity == "common" and manual.value == 3)
 	assert(Formatter.format(manual).contains("힘과 강인함을 3"))
-	assert(Compact.rarity_band_color("basic") == Compact.rarity_band_color("special"))
+	assert(Compact.rarity_band_color("basic") == Compact.rarity_band_color("common"))
 	var radiance := Catalog.create_radiance_card(1)
 	assert(Compact.rarity_frame_color(radiance) == Compact.RoleMark.TOKEN)
 	assert(Compact.band_color_for(radiance) == Compact.RoleMark.TOKEN)
@@ -125,16 +125,16 @@ func _check_kind_distribution(random: RandomNumberGenerator) -> void:
 		assert(Sampling.roll_kind_count(20, 1, 5, random) == 4)
 		assert(Sampling.roll_kind_count(25, 1, 4, random) == 4)
 		assert(Sampling.roll_kind_count(4, 1, 3, random) == 1)
-	assert(Sampling.special_cards(Catalog.SPECIAL_CARDS, 0, 25, random).is_empty())
-	assert(Sampling.special_cards(Catalog.SPECIAL_CARDS, 1, 25, random).size() == 1)
+	assert(Sampling.common_cards(Catalog.COMMON_CARDS, 0, 25, random).is_empty())
+	assert(Sampling.common_cards(Catalog.COMMON_CARDS, 1, 25, random).size() == 1)
 
 
 func _check_copy_distribution(random: RandomNumberGenerator) -> void:
-	var selected: Array = Catalog.SPECIAL_CARDS.filter(func(card): return not card.get("rule", false)).slice(0, 3)
+	var selected: Array = Catalog.COMMON_CARDS.filter(func(card): return not card.get("rule", false)).slice(0, 3)
 	var patterns := {}
 	for sample in range(6000):
 		var counts := {}
-		for card in Sampling.special_cards(selected, 6, 100, random):
+		for card in Sampling.common_cards(selected, 6, 100, random):
 			counts[card.name] = int(counts.get(card.name, 0)) + 1
 		var pattern: Array = counts.values()
 		pattern.sort()

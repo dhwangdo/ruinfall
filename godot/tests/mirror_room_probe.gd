@@ -38,7 +38,7 @@ func _run() -> void:
 	game.screen_name = "map"
 	var card := {"id": 12, "name": "시험", "rarity": "permanent", "permanent_origin_id": 12, "cost": 0}
 	var deck := {"id": "original", "name": "원본", "capacity": 20, "editions": ["giftFromFuture"],
-		"cards": [card.duplicate(true), {"id": 13, "name": "일반", "rarity": "special"}]}
+		"cards": [card.duplicate(true), {"id": 13, "name": "일반", "rarity": "common"}]}
 	var state := {"map": map, "map_seed": 101, "position": image, "inventory_consumables": [],
 		"floor_consumable_drops": [], "owned_decks": [], "deck": [], "inventory_cards": [],
 		"floor_cards": [], "floor_deck_drops": [], "next_card_id": 100, "next_consumable_id": 6}

@@ -5,7 +5,7 @@ const MapRules = preload("res://scripts/map_rules.gd")
 # Per-track gain in dB compensates for the different source masters.
 const MUSIC := {
 	"title": ["title.ogg", -2.0],
-	"battle_night_cave": ["battle_night_cave.ogg", -9.0],
+	"battle_night_cave": ["battle_night_cave.mp3", -9.0],
 	"battle_decisions": ["battle_decisions.ogg", -11.0],
 	"battle_drums_of_the_deep": ["battle_drums_of_the_deep.ogg", -7.0],
 	"battle_magistar": ["battle_magistar.ogg", -15.9],
@@ -23,6 +23,7 @@ const BOSS_TRACK := "battle_magistar"
 const CROSSFADE_SECONDS := 1.5
 const BATTLE_IN_SECONDS := 0.5
 const BATTLE_OUT_SECONDS := 2.0
+const ENCOUNTER_GAP_SECONDS := 0.170
 
 class MusicLayer extends AudioStreamPlayer:
 	var power := 0.0
@@ -52,7 +53,7 @@ var _battle_index := -1
 const HARMFUL_SKILLS := ["sand_toss", "dice_catastrophe", "odin_spear", "play_script"]
 const CARD_SEMITONES := {"card_skill": -0.8, "card_harm": -2.3}
 const SAMPLE_ALIASES := {
-	"card_harm": "card_skill", "insert": "place", "remove": "place", "pile_deal": "place",
+	"card_skill": "card_buff", "card_harm": "card_skill", "insert": "place", "remove": "place", "pile_deal": "place",
 	"portal": "leap", "turn_enemy": "turn_player",
 	"volume_commit": "title_move",
 }
@@ -60,13 +61,15 @@ const ATTACK_SOUNDS := {"slash": "card_attack", "impact": "card_impact", "magic"
 const EFFECT_GAIN_DB := {
 	"volume_commit": -2.0,
 	"title_land": -5.5,
-	"card_defense": -8.0, "card_skill": -6.0, "card_harm": -6.5,
+	"card_defense": -8.0, "card_skill": -5.0, "card_harm": -6.5,
 	"player_hit": -5.0, "enemy_hit": -10.0, "pile_deal": -11.0,
 }
 const ATTACK_PITCHES := [1.0, 0.95, 1.03, 0.98]
 const STATUE_CHIP_PITCHES := [1.09, 1.05, 1.07, 0.99, 0.96, 1.01]
 
 var effects_volume := 80
+var _encounter_id := -1
+var _encounter_deadline_ms := 0
 var _effects_player: AudioStreamPlayer
 var _effects: AudioStreamPlaybackPolyphonic
 var _sounds := {}
@@ -144,6 +147,10 @@ func map_music(state: Dictionary) -> void:
 
 func music(key: String = "") -> void:
 	var next := key if MUSIC.has(key) else ""
+	if _encounter_id >= 0:
+		# A reload or a return to the map can interrupt the encounter.
+		_effects.stop_stream(_encounter_id)
+		_encounter_id = -1
 	if not is_instance_valid(_host) or next == _track:
 		return
 	if _crossfade:
@@ -249,10 +256,23 @@ func play_statue_chip(hits: int) -> void:
 
 
 func effect(sound: String) -> void:
-	_play_effect(sound)
+	var id := _play_effect(sound)
+	if sound == "encounter":
+		_encounter_id = id
+		if id >= 0:
+			# A suspended audio device must not trap the player on the encounter screen.
+			_encounter_deadline_ms = Time.get_ticks_msec() + ceili(_sounds.encounter.get_length() * 1000) + 250
 
 
-func _play_effect(sound: String, default_gain_db := -7.0, pitch := 1.0) -> int:
+func encounter_playing() -> bool:
+	return _encounter_id >= 0 and Time.get_ticks_msec() < _encounter_deadline_ms and _effects.is_stream_playing(_encounter_id)
+
+
+func play_pile_stop(skip_seconds: float) -> void:
+	_play_effect("pile_stop", -7.0, 1.0, skip_seconds)
+
+
+func _play_effect(sound: String, default_gain_db := -7.0, pitch := 1.0, start_sec := 0.0) -> int:
 	if _effects == null:
 		return -1
 	var sample_key: String = SAMPLE_ALIASES.get(sound, sound)
@@ -261,7 +281,10 @@ func _play_effect(sound: String, default_gain_db := -7.0, pitch := 1.0) -> int:
 	var gain_db: float = EFFECT_GAIN_DB.get(sound, default_gain_db)
 	if sound in CARD_SEMITONES:
 		pitch = pow(2.0, CARD_SEMITONES[sound] / 12.0)
-	return _effects.play_stream(_sounds[sample_key], 0.0, gain_db, pitch)
+	# Skip the quiet swell near a zero crossing, keeping the full intro for card_harm.
+	if sound == "card_skill":
+		start_sec = 0.10429
+	return _effects.play_stream(_sounds[sample_key], start_sec, gain_db, pitch)
 
 
 func start_portal_charge() -> void:
